@@ -1,0 +1,703 @@
+{
+  "version": 2,
+  "steps": [
+    {
+      "id": "opening",
+      "title": "절벽의 약속",
+      "desc": "라일락의 이야기를 듣고 대답하세요.",
+      "stage": "lilacworld1x1",
+      "actions": [],
+      "lines": [
+        {
+          "speaker": "하루 · 회상",
+          "text": "디오가 손을 놓자 나는 절벽 아래로 떨어졌다."
+        },
+        {
+          "speaker": "하루 · 회상",
+          "text": "바로 그 순간, 나를 구해 준 사람이 라일락이었다."
+        },
+        {
+          "speaker": "라일락",
+          "text": "세상에는 세 가지 사람이 있어."
+        },
+        {
+          "speaker": "라일락",
+          "text": "누군가를 죽이는 사람과 두려움에 도망치는 사람, 그리고 그 죽음에서 누군가를 살리는 사람."
+        },
+        {
+          "speaker": "라일락",
+          "text": "너는 어떤 사람이 되고 싶니?"
+        },
+        {
+          "speaker": "하루",
+          "text": "두려움에 도망치는 사람이 되고 싶어요. 제일 쉽고 편하잖아요."
+        },
+        {
+          "speaker": "라일락",
+          "text": "나는 네가 누군가를 살리는 사람이 되었으면 좋겠어."
+        },
+        {
+          "speaker": "라일락",
+          "text": "이 펜던트가 너를 지켜 줄 거야. 기사단에 정식으로 들어와서 돌려줘."
+        }
+      ],
+      "choices": [
+        {
+          "id": "kill",
+          "label": "누군가를 죽이는 사람"
+        },
+        {
+          "id": "flee",
+          "label": "두려움에 도망치는 사람"
+        },
+        {
+          "id": "save",
+          "label": "누군가를 살리는 사람"
+        }
+      ],
+      "prompt": "당신이라면 어떤 사람이 되고 싶나요?",
+      "choiceKey": "haruWho",
+      "choiceAfter": 6
+    },
+    {
+      "id": "move",
+      "title": "첫걸음",
+      "desc": "목표 표시를 따라 걸어가세요.",
+      "stage": "lilacworld1x1",
+      "actions": [
+        "move",
+        "dash"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0
+    },
+    {
+      "id": "talk",
+      "title": "라일락과의 약속",
+      "desc": "라일락에게 다가가 말을 거세요.",
+      "stage": "lilacworld1x1",
+      "actions": [
+        "move",
+        "dash",
+        "interact"
+      ],
+      "lines": [
+        {
+          "speaker": "라일락",
+          "text": "기사단에 정식으로 들어오면 그 펜던트를 돌려줘. 네가 누군가를 살리는 사람이 되기를 바랄게."
+        }
+      ],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "actor": "lilac"
+    },
+    {
+      "id": "training",
+      "title": "레지스터의 수련",
+      "desc": "약속을 품고 기초 수련을 시작합니다.",
+      "stage": "lilacworld1x2",
+      "actions": [],
+      "lines": [
+        {
+          "speaker": "레지스터",
+          "text": "라일락과의 약속을 품고 기초부터 익히자. 오랜 수련도 첫걸음은 정확한 한 번의 검격이다."
+        }
+      ],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "actor": "register"
+    },
+    {
+      "id": "attack",
+      "title": "검을 맞히기",
+      "desc": "수련 표적 가까이에서 표적을 향해 공격하세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "attack"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "enemy": "golem",
+      "targetLabel": "수련 표적",
+      "hp": 45
+    },
+    {
+      "id": "evade",
+      "title": "공격 예고 피하기",
+      "desc": "수련용 쥐에게 다가가 공격 예고를 기다리세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "enemy": "x2_rat",
+      "targetLabel": "수련용 쥐",
+      "warningMs": 1100,
+      "warning": "지금! 쥐에게서 멀어지는 방향으로 돌진하세요.",
+      "retry": "쥐에게 다시 다가가 공격 예고를 기다리세요."
+    },
+    {
+      "id": "skill",
+      "title": "기본 검술",
+      "desc": "가까이에서 수련 표적에 첫 스킬을 맞히세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "skill1"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "enemy": "golem",
+      "targetLabel": "수련 표적",
+      "hp": 45
+    },
+    {
+      "id": "pickup",
+      "title": "수련 보급품",
+      "desc": "물약 위를 걸어가면 자동으로 주워요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0
+    },
+    {
+      "id": "inventory",
+      "title": "가방 확인",
+      "desc": "가방에서 물약을 확인하고 닫으세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "inv"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0
+    },
+    {
+      "id": "accept",
+      "title": "첫 의뢰",
+      "desc": "레지스터와 대화한 뒤 ‘의뢰 받기’를 선택하세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "interact"
+      ],
+      "lines": [
+        {
+          "speaker": "레지스터",
+          "text": "수련용 쥐 한 마리를 직접 상대해 보고 내게 돌아와 보고해라."
+        },
+        {
+          "speaker": "레지스터",
+          "text": "[의뢰] 수련용 쥐 1마리 — 보고하면 골드 48G · EXP 40"
+        }
+      ],
+      "choices": [
+        {
+          "id": "fieldreq_accept",
+          "label": "[의뢰 받기]"
+        },
+        {
+          "id": "fieldreq_later",
+          "label": "나중에"
+        }
+      ],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 2
+    },
+    {
+      "id": "mission",
+      "title": "의뢰 수행",
+      "desc": "수련용 쥐 한 마리를 처치하세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "attack",
+        "skill1",
+        "quest"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "enemy": "x2_rat",
+      "targetLabel": "수련용 쥐",
+      "hp": 45,
+      "need": 1
+    },
+    {
+      "id": "reward",
+      "title": "수련 보고",
+      "desc": "레지스터에게 돌아가 보상을 받으세요.",
+      "stage": "lilacworld1x2",
+      "actions": [
+        "move",
+        "dash",
+        "interact",
+        "quest"
+      ],
+      "lines": [],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0
+    },
+    {
+      "id": "ending",
+      "title": "모험의 시작",
+      "desc": "배운 것을 가지고 자유롭게 모험하세요.",
+      "stage": "lilacworld1x2",
+      "actions": [],
+      "lines": [
+        {
+          "speaker": "레지스터",
+          "text": "기초는 익혔다. 기사단에 들어가려는 그 마음도 잊지 마라. 이제 네 발로 길을 찾아가 보아라."
+        }
+      ],
+      "choices": [],
+      "prompt": "",
+      "choiceKey": "",
+      "choiceAfter": 0,
+      "actor": "register"
+    }
+  ],
+  "report": {
+    "goldBase": 40,
+    "goldPerLevel": 8,
+    "expBase": 30,
+    "expPerLevel": 10
+  },
+  "finish": {
+    "gold": 500,
+    "hpPotions": 3,
+    "mpPotions": 3,
+    "tickets": 1,
+    "banner": "기초 수련 완료 · 500G / 물약 / 뽑기권을 받았습니다."
+  },
+  "stages": [
+    {
+      "id": "lilacworld1x1",
+      "name": "라일락과 만난 절벽",
+      "next": "lilacworld1x2",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "하루 · 회상",
+          "text": "디오가 손을 놓자 나는 절벽 아래로 떨어졌다."
+        },
+        {
+          "speaker": "하루 · 회상",
+          "text": "바로 그 순간, 나를 구해 준 사람이 라일락이었다."
+        },
+        {
+          "speaker": "라일락",
+          "text": "세상에는 세 가지 사람이 있어."
+        },
+        {
+          "speaker": "라일락",
+          "text": "누군가를 죽이는 사람과 두려움에 도망치는 사람, 그리고 그 죽음에서 누군가를 살리는 사람."
+        },
+        {
+          "speaker": "라일락",
+          "text": "너는 어떤 사람이 되고 싶니?"
+        },
+        {
+          "speaker": "하루",
+          "text": "두려움에 도망치는 사람이 되고 싶어요. 제일 쉽고 편하잖아요."
+        },
+        {
+          "speaker": "라일락",
+          "text": "나는 네가 누군가를 살리는 사람이 되었으면 좋겠어."
+        },
+        {
+          "speaker": "라일락",
+          "text": "이 펜던트가 너를 지켜 줄 거야. 기사단에 정식으로 들어와서 돌려줘."
+        }
+      ],
+      "quests": [
+        {
+          "id": "11-lv",
+          "type": "level",
+          "title": "1레벨 달성!",
+          "desc": "영프 편을 이어가려면 1레벨이 필요하다. 사냥으로 힘을 기르자.",
+          "targetLabel": "1레벨",
+          "need": 1,
+          "reward": 90,
+          "expReward": 25,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld1x2",
+      "name": "마을의 수련터",
+      "next": "lilacworld1x3",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "이야기꾼",
+          "text": "하루는 레지스터에게 검을 배우며 기사단 입단 시험을 준비했다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "12-hw1",
+          "type": "reach",
+          "title": "기사단을 향해",
+          "desc": "라일락과의 약속을 지키기 위해 레지스터에게 검술을 배웠다. 수련터를 지나 기사단 입단 시험을 보러 가자.",
+          "targetLabel": "수련터 출구",
+          "need": 1,
+          "reward": 1664,
+          "expReward": 93,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld1x3",
+      "name": "에델리오나 성의 뒷문",
+      "next": "lilacworld1x4",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "이야기꾼",
+          "text": "시험을 마치고 디오를 피해 성 안으로 들어서자 펜던트가 빛나기 시작했다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "13-hw2",
+          "type": "reach",
+          "title": "빛나는 펜던트",
+          "desc": "입단 시험을 마친 하루는 디오를 피해 성 안으로 들어왔다. 펜던트가 빛나는 방향을 따라 지하 감옥으로 내려가자.",
+          "targetLabel": "지하 감옥 입구",
+          "need": 1,
+          "reward": 1856,
+          "expReward": 93,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld1x4",
+      "name": "검이 잠든 지하 감옥",
+      "next": "lilacworld2x1",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "하루",
+          "text": "나선 계단을 내려올수록 라일락의 펜던트가 세차게 떨렸다."
+        },
+        {
+          "speaker": "하루",
+          "text": "저기 땅에 박힌 검이 있어. 가까이 가 보자."
+        }
+      ],
+      "quests": [
+        {
+          "id": "14-lv",
+          "type": "level",
+          "title": "5레벨 달성!",
+          "desc": "영프 편을 이어가려면 5레벨이 필요하다. 사냥으로 힘을 기르자.",
+          "targetLabel": "5레벨",
+          "need": 5,
+          "reward": 90,
+          "expReward": 25,
+          "dialogue": "",
+          "lines": []
+        },
+        {
+          "id": "14-hw-sword",
+          "type": "collect",
+          "title": "펜던트가 가리킨 검",
+          "desc": "지하 감옥에 박힌 검에 다가가 뽑아라.",
+          "targetLabel": "땅에 박힌 검",
+          "need": 1,
+          "reward": 0,
+          "expReward": 25,
+          "dialogue": "lwSwordDrawn",
+          "lines": [
+            {
+              "speaker": "하루",
+              "text": "검 앞에 다다르자 펜던트의 빛이 꺼졌다. 검을 뽑으라는 목소리만 남았다."
+            },
+            {
+              "speaker": "하루",
+              "text": "검을 뽑는 순간, 섬광이 감옥을 가득 채웠고 의식을 잃었다."
+            },
+            {
+              "speaker": "하루",
+              "text": "눈을 떴을 때는 내 방이었다. 하지만 내 손에는 그 검이 있었다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lilacworld2x1",
+      "name": "시스터즈의 아지트와 서쪽 길",
+      "next": "lilacworld2x2",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "하루",
+          "text": "성 뒷문에 쓰러진 나를 집까지 데려다 준 건 레지스터였다. 다음 날 그녀는 기사단장 리처드와 함께 찾아왔다."
+        },
+        {
+          "speaker": "하루",
+          "text": "리처드와 왕좌의 전당에 갔을 때, 문 너머에서 사념체가 쏟아져 나왔다. 검에서 터진 빛으로 길을 열고 시스터즈의 아지트까지 달렸다."
+        },
+        {
+          "speaker": "레지스터",
+          "text": "이제 에델리오나의 왕좌는 스칼렛에게 돌아갔어. 디오는 그 검 대신 다크니스 크리스탈의 힘을 빌렸고."
+        },
+        {
+          "speaker": "레지스터",
+          "text": "네가 이곳에 남아 있으면 마을도 위험해져. 우린 시스터즈의 아지트에서 버틸 수 있어."
+        },
+        {
+          "speaker": "하루",
+          "text": "서쪽으로 향하던 길, 내가 떠나온 마을에서 연기가 솟구쳤다."
+        },
+        {
+          "speaker": "하루",
+          "text": "내가 찾히지 않자 디오는 마을 사람들이 나를 숨긴다고 생각한 거야."
+        },
+        {
+          "speaker": "하루",
+          "text": "나는 곧바로 마을로 돌아섰다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "21-lv",
+          "type": "level",
+          "title": "8레벨 달성!",
+          "desc": "영프 편을 이어가려면 8레벨이 필요하다. 사냥으로 힘을 기르자.",
+          "targetLabel": "8레벨",
+          "need": 8,
+          "reward": 116,
+          "expReward": 93,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld2x2",
+      "name": "피난 골목",
+      "next": "lilacworld2x3",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "이야기꾼",
+          "text": "하루가 보이지 않자 디오는 용병과 사념체를 끌고 마을을 덮쳤다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "22-hw3",
+          "type": "reach",
+          "title": "연기가 솟는 마을로",
+          "desc": "서쪽으로 떠나던 하루는 자신이 살던 마을에서 연기가 솟는 것을 보고 발길을 돌렸다. 골목을 지나 마을 안쪽으로 돌아가자.",
+          "targetLabel": "마을 안쪽",
+          "need": 1,
+          "reward": 1984,
+          "expReward": 416,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld2x3",
+      "name": "디오와 사념체",
+      "next": "lilacworld2x4",
+      "bossKey": "dio",
+      "bossLines": [
+        {
+          "speaker": "디오",
+          "text": "그 검을 넘겨라. 사념체들이 네 앞을 막을 것이다."
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "이야기꾼",
+          "text": "디오는 다크니스 크리스탈의 힘을 빌렸다. 기사단장 둘이 덤벼도 상처 하나 내지 못했다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "lilacworld2x3-boss",
+          "type": "boss",
+          "title": "디오 · 다크니스 크리스탈의 힘",
+          "desc": "디오 · 다크니스 크리스탈의 힘을 쓰러뜨리자.",
+          "targetLabel": "디오 · 다크니스 크리스탈의 힘",
+          "need": 1,
+          "reward": 266,
+          "expReward": 196,
+          "dialogue": "",
+          "lines": []
+        },
+        {
+          "id": "lilacworld2x3-next",
+          "type": "reach",
+          "title": "다음 장소로",
+          "desc": "열린 차원문으로 다음 장소에 가자.",
+          "targetLabel": "차원문",
+          "need": 1,
+          "reward": 0,
+          "expReward": 0,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "id": "lilacworld2x4",
+      "name": "습격이 끝난 마을",
+      "next": "lilacworld3x1",
+      "bossKey": "",
+      "bossLines": [],
+      "lines": [
+        {
+          "speaker": "하루",
+          "text": "디오가 내 검을 부러뜨렸다. 사념체의 벽 너머로 나를 길러 준 두 분, 리처드, 기사단과 마을 사람들이 쓰러지는 것을 봤다."
+        },
+        {
+          "speaker": "하루",
+          "text": "그때 라일락의 목소리가 들렸다. 누군가를 구하려는 마음이 중요하다고 했다. 깨진 검신을 거꾸로 이으니 같은 글귀가 다른 뜻이 되었다."
+        },
+        {
+          "speaker": "하루",
+          "text": "부러진 검에서 칼날이 돋아 벽을 갈랐다. 하지만 그 검은 무릎 꿇은 디오를 찌르려는 내 손을 거부했다."
+        },
+        {
+          "speaker": "하루",
+          "text": "나는 멈추지 못했다. 정신을 차렸을 때 눈은 발목까지 쌓여 있었고, 내 손에 묻은 피는 내 것이 아니었다."
+        },
+        {
+          "speaker": "하루",
+          "text": "나는 사람을 죽였다."
+        }
+      ],
+      "quests": [
+        {
+          "id": "lilacworld2x4-route",
+          "type": "reach",
+          "title": "습격이 끝난 마을 통과",
+          "desc": "이 장소의 길을 따라 다음 장소로 향하자.",
+          "targetLabel": "차원문",
+          "need": 1,
+          "reward": 0,
+          "expReward": 0,
+          "dialogue": "",
+          "lines": []
+        }
+      ]
+    }
+  ],
+  "questExpMultiplier": 12,
+  "expToNext": [
+    34,
+    57,
+    92,
+    135,
+    372,
+    560,
+    840,
+    1242,
+    1242,
+    1242,
+    1242,
+    1242
+  ],
+  "defaultChoice": "flee",
+  "keys": {
+    "arrows": {
+      "attack": "X",
+      "skill1": "Z",
+      "skill2": "C",
+      "skill3": "V",
+      "skill4": "A",
+      "skill5": "S",
+      "skill5b": "Q",
+      "potHp": "D",
+      "potMp": "F",
+      "interact": "SPACE",
+      "bag": "I",
+      "shop": "G",
+      "job": "K",
+      "stat": "T",
+      "quest": "J",
+      "opt": "O",
+      "collection": "M",
+      "autohunt": "B",
+      "friends": "R"
+    },
+    "wasd": {
+      "attack": "X",
+      "skill1": "Z",
+      "skill2": "C",
+      "skill3": "F",
+      "skill4": "R",
+      "skill5": "Q",
+      "skill5b": "E",
+      "potHp": "1",
+      "potMp": "2",
+      "interact": "SPACE",
+      "bag": "G",
+      "shop": "T",
+      "job": "5",
+      "stat": "4",
+      "quest": "3",
+      "opt": "Escape",
+      "collection": "Y",
+      "autohunt": "V",
+      "friends": "H"
+    }
+  }
+}
