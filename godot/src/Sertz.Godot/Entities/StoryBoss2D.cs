@@ -1,0 +1,271 @@
+using Godot;
+using Sertz.Core.Ai;
+using Sertz.Core.Combat;
+using Sertz.Core.World;
+using Sertz.Godot.Autoload;
+using Sertz.Godot.World;
+
+namespace Sertz.Godot.Entities;
+
+/// <summary>
+/// WorldData.json의 모든 정본 보스(해롤드·베로딘·라시온·페르온·스칼렛 3국면·데스크니스·그랜드 플레닛·스노리카)를
+/// 단일 네이티브 CharacterBody2D로 구동하는 일반화 보스 컨트롤러.
+/// </summary>
+public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
+{
+    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen);
+    [Signal] public delegate void BossPhaseChangedEventHandler(int newPhase);
+    [Signal] public delegate void BossSummonRequestedEventHandler(Vector2 spawnPos);
+    [Signal] public delegate void BossDefeatedEventHandler(string bossKey, bool repelOnly);
+
+    public BossDefinition Definition { get; private set; } = null!;
+    public StoryBossAi Ai { get; private set; } = null!;
+    public int MaxHp { get; private set; } = 1200;
+    public int CurrentHp { get; private set; } = 1200;
+    public double BaseAtk { get; private set; } = 28.0;
+
+    private IReadOnlyList<ActiveStatus> _statuses = [];
+    private Sprite2D _sprite = null!;
+    private TelegraphRing2D _telegraph = null!;
+    private float _bleedTickAccum;
+    private float _flashTimer;
+    private float _animTimer;
+    private int _animCol;
+
+    public Vector2 ActorPosition => GlobalPosition;
+    public bool IsAlive => CurrentHp > 0;
+    public bool IsInCounterWindow => Ai?.State == StoryBossState.Recover;
+    public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
+    public DefenderStats CurrentDefenderStats => new(
+        FlatDefense: Math.Max(4, Definition is null ? 6 : Definition.Atk / 8),
+        DefensePercent: Ai?.Phase >= 2 ? 0.20 : 0.14
+    );
+
+    public void Configure(BossDefinition def, int playerLevel)
+    {
+        Definition = def;
+        Ai = new StoryBossAi(def);
+
+        // 액션 RPG 템포에 맞춘 스케일링 (긴 노가다 체력 스펀지 방지, 전조·회피 중심)
+        int scaledHp = Math.Clamp(650 + playerLevel * 55 + def.Hp / 28, 720, 4800);
+        MaxHp = scaledHp;
+        CurrentHp = scaledHp;
+        BaseAtk = Math.Clamp(18.0 + playerLevel * 1.4 + def.Atk * 0.25, 20.0, 95.0);
+    }
+
+    public override void _Ready()
+    {
+        AddToGroup("enemies");
+        CollisionLayer = 1 << 2; // Enemy
+        CollisionMask = (1 << 0) | (1 << 1); // World | Player
+        _sprite = new Sprite2D { Hframes = 4, Vframes = 4, Scale = new Vector2(1.45f, 1.45f) };
+        _telegraph = new TelegraphRing2D();
+        var col = new CollisionShape2D { Shape = new CircleShape2D { Radius = 30f } };
+
+        AddChild(_telegraph);
+        AddChild(_sprite);
+        AddChild(col);
+
+        string texPath = $"res://assets/bosses/{Definition.SpriteKey}.png";
+        if (!ResourceLoader.Exists(texPath))
+        {
+            texPath = "res://assets/sprites/dio.png";
+        }
+        var tex = ResourceLoader.Load<Texture2D>(texPath);
+        if (tex is not null)
+        {
+            _sprite.Texture = tex;
+            // 일부 보스 시트는 4x4가 아닐 수 있어 정사각 분할 자동 보정
+            if (tex.GetWidth() < 128 || tex.GetHeight() < 128)
+            {
+                _sprite.Hframes = 1;
+                _sprite.Vframes = 1;
+            }
+        }
+
+        EmitBossStats("");
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!IsAlive || Ai is null) return;
+
+        int deltaMs = Math.Max(1, (int)Math.Round(delta * 1000.0));
+        _statuses = StatusEffects.TickStatuses(_statuses, deltaMs);
+
+        _bleedTickAccum += (float)delta;
+        if (_bleedTickAccum >= 1.0f)
+        {
+            _bleedTickAccum -= 1.0f;
+            int bleedDmg = StatusEffects.BleedDamagePerSecond(_statuses, 45.0);
+            if (bleedDmg > 0) ApplyRawDamage(bleedDmg);
+        }
+
+        var player = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
+        if (player is null || player.CurrentHp <= 0) return;
+
+        Vector2 toPlayer = player.GlobalPosition - GlobalPosition;
+        bool stunned = _statuses.Any(s => s.Key == StatusKey.Stun);
+        var tick = Ai.Tick(delta, (double)CurrentHp / Math.Max(1, MaxHp), toPlayer.X, toPlayer.Y, stunned);
+
+        if (tick.EnteredNewPhase)
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            EmitSignal(SignalName.BossPhaseChanged, tick.Phase);
+        }
+
+        double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
+        float moveSpeed = Math.Clamp(Definition.Speed * 1.55f, 110f, 220f);
+        Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult));
+        MoveAndSlide();
+
+        var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
+        var shape = tick.State == StoryBossState.Telegraph
+            ? (tick.Pattern switch
+            {
+                StoryBossPattern.Charge => TelegraphShape.DashLine,
+                StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => TelegraphShape.ProjectileFan,
+                _ => TelegraphShape.AreaRing,
+            })
+            : TelegraphShape.None;
+        _telegraph.UpdateTelegraph(shape, tick.TelegraphRatio, (float)tick.TelegraphRadius, lockDir, tick.State == StoryBossState.Recover);
+
+        if (tick.TriggerAttackHitbox)
+        {
+            ExecutePattern(player, tick.Pattern, lockDir, (float)tick.TelegraphRadius);
+        }
+        if (tick.TriggerSummon)
+        {
+            Ai.SummonedAlive++;
+            EmitSignal(SignalName.BossSummonRequested, GlobalPosition + new Vector2(85f, 40f));
+        }
+
+        UpdateVisuals((float)delta, toPlayer, tick.State);
+        EmitBossStats(FormatPatternName(tick.Pattern));
+    }
+
+    public void NotifySummonDefeated()
+    {
+        if (Ai is not null) Ai.SummonedAlive = Math.Max(0, Ai.SummonedAlive - 1);
+    }
+
+    public void ApplyCombatHit(
+        int damage,
+        Vector2 knockback,
+        IReadOnlyList<ActiveStatus> updatedStatuses,
+        SynergyTriggerResult? synergy,
+        bool isCritical)
+    {
+        if (!IsAlive) return;
+        _statuses = updatedStatuses;
+        int totalDamage = damage + (synergy?.BonusDamage ?? 0);
+        Velocity = knockback * 0.14f;
+        MoveAndSlide();
+        _flashTimer = 0.10f;
+        ApplyRawDamage(totalDamage);
+    }
+
+    public void NotifyPerfectDodged()
+    {
+        EmitBossStats("★ 저스트 회피 성공 — 반격 기회!");
+    }
+
+    private void ExecutePattern(HaruPlayer2D player, StoryBossPattern pattern, Vector2 lockDir, float radius)
+    {
+        double atkMult = StatusEffects.AttackMultiplierFromStatuses(_statuses);
+        int dmg = Math.Max(1, (int)Math.Round(BaseAtk * (Ai.Phase >= 2 ? 1.22 : 1.0) * atkMult));
+
+        if (pattern is StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall)
+        {
+            int count = pattern == StoryBossPattern.Wall ? 5 : 3;
+            int half = count / 2;
+            for (int i = -half; i <= half; i++)
+            {
+                Vector2 dir = lockDir.Rotated(i * 0.24f);
+                var proj = new Projectile2D
+                {
+                    GlobalPosition = GlobalPosition,
+                    Velocity = dir * 350f,
+                    Damage = dmg,
+                    CoreColor = new Color(0.86f, 0.34f, 0.96f),
+                };
+                GetParent()?.AddChild(proj);
+            }
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
+            return;
+        }
+
+        if (GlobalPosition.DistanceTo(player.GlobalPosition) <= Math.Max(120f, radius))
+        {
+            player.ReceiveThreat(dmg, lockDir * 240f, this);
+        }
+        AudioManager.Instance?.PlaySfx("res://assets/audio/skl_heavydash1.ogg", -2f);
+    }
+
+    private void ApplyRawDamage(int amount)
+    {
+        CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
+        EmitBossStats(FormatPatternName(Ai.ActivePattern));
+
+        if (CurrentHp <= 0)
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_bossdie.ogg", 0f);
+            EmitSignal(SignalName.BossDefeated, Definition.Key, Definition.RepelOnly);
+            QueueFree();
+        }
+    }
+
+    private void UpdateVisuals(float dt, Vector2 toPlayer, StoryBossState state)
+    {
+        if (_flashTimer > 0f)
+        {
+            _flashTimer -= dt;
+            _sprite.Modulate = new Color(1.8f, 1.5f, 1.5f);
+        }
+        else if (Ai.Phase >= 2)
+        {
+            _sprite.Modulate = new Color(1.1f, 0.82f, 1.2f);
+        }
+        else
+        {
+            _sprite.Modulate = Colors.White;
+        }
+
+        if (_sprite.Hframes >= 4 && _sprite.Vframes >= 4)
+        {
+            _animTimer += dt;
+            if (_animTimer >= 0.16f)
+            {
+                _animTimer = 0f;
+                _animCol = (_animCol + 1) % 4;
+            }
+            int row = Math.Abs(toPlayer.X) > Math.Abs(toPlayer.Y)
+                ? (toPlayer.X >= 0 ? 2 : 1)
+                : (toPlayer.Y >= 0 ? 0 : 3);
+            _sprite.FrameCoords = new Vector2I(_animCol, row);
+        }
+    }
+
+    private void EmitBossStats(string patternName)
+    {
+        EmitSignal(
+            SignalName.BossStatsChanged,
+            Definition.Name,
+            CurrentHp,
+            MaxHp,
+            Ai?.Phase ?? 1,
+            patternName,
+            IsInCounterWindow
+        );
+    }
+
+    private static string FormatPatternName(StoryBossPattern p) => p switch
+    {
+        StoryBossPattern.Charge => "돌진 강습",
+        StoryBossPattern.Summon => "사념체 소환",
+        StoryBossPattern.Wall => "결계 탄막",
+        StoryBossPattern.Nova => "광역 충격파",
+        StoryBossPattern.ProjectileBarrage => "원거리 탄막",
+        _ => "",
+    };
+}

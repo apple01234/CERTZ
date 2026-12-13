@@ -1,0 +1,8 @@
+# Godot 4+ & .NET build outputs
+.godot/
+.mono/
+bin/
+obj/
+build/
+*.tmp
+*.user

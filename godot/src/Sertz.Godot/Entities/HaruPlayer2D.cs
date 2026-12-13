@@ -1,0 +1,459 @@
+using Godot;
+using Sertz.Core.Combat;
+using Sertz.Godot.Autoload;
+
+namespace Sertz.Godot.Entities;
+
+public interface IDamageableActor
+{
+    Vector2 ActorPosition { get; }
+    bool IsAlive { get; }
+    bool IsInCounterWindow { get; }
+    IReadOnlyList<ActiveStatus> CurrentStatuses { get; }
+    DefenderStats CurrentDefenderStats { get; }
+    void ApplyCombatHit(
+        int damage,
+        Vector2 knockback,
+        IReadOnlyList<ActiveStatus> updatedStatuses,
+        SynergyTriggerResult? synergy,
+        bool isCritical);
+    void NotifyPerfectDodged();
+}
+
+/// <summary>
+/// 주인공 [하루] 네이티브 Godot CharacterBody2D 컨트롤러.
+/// - Sertz.Core의 ActionCombatController(3단 콤보, 150ms 입력 버퍼, 대시 캔슬, 저스트 회피)
+/// - HaruSwordsmanship(전사→버서커, 검기/공명, 출혈→낙인→기폭→일섬)
+/// - 자체 제작 haru.png (96x96 스프라이트 시트) 사용
+/// </summary>
+public partial class HaruPlayer2D : CharacterBody2D
+{
+    [Signal] public delegate void StatsChangedEventHandler(int hp, int maxHp, int shield, double swordAura, double resonance, bool berserker);
+    [Signal] public delegate void PerfectDodgedEventHandler();
+    [Signal] public delegate void ImpactRequestedEventHandler(int hitstopMs, double cameraTrauma, double flashAlpha);
+    [Signal] public delegate void PlayerDefeatedEventHandler();
+
+    [Export] public float BaseMoveSpeed { get; set; } = 245f;
+    [Export] public float DashSpeed { get; set; } = 690f;
+    [Export] public int BaseMaxHp { get; set; } = 220;
+    [Export] public double BaseAtk { get; set; } = 42.0;
+
+    public ActionCombatController Combat { get; } = new();
+    public HaruSwordsmanship Swordsmanship { get; } = new();
+
+    public int MaxHp { get; private set; } = 220;
+    public int CurrentHp { get; private set; } = 220;
+    public int Shield { get; private set; }
+    public Vector2 Facing { get; private set; } = Vector2.Right;
+
+    private Sprite2D _sprite = null!;
+    private Area2D _attackHitbox = null!;
+    private Vector2 _dashDirection = Vector2.Right;
+    private bool _hitAppliedThisSwing;
+    private float _animTimer;
+    private int _animFrame;
+
+    public override void _Ready()
+    {
+        AddToGroup("player");
+        _sprite = GetNode<Sprite2D>("Sprite2D");
+        _attackHitbox = GetNode<Area2D>("AttackHitbox");
+
+        if (GameState.Instance is not null)
+        {
+            GameState.Instance.RelicProfileUpdated += OnRelicProfileUpdated;
+        }
+
+        OnRelicProfileUpdated();
+        CurrentHp = MaxHp;
+        EmitStats();
+    }
+
+    public override void _ExitTree()
+    {
+        if (GameState.Instance is not null)
+        {
+            GameState.Instance.RelicProfileUpdated -= OnRelicProfileUpdated;
+        }
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (CurrentHp <= 0) return;
+
+        int deltaMs = Math.Max(1, (int)Math.Round(delta * 1000.0));
+        PollInputs();
+
+        var profile = GameState.Instance?.BuildProfile;
+        double atkSpeed = 1.0 + Swordsmanship.CurrentAttackSpeedBonus + (profile?.AttackSpeedBonus ?? 0.0);
+
+        Swordsmanship.Tick(deltaMs);
+        var step = Combat.Tick(deltaMs, atkSpeed);
+
+        if (step.DashStarted)
+        {
+            Vector2 moveInput = ReadMoveInput();
+            _dashDirection = moveInput.LengthSquared() > 0.01f ? moveInput.Normalized() : Facing;
+            Facing = _dashDirection;
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_heavydash1.ogg", -5f);
+
+            if (profile?.DashAppliesShock == true)
+            {
+                ApplyDashShockToNearbyEnemies();
+            }
+        }
+
+        if (step.AttackStarted && step.ActiveComboHit is not null)
+        {
+            _hitAppliedThisSwing = false;
+            string sfx = step.ActiveComboHit.Step switch
+            {
+                1 => "res://assets/audio/skl_sword1.ogg",
+                2 => "res://assets/audio/skl_sword2.ogg",
+                _ => "res://assets/audio/skl_sword3.ogg",
+            };
+            AudioManager.Instance?.PlaySfx(sfx, -4f);
+        }
+
+        if (step.TriggeredSkill != CombatActionType.None)
+        {
+            ExecuteSkill(step.TriggeredSkill);
+        }
+
+        if (Combat.Phase == CombatPhase.AttackActive && !_hitAppliedThisSwing && Combat.CurrentComboSpec is not null)
+        {
+            _hitAppliedThisSwing = true;
+            PerformComboHitCheck(Combat.CurrentComboSpec);
+        }
+
+        UpdateMovementAndSprite((float)delta);
+        EmitStats();
+    }
+
+    public void ReceiveThreat(int rawDamage, Vector2 knockback, IDamageableActor? attacker = null)
+    {
+        if (CurrentHp <= 0) return;
+
+        var profile = GameState.Instance?.BuildProfile;
+        var perfect = Combat.EvaluateIncomingThreat(profile?.ExtraPerfectDodgeWindowMs ?? 0);
+        if (perfect.Triggered)
+        {
+            Swordsmanship.AddResources(perfect.SwordAuraGain, perfect.ResonanceGain);
+            if (profile?.PerfectDodgeGrantsShield == true)
+            {
+                Shield = Math.Min(MaxHp / 2, Shield + 28);
+            }
+
+            attacker?.NotifyPerfectDodged();
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -3f);
+            EmitSignal(SignalName.PerfectDodged);
+            EmitImpact(45, 0.25, 0.35, 0);
+            EmitStats();
+            return;
+        }
+
+        if (Combat.IsInvulnerable) return;
+
+        double takenMult = profile?.IncomingDamageTakenMultiplier ?? 1.0;
+        int dmg = Math.Max(1, (int)Math.Round(rawDamage * takenMult, MidpointRounding.AwayFromZero));
+
+        if (Shield > 0)
+        {
+            int absorbed = Math.Min(Shield, dmg);
+            Shield -= absorbed;
+            dmg -= absorbed;
+        }
+
+        if (dmg > 0)
+        {
+            CurrentHp = Math.Max(0, CurrentHp - dmg);
+            Velocity = knockback;
+            Combat.ApplyStagger(220);
+            EmitImpact(35, 0.30, 0.40, knockback.Length());
+            if (CurrentHp <= 0)
+            {
+                AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_die.ogg", -2f);
+                EmitSignal(SignalName.PlayerDefeated);
+            }
+        }
+
+        EmitStats();
+    }
+
+    public void HealBetweenWaves(double ratio = 0.35)
+    {
+        int heal = Math.Max(1, (int)Math.Round(MaxHp * ratio));
+        CurrentHp = Math.Min(MaxHp, CurrentHp + heal);
+        EmitStats();
+    }
+
+    public void FullRestore()
+    {
+        CurrentHp = MaxHp;
+        Swordsmanship.AddResources(40.0, 20.0);
+        EmitStats();
+    }
+
+    public bool TryUseHpPotion()
+    {
+        var gs = GameState.Instance;
+        if (gs is null || CurrentHp >= MaxHp) return false;
+        if (!gs.Progression.TryUseHpPotion(out int heal)) return false;
+
+        CurrentHp = Math.Min(MaxHp, CurrentHp + Math.Max(heal, MaxHp / 3));
+        gs.SaveCampaignProgress();
+        gs.NotifyProgressionChanged();
+        EmitStats();
+        return true;
+    }
+
+    private void PollInputs()
+    {
+        if (Input.IsActionJustPressed("attack")) Combat.QueueInput(CombatActionType.Attack);
+        if (Input.IsActionJustPressed("dash")) Combat.QueueInput(CombatActionType.Dash);
+        if (Input.IsActionJustPressed("skill_1")) Combat.QueueInput(CombatActionType.Skill1);
+        if (Input.IsActionJustPressed("skill_2")) Combat.QueueInput(CombatActionType.Skill2);
+        if (Input.IsActionJustPressed("skill_3")) Combat.QueueInput(CombatActionType.Skill3);
+        if (Input.IsActionJustPressed("skill_4")) Combat.QueueInput(CombatActionType.Skill4);
+
+        if (Input.IsActionJustPressed("awaken") && Swordsmanship.TryAwakenBerserker())
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_rage1.ogg", -2f);
+            EmitImpact(55, 0.38, 0.45, 0);
+        }
+    }
+
+    private void PerformComboHitCheck(ComboHitSpec spec)
+    {
+        var profile = GameState.Instance?.BuildProfile;
+        var targets = GetOverlappingTargets(92f);
+        if (targets.Count == 0) return;
+
+        foreach (var target in targets)
+        {
+            var statuses = target.CurrentStatuses;
+            if (profile?.BasicComboAppliesBleed == true)
+            {
+                statuses = StatusEffects.ApplyStatus(statuses, StatusKey.Bleed, 1);
+            }
+            if (spec.Step == 3 && profile?.ChillOnComboFinisher == true)
+            {
+                statuses = StatusEffects.ApplyStatus(statuses, StatusKey.Chill, 2);
+            }
+
+            var stats = GameState.Instance?.GetEffectiveCombatStats();
+            double baseCrit = stats?.CritRate ?? 0.15;
+            double critChance = baseCrit + StatusEffects.CritChanceBonus(statuses) + (Combat.IsCounterEmpowered ? 0.35 : 0.0);
+            bool isCrit = GD.Randf() < critChance;
+
+            var input = new DamageInput(
+                AtkTotal: BaseAtk,
+                SkillMultiplier: spec.DamageMultiplier,
+                IsSkill: false,
+                RageMultiplier: Swordsmanship.CurrentRageMultiplier,
+                RelicAdditiveBonus: profile?.AdditiveSkillBonus ?? 0.0,
+                RelicMultiplicativeBonus: profile?.MultiplicativeDamage ?? 1.0,
+                StatusReceivedMultiplier: StatusEffects.ReceivedDamageMultiplier(statuses),
+                IsCritical: isCrit,
+                CriticalDamageMultiplier: 1.65 + (profile?.CritDamageBonus ?? 0.0),
+                IsCounterWindow: target.IsInCounterWindow || Combat.IsCounterEmpowered
+            );
+
+            var resolved = DamageModel.Resolve(in input, target.CurrentDefenderStats);
+            Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * (float)spec.KnockbackForce;
+            target.ApplyCombatHit(resolved.FinalDamage, kb, statuses, null, resolved.IsCritical);
+        }
+
+        Swordsmanship.AddResources(spec.SwordAuraGain, 4.0 * targets.Count);
+        EmitImpact(spec.HitstopMs, spec.CameraTrauma, 0.20, spec.KnockbackForce);
+    }
+
+    private void ExecuteSkill(CombatActionType action)
+    {
+        var skillId = action switch
+        {
+            CombatActionType.Skill1 => HaruSkillId.CrimsonSlash,
+            CombatActionType.Skill2 => HaruSkillId.StarlightBrand,
+            CombatActionType.Skill3 => HaruSkillId.ResonanceDetonate,
+            _ => HaruSkillId.Issen,
+        };
+
+        float reach = skillId == HaruSkillId.Issen ? 220f : 145f;
+        var targets = GetOverlappingTargets(reach);
+        var profile = GameState.Instance?.BuildProfile;
+
+        if (skillId == HaruSkillId.Issen)
+        {
+            GlobalPosition += Facing * 120f;
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -2f);
+        }
+        else
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
+        }
+
+        if (targets.Count == 0) return;
+
+        bool first = true;
+        foreach (var target in targets)
+        {
+            var outcome = first
+                ? Swordsmanship.TryCastSkill(
+                    id: skillId,
+                    attackerAtk: BaseAtk,
+                    baseCritChance: 0.18 + (Combat.IsCounterEmpowered ? 0.35 : 0.0),
+                    critDamageMult: 1.75 + (profile?.CritDamageBonus ?? 0.0),
+                    targetStatuses: target.CurrentStatuses,
+                    defender: target.CurrentDefenderStats,
+                    relicAdditiveBonus: profile?.AdditiveSkillBonus ?? 0.0,
+                    relicMultiplicativeBonus: profile?.MultiplicativeDamage ?? 1.0,
+                    synergyPowerMultiplier: profile?.SynergyPowerMultiplier ?? 1.0,
+                    preserveOneBleed: profile?.PreserveOneBleedOnDetonate ?? false,
+                    extraChainTargets: profile?.ExtraChainTargets ?? 0,
+                    isCounterWindow: target.IsInCounterWindow || Combat.IsCounterEmpowered,
+                    critRoll01: GD.Randf())
+                : null;
+
+            if (first && (outcome is null || !outcome.Succeeded))
+            {
+                return;
+            }
+
+            first = false;
+            var dmg = outcome?.Damage?.FinalDamage ?? (int)Math.Round(BaseAtk * 1.4);
+            var statuses = outcome?.UpdatedTargetStatuses ?? target.CurrentStatuses;
+            var syn = outcome?.Synergy;
+            Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * 240f;
+
+            target.ApplyCombatHit(dmg, kb, statuses, syn, outcome?.Damage?.IsCritical ?? false);
+
+            if (syn is not null)
+            {
+                GameState.Instance?.NotifySynergy(syn.DisplayName, syn.Subtitle, syn.BonusDamage);
+                EmitImpact(syn.HitstopMs, syn.CameraTrauma, 0.55, 260);
+            }
+            else
+            {
+                EmitImpact(45, 0.28, 0.30, 220);
+            }
+        }
+    }
+
+    private void ApplyDashShockToNearbyEnemies()
+    {
+        foreach (var target in GetOverlappingTargets(130f))
+        {
+            var shocked = StatusEffects.ApplyStatus(target.CurrentStatuses, StatusKey.Shock, 1);
+            target.ApplyCombatHit(4, Vector2.Zero, shocked, null, false);
+        }
+    }
+
+    private List<IDamageableActor> GetOverlappingTargets(float maxDistancePx)
+    {
+        var results = new List<IDamageableActor>();
+        foreach (var node in GetTree().GetNodesInGroup("enemies"))
+        {
+            if (node is IDamageableActor actor && actor.IsAlive)
+            {
+                if (actor.ActorPosition.DistanceTo(GlobalPosition) <= maxDistancePx)
+                {
+                    results.Add(actor);
+                }
+            }
+        }
+        return results;
+    }
+
+    private void UpdateMovementAndSprite(float delta)
+    {
+        if (Combat.IsInHitstop) return;
+
+        Vector2 move = ReadMoveInput();
+        if (Combat.Phase == CombatPhase.Dashing)
+        {
+            Velocity = _dashDirection * DashSpeed;
+        }
+        else if (Combat.Phase is CombatPhase.AttackStartup or CombatPhase.AttackActive)
+        {
+            Velocity = Facing * 45f;
+        }
+        else if (Combat.Phase != CombatPhase.Staggered)
+        {
+            Velocity = move * BaseMoveSpeed;
+            if (move.LengthSquared() > 0.01f)
+            {
+                Facing = move.Normalized();
+            }
+        }
+
+        MoveAndSlide();
+        _attackHitbox.Position = Facing * 42f;
+
+        // haru.png 4x4 (96x96) 스프라이트 시트 프레임 선택
+        _animTimer += delta;
+        if (_animTimer >= 0.16f)
+        {
+            _animTimer = 0f;
+            _animFrame = (_animFrame + 1) % 2;
+        }
+
+        int row = Math.Abs(Facing.X) >= Math.Abs(Facing.Y) ? 1 : (Facing.Y < 0 ? 2 : 0);
+        int col = Velocity.LengthSquared() > 25f ? 2 + _animFrame : _animFrame;
+        if (Combat.Phase is CombatPhase.AttackActive or CombatPhase.AttackStartup)
+        {
+            row = 3;
+            col = 3; // ready/attack frame
+        }
+
+        _sprite.FlipH = row == 1 && Facing.X < 0;
+        _sprite.FrameCoords = new Vector2I(col, row);
+        _sprite.Modulate = Swordsmanship.IsBerserkerActive
+            ? new Color(1.15f, 0.78f, 0.78f)
+            : (Combat.IsInvulnerable ? new Color(0.8f, 0.92f, 1.0f, 0.75f) : Colors.White);
+    }
+
+    private static Vector2 ReadMoveInput()
+    {
+        Vector2 v = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        return v.LengthSquared() > 1f ? v.Normalized() : v;
+    }
+
+    private void OnRelicProfileUpdated()
+    {
+        var gs = GameState.Instance;
+        var stats = gs?.GetEffectiveCombatStats();
+        int baseHp = stats?.MaxHp ?? BaseMaxHp;
+        BaseAtk = stats?.Attack ?? BaseAtk;
+        BaseMoveSpeed = (float)(245.0 * (stats?.SpeedMultiplier ?? 1.0));
+
+        double mult = gs?.BuildProfile.MaxHpMultiplier ?? 1.0;
+        int prevMax = MaxHp;
+        MaxHp = Math.Max(80, (int)Math.Round(baseHp * mult));
+        if (MaxHp > prevMax && CurrentHp > 0)
+        {
+            CurrentHp += (MaxHp - prevMax);
+        }
+        CurrentHp = Math.Clamp(CurrentHp, 0, MaxHp);
+        EmitStats();
+    }
+
+    private void EmitImpact(int hitstopMs, double trauma, double flashAlpha, double knockback)
+    {
+        var acc = AccessibilitySettings.Instance?.Current ?? new AccessibilityConfig();
+        var fb = Combat.TriggerImpact(hitstopMs, trauma, flashAlpha, knockback, acc);
+        EmitSignal(SignalName.ImpactRequested, fb.HitstopMs, fb.CameraTrauma, fb.FlashAlpha);
+    }
+
+    private void EmitStats()
+    {
+        EmitSignal(
+            SignalName.StatsChanged,
+            CurrentHp,
+            MaxHp,
+            Shield,
+            Swordsmanship.SwordAura,
+            Swordsmanship.Resonance,
+            Swordsmanship.IsBerserkerActive
+        );
+    }
+}

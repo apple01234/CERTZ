@@ -6348,3 +6348,30 @@ Work Log:
 - 정리: 쓰이지 않던 5.txt 대사·인트로(lilacStory.ts 871→68줄, data.ts 약 400줄) 삭제, 장 인트로·걷는 대사를 「」·말줄임 장식 없는 서술로 교체, 자동 퀘스트 문구의 조사 오류("사념체을", "통로으로") 수정, 코드 주석의 레퍼런스 게임 언급 제거, 부적 목록은 방문 기록이 바뀔 때만 다시 묶는다.
 - 검증: 깨끗한 worktree(origin/main 9b94452c 기준) 전체 897 중 896 통과(남은 1건은 로컬 node_modules 손상으로 party-relay), tsc 프로젝트 오류 0. 3-1부터 15-4까지 구역 이름·퀘스트·입장 대사를 출력해 순서를 확인했다.
 - 미검증: 브라우저 실행(로컬 개발 서버 불가), 기존 저장으로 5장 마을·7장에 있던 캐릭터의 실제 이동.
+
+## Task — 2026-12-13 (웹 버전 유지 2.2.27/vc285, Godot 리메이크 0.1.0-godot): Godot 4.8 .NET 리메이크 버티컬 슬라이스 및 Android APK 원격 빌드
+
+- 브랜치: `godot-dotnet-remake` (기존 웹·Capacitor 버전 파일 무손상 보존, 별도 디렉터리 `godot/`와 전용 워크플로 `.github/workflows/godot-android-build.yml`로 격리).
+- 코어 및 게임플레이 (`godot/src/Sertz.Core`, `godot/src/Sertz.Godot`, `godot/scenes/`):
+  · 순수 C# 전투 로직: 3단 콤보·입력 버퍼·저스트 회피, 상태이상 7종·시너지 폭발 3종, 하루 검술(전사→버서커 각성).
+  · 빌드·진행: Balatro식 유물 12종과 3지선다 드래프트, 적 3역할과 보스 디오 2페이즈 AI, 무결성 검증 경량 세이브.
+  · 모바일 대응: 안드로이드 전용 멀티터치 가상 패드(`VirtualTouchControls.cs`), 대사 화면 터치 넘김(`DialogueOverlayController.cs`), Galmuri11 한글 픽셀 폰트, 가로 자동 회전 및 `gl_compatibility` 렌더러 설정.
+  · 제외 원칙: 자동사냥·일일숙제·가챠·광고·스타포스 및 외부 IP·실존인물 의심 명칭 전면 제외.
+- Android APK 원격 빌드:
+  · 패키지 ID `com.sertz.godot.remake`(기존 웹 기반 SERTZ 앱과 별도 설치 가능), arm64-v8a 단일 내보내기(`godot/export_presets.cfg`).
+  · 수동 실행 또는 `godot-apk-*` 태그 푸시 시에만 실행되는 워크플로 구축. 태그 `godot-apk-v0.1.0`으로 원격 빌드·서명 검증 성공(GitHub Actions #49062201525, Pre-Release `godot-apk-v0.1.0`).
+- 검증: .NET 10 Release 솔루션 빌드(경고·오류 0), `Sertz.Tests` 17/17 통과, `res://` 리소스 경로 누락 0건, 명칭 감사 통과, APK `apksigner verify` 통과.
+- 미검증: 실기기 안드로이드 설치·실행 안정성(Godot C# Android 실험적 지원)·터치 조작감 및 PC Godot 4.8 에디터 실기 플레이.
+
+## Task — 2026-12-13 (PR #5 `godot-dotnet-remake`, 웹 버전 유지 2.2.27/vc285): 브랜치 정리 및 main 정본 콘텐츠 Godot 전면 이식
+
+- 브랜치 정리: 원격에서 `migration/godot-dotnet`, `ccr-d69039e2-n1816e`, `claude/sertz-story-consistency-vl84ot`를 삭제해 `main`과 PR #5(`godot-dotnet-remake`)만 남김. `main`(`46506f9`)을 `godot-dotnet-remake`로 병합.
+- 정본 데이터·에셋 이식:
+  · `tools/godot/extract-world-data.mjs` 신설 및 `godot/Data/WorldData.json` 생성(116구역: 시작 마을 1 + 라일락 월드 68 + 그랜드 플레닛 41 + 스노리카 외전 6, 5계열 35직업, 14종 정본 보스, 확정형 장비 34종·물약 4종, 선택 수련 4종).
+  · 초상화 31종(`godot/assets/portraits/`), 정본 보스 스프라이트 12종(`godot/assets/bosses/`), 챕터 지형 타일 13종(`godot/assets/tiles/terrain_*.png`) 이식 및 `ASSETS_LICENSE.md` 갱신. `export_presets.cfg`에 `*.json` 포함 필터 추가.
+- 코어·UI·전투 통합 (`Sertz.Core`, `Sertz.Godot`):
+  · `PrologueData.cs`, `WorldCatalog.cs`, `StoryProgressionEngine.cs`, `CharacterProgression.cs`, `StoryBossAi.cs`, 확장 `SaveSchema.cs`(고레벨 오버플로 방지를 위해 경험치 `long` 적용, 웹 세이브 이관).
+  · `DialogueOverlayController.cs`(프롤로그 `haruWho` 3선택지 및 31종 초상화 매핑), `StoryBoss2D.cs`(정본 보스 일반화 구동), `WorldMenuOverlay.cs`(이동 부적·직업/전직·확정 장비/마을 휴식/NPC·선택 수련), `CombatHudController.cs`, `WorldController.cs`, `TitleScreenController.cs`.
+  · 단축키 충돌 해소: 공격(`J`/`Z`), 스킬(`Q/E/R/F`, `1~4`)과 겹치지 않도록 이동(`M`), 전직(`K`), 정비(`B`), 물약(`C`), 마을(`H`), 포털(`G`)로 분리.
+- 검증: `extract-world-data.mjs --check`, `extract-prologue.mjs --check`, Debug/Release `.NET 10` 빌드(경고 0·오류 0), `Sertz.Tests` 24/24 통과(데이터 불변식·금지어 0건·전직·보스 AI·세이브 왕복/이관·에셋 실파일 존재), 정적 `res://` 경로 검사 통과.
+- 미검증: PC Godot 4.8 에디터 및 안드로이드 실기기에서의 실제 플레이(이번 작업은 유저 지시대로 APK/EXE 빌드를 생략하고 커밋·푸시까지만 수행).

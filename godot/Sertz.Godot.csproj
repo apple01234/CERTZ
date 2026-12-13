@@ -1,0 +1,15 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Sertz.Godot</RootNamespace>
+    <AssemblyName>Sertz.Godot</AssemblyName>
+    <DefaultItemExcludes>$(DefaultItemExcludes);src/Sertz.Core/**;src/Sertz.Tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="src/Sertz.Core/Sertz.Core.csproj" />
+  </ItemGroup>
+</Project>

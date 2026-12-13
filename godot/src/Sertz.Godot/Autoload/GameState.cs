@@ -1,0 +1,247 @@
+using Godot;
+using Sertz.Core.Narrative;
+using Sertz.Core.Progression;
+using Sertz.Core.Relics;
+using Sertz.Core.World;
+
+namespace Sertz.Godot.Autoload;
+
+public enum GameRunMode
+{
+    StoryCampaign,
+    TrainingArena,
+}
+
+/// <summary>
+/// SERTZ Godot 리메이크 통합 게임 상태 Autoload.
+/// - 정본 WorldData.json(116구역·35직업·14보스·장비)과 Prologue.json(13스텝·선택지)을 로드한다.
+/// - 캠페인 진행(CharacterProgression)과 런 유물 빌드(RelicBuildProfile)를 SaveManager와 동기화한다.
+/// - 자동사냥·일일숙제·가챠·광고·스타포스 상태를 일절 두지 않는다.
+/// </summary>
+public partial class GameState : Node
+{
+    public static GameState? Instance { get; private set; }
+
+    [Signal]
+    public delegate void RelicProfileUpdatedEventHandler();
+
+    [Signal]
+    public delegate void SynergyTriggeredEventHandler(string displayName, string subtitle, int bonusDamage);
+
+    [Signal]
+    public delegate void WaveChangedEventHandler(int waveNumber, string waveTitle);
+
+    [Signal]
+    public delegate void ProgressionUpdatedEventHandler();
+
+    public WorldCatalog? Catalog { get; private set; }
+    public PrologueDocument? Prologue { get; private set; }
+    public CharacterProgression Progression { get; } = new();
+    public GameRunMode RunMode { get; set; } = GameRunMode.StoryCampaign;
+
+    public int RunSeed { get; private set; } = 20261213;
+    public int CurrentWave { get; private set; } = 1;
+    public List<RelicDefinition> EquippedRelics { get; } = [];
+    public RelicBuildProfile BuildProfile { get; private set; } = RelicCatalog.BuildProfile([]);
+
+    public override void _EnterTree()
+    {
+        Instance = this;
+        LoadCanonicalData();
+    }
+
+    public override void _Ready()
+    {
+        SyncFromSave();
+    }
+
+    public void LoadCanonicalData()
+    {
+        if (Catalog is null && global::Godot.FileAccess.FileExists("res://Data/WorldData.json"))
+        {
+            using var f = global::Godot.FileAccess.Open("res://Data/WorldData.json", global::Godot.FileAccess.ModeFlags.Read);
+            if (f is not null)
+            {
+                Catalog = WorldCatalog.LoadFromJson(f.GetAsText());
+            }
+        }
+
+        if (Prologue is null && global::Godot.FileAccess.FileExists("res://Data/Prologue.json"))
+        {
+            using var f = global::Godot.FileAccess.Open("res://Data/Prologue.json", global::Godot.FileAccess.ModeFlags.Read);
+            if (f is not null)
+            {
+                Prologue = PrologueLoader.LoadFromJson(f.GetAsText());
+            }
+        }
+    }
+
+    public void SyncFromSave()
+    {
+        var save = SaveManager.Instance?.CurrentSave;
+        if (save is null) return;
+
+        Progression.RestoreFrom(
+            save.ClassKey,
+            save.Level,
+            save.Exp,
+            save.Gold,
+            save.HpPotions,
+            save.MpPotions,
+            save.CurrentStageId,
+            save.EquippedWeaponKey,
+            save.EquippedArmorKey,
+            save.EquippedAccessoryKey,
+            save.OwnedEquipmentKeys,
+            save.VisitedStages,
+            save.CompletedQuestKeys,
+            save.SeenCutscenes,
+            save.DefeatedBossKeys,
+            save.StoryChoices,
+            save.YoungPrincessCleared,
+            save.PrologueCompleted
+        );
+
+        EquippedRelics.Clear();
+        foreach (string relicId in save.UnlockedRelicIds.Take(6))
+        {
+            var r = RelicCatalog.FindById(relicId);
+            if (r is not null) EquippedRelics.Add(r);
+        }
+        BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        EmitSignal(SignalName.RelicProfileUpdated);
+        EmitSignal(SignalName.ProgressionUpdated);
+    }
+
+    public void StartNewCampaign()
+    {
+        RunMode = GameRunMode.StoryCampaign;
+        RunSeed = (int)(Time.GetUnixTimeFromSystem() % int.MaxValue);
+        Progression.RestoreFrom(
+            classKey: "warrior",
+            level: 1,
+            exp: 0,
+            gold: 120,
+            hpPotions: 3,
+            mpPotions: 3,
+            currentStageId: StoryProgressionEngine.LilacStartId,
+            weaponKey: "",
+            armorKey: "",
+            accessoryKey: "",
+            ownedEquipment: [],
+            visitedStages: [StoryProgressionEngine.StartVillageId, StoryProgressionEngine.LilacStartId],
+            completedQuests: [],
+            seenCutscenes: [],
+            defeatedBosses: [],
+            storyChoices: new Dictionary<string, string>(),
+            youngPrincessCleared: false,
+            prologueCompleted: false
+        );
+
+        EquippedRelics.Clear();
+        BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        SaveCampaignProgress();
+        EmitSignal(SignalName.RelicProfileUpdated);
+        EmitSignal(SignalName.ProgressionUpdated);
+    }
+
+    public void ContinueCampaign()
+    {
+        RunMode = GameRunMode.StoryCampaign;
+        SyncFromSave();
+    }
+
+    public void StartNewRun(int? seed = null)
+    {
+        RunSeed = seed ?? (int)(Time.GetUnixTimeFromSystem() % int.MaxValue);
+        CurrentWave = 1;
+        EquippedRelics.Clear();
+        BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        EmitSignal(SignalName.RelicProfileUpdated);
+        EmitSignal(SignalName.WaveChanged, CurrentWave, "에델리오나 외곽 — 사념체 습격");
+    }
+
+    public void AdvanceWave(int waveNumber, string title)
+    {
+        CurrentWave = waveNumber;
+        EmitSignal(SignalName.WaveChanged, CurrentWave, title);
+    }
+
+    public void EquipRelic(RelicDefinition relic)
+    {
+        if (EquippedRelics.Any(r => r.Id == relic.Id)) return;
+        EquippedRelics.Add(relic);
+        BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        EmitSignal(SignalName.RelicProfileUpdated);
+    }
+
+    public void NotifySynergy(string displayName, string subtitle, int bonusDamage)
+    {
+        EmitSignal(SignalName.SynergyTriggered, displayName, subtitle, bonusDamage);
+    }
+
+    public void NotifyProgressionChanged()
+    {
+        EmitSignal(SignalName.ProgressionUpdated);
+        EmitSignal(SignalName.RelicProfileUpdated);
+    }
+
+    public EffectiveCombatStats GetEffectiveCombatStats()
+    {
+        if (Catalog is not null)
+        {
+            return Progression.ComputeCombatStats(Catalog);
+        }
+        return new EffectiveCombatStats(
+            MaxHp: 220,
+            MaxMp: 100,
+            Attack: 42,
+            Defense: 5,
+            CritRate: 0.15,
+            SpeedMultiplier: 1.0,
+            BossDamageMultiplier: 1.08,
+            SkillMultiplier: 1.0,
+            CooldownMultiplier: 1.0,
+            ClassName: "전사",
+            ClassTitle: "검사",
+            SkillNames: ["열상 참격", "화염 낙인", "공명 기폭", "무명 일섬"]
+        );
+    }
+
+    public void SaveCampaignProgress()
+    {
+        if (SaveManager.Instance is null) return;
+        var prev = SaveManager.Instance.CurrentSave;
+        var unlockedRelics = prev.UnlockedRelicIds
+            .Concat(EquippedRelics.Select(r => r.Id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var updated = prev with
+        {
+            CurrentChapterId = "lilac_world",
+            CurrentStageId = Progression.CurrentStageId,
+            ClassKey = Progression.ClassKey,
+            Level = Progression.Level,
+            Exp = Progression.Exp,
+            Gold = Progression.Gold,
+            HpPotions = Progression.HpPotions,
+            MpPotions = Progression.MpPotions,
+            EquippedWeaponKey = Progression.EquippedWeaponKey,
+            EquippedArmorKey = Progression.EquippedArmorKey,
+            EquippedAccessoryKey = Progression.EquippedAccessoryKey,
+            OwnedEquipmentKeys = Progression.OwnedEquipmentKeys.ToList(),
+            VisitedStages = Progression.VisitedStages.ToList(),
+            CompletedQuestKeys = Progression.CompletedQuestKeys.ToList(),
+            SeenCutscenes = Progression.SeenCutscenes.ToList(),
+            DefeatedBossKeys = Progression.DefeatedBossKeys.ToList(),
+            StoryChoices = new Dictionary<string, string>(Progression.StoryChoices),
+            YoungPrincessCleared = Progression.YoungPrincessCleared,
+            PrologueCompleted = Progression.PrologueCompleted,
+            BossDioDefeated = prev.BossDioDefeated || Progression.DefeatedBossKeys.Contains("dio"),
+            UnlockedRelicIds = unlockedRelics,
+        };
+
+        SaveManager.Instance.Save(updated);
+    }
+}

@@ -1,0 +1,180 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/CombatHudController.cs" id="1_hud"]
+[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/VirtualTouchControls.cs" id="2_touch"]
+
+[node name="CombatHud" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="TopLeft" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 330.0
+offset_bottom = 148.0
+
+[node name="VBox" type="VBoxContainer" parent="TopLeft"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="JobLabel" type="Label" parent="TopLeft/VBox"]
+layout_mode = 2
+text = "하루 [전사] · 무명의 고대검"
+
+[node name="HpLabel" type="Label" parent="TopLeft/VBox"]
+layout_mode = 2
+text = "HP 220/220"
+
+[node name="HpBar" type="ProgressBar" parent="TopLeft/VBox"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+max_value = 220.0
+value = 220.0
+show_percentage = false
+
+[node name="AuraBar" type="ProgressBar" parent="TopLeft/VBox"]
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+value = 0.0
+show_percentage = false
+
+[node name="ResonanceBar" type="ProgressBar" parent="TopLeft/VBox"]
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+value = 0.0
+show_percentage = false
+
+[node name="TopCenter" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -260.0
+offset_top = 14.0
+offset_right = 260.0
+offset_bottom = 128.0
+grow_horizontal = 2
+theme_override_constants/separation = 6
+
+[node name="WaveLabel" type="Label" parent="TopCenter"]
+layout_mode = 2
+text = "웨이브 1 · 에델리오나 성채 복도"
+horizontal_alignment = 1
+
+[node name="BossPanel" type="PanelContainer" parent="TopCenter"]
+visible = false
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="TopCenter/BossPanel"]
+layout_mode = 2
+
+[node name="BossName" type="Label" parent="TopCenter/BossPanel/VBox"]
+layout_mode = 2
+text = "디오"
+horizontal_alignment = 1
+
+[node name="BossHpBar" type="ProgressBar" parent="TopCenter/BossPanel/VBox"]
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+max_value = 1800.0
+value = 1800.0
+show_percentage = false
+
+[node name="BossPattern" type="Label" parent="TopCenter/BossPanel/VBox"]
+layout_mode = 2
+text = "전조를 주시하세요"
+horizontal_alignment = 1
+
+[node name="TopRight" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 72.0
+grow_horizontal = 0
+
+[node name="RelicSummaryLabel" type="Label" parent="TopRight"]
+layout_mode = 2
+text = "장착 유물 없음"
+autowrap_mode = 2
+
+[node name="BottomCenter" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -430.0
+offset_top = -58.0
+offset_right = 430.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="Skills" type="HBoxContainer" parent="BottomCenter"]
+layout_mode = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="Skill1" type="Label" parent="BottomCenter/Skills"]
+layout_mode = 2
+text = "[Q] 열상 베기(출혈)"
+
+[node name="Skill2" type="Label" parent="BottomCenter/Skills"]
+layout_mode = 2
+text = "[E] 별빛 낙인(낙인)"
+
+[node name="Skill3" type="Label" parent="BottomCenter/Skills"]
+layout_mode = 2
+text = "[R] 공명 기폭(기폭)"
+
+[node name="Skill4" type="Label" parent="BottomCenter/Skills"]
+layout_mode = 2
+text = "[F] 일섬(일섬)"
+
+[node name="SynergyBanner" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -210.0
+offset_top = 140.0
+offset_right = 210.0
+offset_bottom = 204.0
+grow_horizontal = 2
+
+[node name="VBox" type="VBoxContainer" parent="SynergyBanner"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="SynergyBanner/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "혈액 폭발!"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="SynergyBanner/VBox"]
+layout_mode = 2
+text = "출혈 × 낙인 기폭"
+horizontal_alignment = 1
+
+[node name="VirtualTouchControls" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_touch")
