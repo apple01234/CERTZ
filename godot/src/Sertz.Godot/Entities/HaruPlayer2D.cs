@@ -187,6 +187,26 @@ public partial class HaruPlayer2D : CharacterBody2D
         EmitStats();
     }
 
+    public void FullRestore()
+    {
+        CurrentHp = MaxHp;
+        Swordsmanship.AddResources(40.0, 20.0);
+        EmitStats();
+    }
+
+    public bool TryUseHpPotion()
+    {
+        var gs = GameState.Instance;
+        if (gs is null || CurrentHp >= MaxHp) return false;
+        if (!gs.Progression.TryUseHpPotion(out int heal)) return false;
+
+        CurrentHp = Math.Min(MaxHp, CurrentHp + Math.Max(heal, MaxHp / 3));
+        gs.SaveCampaignProgress();
+        gs.NotifyProgressionChanged();
+        EmitStats();
+        return true;
+    }
+
     private void PollInputs()
     {
         if (Input.IsActionJustPressed("attack")) Combat.QueueInput(CombatActionType.Attack);
@@ -221,7 +241,9 @@ public partial class HaruPlayer2D : CharacterBody2D
                 statuses = StatusEffects.ApplyStatus(statuses, StatusKey.Chill, 2);
             }
 
-            double critChance = 0.15 + StatusEffects.CritChanceBonus(statuses) + (Combat.IsCounterEmpowered ? 0.35 : 0.0);
+            var stats = GameState.Instance?.GetEffectiveCombatStats();
+            double baseCrit = stats?.CritRate ?? 0.15;
+            double critChance = baseCrit + StatusEffects.CritChanceBonus(statuses) + (Combat.IsCounterEmpowered ? 0.35 : 0.0);
             bool isCrit = GD.Randf() < critChance;
 
             var input = new DamageInput(
@@ -398,9 +420,20 @@ public partial class HaruPlayer2D : CharacterBody2D
 
     private void OnRelicProfileUpdated()
     {
-        double mult = GameState.Instance?.BuildProfile.MaxHpMultiplier ?? 1.0;
-        MaxHp = Math.Max(60, (int)Math.Round(BaseMaxHp * mult));
-        CurrentHp = Math.Min(CurrentHp, MaxHp);
+        var gs = GameState.Instance;
+        var stats = gs?.GetEffectiveCombatStats();
+        int baseHp = stats?.MaxHp ?? BaseMaxHp;
+        BaseAtk = stats?.Attack ?? BaseAtk;
+        BaseMoveSpeed = (float)(245.0 * (stats?.SpeedMultiplier ?? 1.0));
+
+        double mult = gs?.BuildProfile.MaxHpMultiplier ?? 1.0;
+        int prevMax = MaxHp;
+        MaxHp = Math.Max(80, (int)Math.Round(baseHp * mult));
+        if (MaxHp > prevMax && CurrentHp > 0)
+        {
+            CurrentHp += (MaxHp - prevMax);
+        }
+        CurrentHp = Math.Clamp(CurrentHp, 0, MaxHp);
         EmitStats();
     }
 

@@ -1,15 +1,26 @@
 using Godot;
 using Sertz.Core.Combat;
+using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
 
 /// <summary>
-/// 게임 전용 최소 정보 전투 HUD (Phase 0 보고서 3절):
-/// HP·보호막·검기/공명·4스킬 연계(출혈→낙인→기폭→일섬)·보스 바·시너지 폭발 알림만 노출한다.
+/// 게임 전용 최소 정보 전투 HUD + 정본 캠페인 액션 바:
+/// - 좌측 상단: HP·보호막·검기/공명·직업/레벨·골드
+/// - 중앙 상단: 현재 정본 구역명·퀘스트 요약·보스 바
+/// - 우측 상단: 보유 유물 + 이동 부적(M)/전직·정비(J)/HP물약(1)/마을 복귀(H)/다음 구역 포털(G)
+/// - 하단 중앙: 현재 직업 4스킬 쿨타임
 /// </summary>
 public partial class CombatHudController : Control
 {
+    public event Action? WarpButtonPressed;
+    public event Action? JobMenuButtonPressed;
+    public event Action? GearMenuButtonPressed;
+    public event Action? PotionButtonPressed;
+    public event Action? VillageReturnButtonPressed;
+    public event Action? ForwardPortalButtonPressed;
+
     private ProgressBar _hpBar = null!;
     private Label _hpLabel = null!;
     private ProgressBar _auraBar = null!;
@@ -32,6 +43,12 @@ public partial class CombatHudController : Control
     private Label _synergyTitleLabel = null!;
     private Label _synergySubLabel = null!;
     private float _bannerTimer;
+
+    // 정본 캠페인용 동적 UI (씬 깨짐 없이 자동 부착)
+    private Label _questSummaryLabel = null!;
+    private Button _portalButton = null!;
+    private Button _potionButton = null!;
+    private HBoxContainer _campaignActionRow = null!;
 
     public override void _Ready()
     {
@@ -60,13 +77,66 @@ public partial class CombatHudController : Control
         _bossPanel.Visible = false;
         _synergyBanner.Visible = false;
 
+        BuildCampaignBar();
+
         if (GameState.Instance is not null)
         {
             GameState.Instance.WaveChanged += (_, title) => _waveLabel.Text = title;
             GameState.Instance.SynergyTriggered += OnSynergyTriggered;
             GameState.Instance.RelicProfileUpdated += RefreshRelicSummary;
+            GameState.Instance.ProgressionUpdated += RefreshCampaignBar;
         }
+
         RefreshRelicSummary();
+        RefreshCampaignBar();
+    }
+
+    private void BuildCampaignBar()
+    {
+        var topCenter = GetNode<VBoxContainer>("TopCenter");
+        _questSummaryLabel = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Text = "",
+        };
+        topCenter.AddChild(_questSummaryLabel);
+        topCenter.MoveChild(_questSummaryLabel, 1);
+
+        _portalButton = new Button
+        {
+            Text = "→ 다음 구역",
+            Visible = false,
+            CustomMinimumSize = new Vector2(260, 34),
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+        };
+        _portalButton.Pressed += () => ForwardPortalButtonPressed?.Invoke();
+        topCenter.AddChild(_portalButton);
+        topCenter.MoveChild(_portalButton, 2);
+
+        var topRight = GetNode<VBoxContainer>("TopRight");
+        _campaignActionRow = new HBoxContainer();
+        _campaignActionRow.AddThemeConstantOverride("separation", 6);
+        topRight.AddChild(_campaignActionRow);
+
+        var warpBtn = new Button { Text = "이동(M)" };
+        warpBtn.Pressed += () => WarpButtonPressed?.Invoke();
+        _campaignActionRow.AddChild(warpBtn);
+
+        var jobBtn = new Button { Text = "전직(K)" };
+        jobBtn.Pressed += () => JobMenuButtonPressed?.Invoke();
+        _campaignActionRow.AddChild(jobBtn);
+
+        var gearBtn = new Button { Text = "정비(B)" };
+        gearBtn.Pressed += () => GearMenuButtonPressed?.Invoke();
+        _campaignActionRow.AddChild(gearBtn);
+
+        _potionButton = new Button { Text = "물약(C)" };
+        _potionButton.Pressed += () => PotionButtonPressed?.Invoke();
+        _campaignActionRow.AddChild(_potionButton);
+
+        var villageBtn = new Button { Text = "마을(H)" };
+        villageBtn.Pressed += () => VillageReturnButtonPressed?.Invoke();
+        _campaignActionRow.AddChild(villageBtn);
     }
 
     public override void _Process(double delta)
@@ -93,17 +163,44 @@ public partial class CombatHudController : Control
         _resonanceBar.MaxValue = HaruSwordsmanship.MaxResonance;
         _resonanceBar.Value = resonance;
 
+        var gs = GameState.Instance;
+        var stats = gs?.GetEffectiveCombatStats();
+        int lv = gs?.Progression.Level ?? 1;
+        int gold = gs?.Progression.Gold ?? 0;
+        string clsName = stats?.ClassName ?? "전사";
+
         _jobLabel.Text = berserker
-            ? "하루 [버서커 각성!] · 공명 폭주 중"
-            : (resonance >= HaruSwordsmanship.MaxResonance ? "하루 [전사] · V키 버서커 각성 가능!" : "하루 [전사] · 무명의 고대검");
+            ? $"Lv.{lv} {clsName} [각성 폭주!] · {gold:N0}G"
+            : (resonance >= HaruSwordsmanship.MaxResonance
+                ? $"Lv.{lv} {clsName} · V키 각성 가능! · {gold:N0}G"
+                : $"Lv.{lv} {clsName} ({stats?.ClassTitle ?? "검사"}) · {gold:N0}G");
     }
 
     public void UpdateSkillCooldowns(HaruSwordsmanship sword)
     {
-        _skill1Label.Text = FormatSkill("Q", HaruSwordsmanship.Skills[HaruSkillId.CrimsonSlash], sword.GetCooldownMs(HaruSkillId.CrimsonSlash));
-        _skill2Label.Text = FormatSkill("E", HaruSwordsmanship.Skills[HaruSkillId.StarlightBrand], sword.GetCooldownMs(HaruSkillId.StarlightBrand));
-        _skill3Label.Text = FormatSkill("R", HaruSwordsmanship.Skills[HaruSkillId.ResonanceDetonate], sword.GetCooldownMs(HaruSkillId.ResonanceDetonate));
-        _skill4Label.Text = FormatSkill("F", HaruSwordsmanship.Skills[HaruSkillId.Issen], sword.GetCooldownMs(HaruSkillId.Issen));
+        var names = GameState.Instance?.GetEffectiveCombatStats().SkillNames;
+        string s1 = names is { Count: > 0 } ? names[0] : HaruSwordsmanship.Skills[HaruSkillId.CrimsonSlash].Name;
+        string s2 = names is { Count: > 1 } ? names[1] : HaruSwordsmanship.Skills[HaruSkillId.StarlightBrand].Name;
+        string s3 = names is { Count: > 2 } ? names[2] : HaruSwordsmanship.Skills[HaruSkillId.ResonanceDetonate].Name;
+        string s4 = names is { Count: > 3 } ? names[3] : HaruSwordsmanship.Skills[HaruSkillId.Issen].Name;
+
+        _skill1Label.Text = FormatSkillName("Q", s1, sword.GetCooldownMs(HaruSkillId.CrimsonSlash));
+        _skill2Label.Text = FormatSkillName("E", s2, sword.GetCooldownMs(HaruSkillId.StarlightBrand));
+        _skill3Label.Text = FormatSkillName("R", s3, sword.GetCooldownMs(HaruSkillId.ResonanceDetonate));
+        _skill4Label.Text = FormatSkillName("F", s4, sword.GetCooldownMs(HaruSkillId.Issen));
+    }
+
+    public void UpdateCampaignHud(string questSummary, PortalPreview portalPreview, bool showCampaignControls)
+    {
+        _campaignActionRow.Visible = showCampaignControls;
+        _questSummaryLabel.Visible = showCampaignControls && !string.IsNullOrEmpty(questSummary);
+        _questSummaryLabel.Text = questSummary;
+
+        _portalButton.Visible = showCampaignControls && !string.IsNullOrEmpty(portalPreview.DestinationId);
+        _portalButton.Text = portalPreview.IsLocked ? portalPreview.Label : $"[G] {portalPreview.Label}";
+        _portalButton.Disabled = portalPreview.IsLocked;
+
+        RefreshCampaignBar();
     }
 
     public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen)
@@ -124,35 +221,39 @@ public partial class CombatHudController : Control
         _synergyTitleLabel.Text = title;
         _synergySubLabel.Text = subtitle;
         _synergyBanner.Visible = true;
-        _bannerTimer = 2.0f;
+        _bannerTimer = 2.4f;
     }
 
     private void OnSynergyTriggered(string displayName, string subtitle, int bonusDamage)
     {
-        ShowSynergyBanner($"{displayName}! (+{bonusDamage})", subtitle);
+        ShowSynergyBanner($"{displayName} (+{bonusDamage})", subtitle);
     }
 
     private void RefreshRelicSummary()
     {
-        var state = GameState.Instance;
-        if (state is null) return;
-
-        var profile = state.BuildProfile;
-        if (profile.Equipped.Count == 0)
+        var relics = GameState.Instance?.EquippedRelics;
+        if (relics is null || relics.Count == 0)
         {
-            _relicSummaryLabel.Text = "장착 유물 없음 · 웨이브 클리어 시 3지선다 선택";
+            _relicSummaryLabel.Text = "유물: 없음 (구역 완료 시 3지선다 선택)";
             return;
         }
 
-        string syn = profile.ActiveSynergyNotes.Count > 0
-            ? " | " + string.Join(", ", profile.ActiveSynergyNotes)
-            : "";
-        _relicSummaryLabel.Text = $"유물 {profile.Equipped.Count}종 · 최종 ×{profile.MultiplicativeDamage:0.00} · 시너지 ×{profile.SynergyPowerMultiplier:0.00}{syn}";
+        var profile = GameState.Instance!.BuildProfile;
+        string names = string.Join(" · ", relics.Select(r => r.Name));
+        _relicSummaryLabel.Text = $"유물({relics.Count}) ×{profile.MultiplicativeDamage:0.00} : {names}";
     }
 
-    private static string FormatSkill(string key, HaruSkillSpec spec, int cdMs)
+    private void RefreshCampaignBar()
     {
-        string cd = cdMs > 0 ? $" ({cdMs / 1000.0:0.0}s)" : "";
-        return $"[{key}] {spec.Name}({spec.RoleTag}){cd}";
+        if (_potionButton is null) return;
+        int hpPots = GameState.Instance?.Progression.HpPotions ?? 0;
+        _potionButton.Text = $"물약({hpPots})";
+        _potionButton.Disabled = hpPots <= 0;
+    }
+
+    private static string FormatSkillName(string key, string name, int cooldownMs)
+    {
+        if (cooldownMs <= 0) return $"[{key}] {name}\n준비됨";
+        return $"[{key}] {name}\n{cooldownMs / 1000.0:0.0}초";
     }
 }

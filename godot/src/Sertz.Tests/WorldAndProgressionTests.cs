@@ -1,0 +1,264 @@
+using System.Text.Json;
+using Sertz.Core.Ai;
+using Sertz.Core.Narrative;
+using Sertz.Core.Progression;
+using Sertz.Core.Save;
+using Sertz.Core.World;
+using Xunit;
+
+namespace Sertz.Tests;
+
+public sealed class WorldAndProgressionTests
+{
+    private static string FindGodotRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "project.godot"))
+                && Directory.Exists(Path.Combine(dir.FullName, "Data")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("godot 프로젝트 루트를 찾을 수 없습니다.");
+    }
+
+    private static WorldCatalog LoadWorldCatalog()
+    {
+        string path = Path.Combine(FindGodotRoot(), "Data", "WorldData.json");
+        return WorldCatalog.LoadFromJson(File.ReadAllText(path));
+    }
+
+    private static PrologueDocument LoadPrologue()
+    {
+        string path = Path.Combine(FindGodotRoot(), "Data", "Prologue.json");
+        return PrologueLoader.LoadFromJson(File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void WorldData_MatchesCanonicalCountsChainAndAssets()
+    {
+        string godotRoot = FindGodotRoot();
+        var catalog = LoadWorldCatalog();
+
+        Assert.Equal(116, catalog.Document.Stages.Count);
+        Assert.Equal(68, catalog.Document.Stages.Count(s => s.Region == "lilacworld"));
+        Assert.Equal(41, catalog.Document.Stages.Count(s => s.Region == "grand_planet"));
+        Assert.Equal(6, catalog.Document.Stages.Count(s => s.Region == "snorika"));
+        Assert.Equal(35, catalog.Document.Classes.Count);
+        Assert.Equal(14, catalog.Document.Bosses.Count);
+
+        // CANON.md 핵심 경로 불변식
+        Assert.Equal("lilacworld1x1", catalog.FindStage("village")?.Next);
+        Assert.Equal("lilacworld3v", catalog.FindStage("lilacworld3x2")?.Next);
+        Assert.Equal("lilacworld3x3", catalog.FindStage("lilacworld3v")?.Next);
+        Assert.Equal("lilacworld4v", catalog.FindStage("lilacworld4x3")?.Next);
+        Assert.Equal("lilacworld9v", catalog.FindStage("lilacworld8x5")?.Next);
+        Assert.Equal("dlcstargatev", catalog.FindStage("lilacworld15x4")?.Next);
+
+        // 지형 타일 & 보스 스프라이트 실파일 존재 확인
+        foreach (var terrain in catalog.Document.Stages.Select(s => s.Terrain).Distinct())
+        {
+            string tilePath = Path.Combine(godotRoot, "assets", "tiles", $"terrain_{terrain}.png");
+            Assert.True(File.Exists(tilePath), $"누락된 지형 타일: {tilePath}");
+        }
+
+        foreach (var boss in catalog.Document.Bosses)
+        {
+            string spritePath = Path.Combine(godotRoot, "assets", "bosses", $"{boss.SpriteKey}.png");
+            Assert.True(File.Exists(spritePath), $"누락된 보스 스프라이트: {spritePath}");
+        }
+    }
+
+    [Fact]
+    public void WorldDataAndPrologue_ContainZeroForbiddenNamesOrMonetizationTerms()
+    {
+        var catalog = LoadWorldCatalog();
+        var prologue = LoadPrologue();
+
+        var allTexts = new List<string>();
+        allTexts.AddRange(catalog.AllAuditTexts());
+        foreach (var step in prologue.Steps)
+        {
+            allTexts.Add(step.Title);
+            allTexts.Add(step.Desc);
+            allTexts.Add(step.Prompt);
+            allTexts.AddRange(step.Lines.SelectMany(l => new[] { l.Speaker, l.Text }));
+            allTexts.AddRange(step.Choices.Select(c => c.Label));
+        }
+
+        var hits = NameAudit.FindForbiddenMatches(allTexts);
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void PrologueDocument_HasOpeningChoiceAndValidPortraits()
+    {
+        string godotRoot = FindGodotRoot();
+        var prologue = LoadPrologue();
+
+        var opening = prologue.Steps.FirstOrDefault(s => s.Id == "opening");
+        Assert.NotNull(opening);
+        Assert.Equal("haruWho", opening!.ChoiceKey);
+        Assert.Equal(3, opening.Choices.Count);
+
+        var lines = PrologueLoader.ToDialogueLines(opening.Lines);
+        Assert.NotEmpty(lines);
+        foreach (var line in lines)
+        {
+            string portraitPath = Path.Combine(godotRoot, "assets", "portraits", $"{line.PortraitId}.png");
+            Assert.True(File.Exists(portraitPath), $"누락된 초상화: {portraitPath}");
+        }
+    }
+
+    [Fact]
+    public void StoryProgression_EnforcesGrandPlanetLockAndVillageOrdering()
+    {
+        var catalog = LoadWorldCatalog();
+
+        Assert.True(StoryProgressionEngine.CanEnterStage(catalog, "village", false, []));
+        Assert.True(StoryProgressionEngine.CanEnterStage(catalog, "lilacworld1x1", false, []));
+        Assert.False(StoryProgressionEngine.CanEnterStage(catalog, "dlcstargatev", false, ["village", "lilacworld1x1"]));
+        Assert.False(StoryProgressionEngine.CanEnterStage(catalog, "snorika1", false, ["village", "lilacworld1x1"]));
+
+        Assert.True(StoryProgressionEngine.CanEnterStage(catalog, "dlcstargatev", true, []));
+        Assert.True(StoryProgressionEngine.CanEnterStage(catalog, "snorika1", true, []));
+
+        var visited = new[] { "village", "lilacworld1x1", "lilacworld3x2", "lilacworld3v", "lilacworld3x3" };
+        var groups = StoryProgressionEngine.BuildWarpGroups(catalog, visited, youngPrincessCleared: false);
+        var lilacGroup = groups.First(g => g.Title == "라일락 월드");
+        Assert.True(lilacGroup.Stages[0].IsVillage, "라일락 월드 이동 부적 목록은 마을을 최상단에 배치해야 합니다.");
+        Assert.Equal("lilacworld3v", StoryProgressionEngine.ResolveNearestVillage(catalog, "lilacworld3x3"));
+    }
+
+    [Fact]
+    public void CharacterProgression_Supports35ClassChainEquipmentAndIgnoresBossSummons()
+    {
+        var catalog = LoadWorldCatalog();
+        var prog = new CharacterProgression();
+
+        // 1차 기본 계열 자유 전환
+        Assert.True(prog.TrySwitchBaseFamily(catalog, "mage"));
+        Assert.Equal("mage", prog.ClassKey);
+        Assert.True(prog.TrySwitchBaseFamily(catalog, "warrior"));
+
+        // 요구 레벨 미달 시 2차 전직 차단
+        var tier2Options = prog.GetPromotionOptions(catalog);
+        Assert.NotEmpty(tier2Options);
+        Assert.False(prog.TryPromote(catalog, tier2Options[0].Key));
+
+        // 레벨 상승 후 2차 전직 성공 + 2차 이후 1차 기본 계열 전환 차단
+        prog.GrantRewards(catalog, expGain: 500_000, goldGain: 50_000);
+        Assert.True(prog.Level >= tier2Options[0].ReqLevel);
+        Assert.True(prog.TryPromote(catalog, tier2Options[0].Key));
+        Assert.False(prog.TrySwitchBaseFamily(catalog, "ranger"));
+
+        // 확정형 장비 구매·장착
+        var starterWeapon = catalog.Document.Equipment.First(e => e.Kind == "weapon" && e.ReqLevel <= prog.Level);
+        Assert.True(prog.TryBuyAndEquip(catalog, starterWeapon.Key, out _));
+        Assert.Equal(starterWeapon.Key, prog.EquippedWeaponKey);
+
+        // 보스 소환수는 사냥 의뢰에 집계되지 않음
+        var huntStage = catalog.Document.Stages.First(s => s.Quests.Any(q => q.Type == "hunt"));
+        prog.EnterStage(huntStage.Id);
+        int before = prog.GetStageQuestStatuses(catalog, huntStage.Id).First(q => q.Definition.Type == "hunt").CurrentCount;
+        prog.RecordEnemyKill(catalog, huntStage.Id, isBossSummon: true);
+        int afterSummon = prog.GetStageQuestStatuses(catalog, huntStage.Id).First(q => q.Definition.Type == "hunt").CurrentCount;
+        Assert.Equal(before, afterSummon);
+
+        prog.RecordEnemyKill(catalog, huntStage.Id, isBossSummon: false);
+        int afterReal = prog.GetStageQuestStatuses(catalog, huntStage.Id).First(q => q.Definition.Type == "hunt").CurrentCount;
+        Assert.Equal(before + 1, afterReal);
+    }
+
+    [Fact]
+    public void StoryBossAi_EnforcesDioCanonTimingsAndMultiPhaseTransitions()
+    {
+        var catalog = LoadWorldCatalog();
+        var dio = catalog.FindBoss("dio");
+        Assert.NotNull(dio);
+
+        var dioAi = new StoryBossAi(dio!);
+        Assert.Equal(2, dioAi.MaxSummonCap);
+
+        // 첫 패턴 시작 -> 1페이즈 돌진 경고 1.2초 확인
+        var startTick = dioAi.Tick(0.016, hpRatio: 1.0, dxToPlayer: 180, dyToPlayer: 0, isStunned: false);
+        Assert.Equal(1, startTick.Phase);
+        if (dioAi.ActivePattern == StoryBossPattern.Charge)
+        {
+            Assert.InRange(dioAi.PatternDuration, 1.19, 1.21);
+        }
+
+        // HP 55% 이하 -> 2페이즈 진입
+        var p2Tick = dioAi.Tick(0.016, hpRatio: 0.54, dxToPlayer: 180, dyToPlayer: 0, isStunned: false);
+        Assert.True(p2Tick.EnteredNewPhase);
+        Assert.Equal(2, p2Tick.Phase);
+
+        // 다른 정본 보스(스칼렛)는 60%/30%에서 2·3페이즈 전환
+        var scarlet = catalog.FindBoss("scarlet_seal");
+        Assert.NotNull(scarlet);
+        var scarletAi = new StoryBossAi(scarlet!);
+        var sP2 = scarletAi.Tick(0.016, hpRatio: 0.58, dxToPlayer: 150, dyToPlayer: 0, isStunned: false);
+        Assert.Equal(2, sP2.Phase);
+        var sP3 = scarletAi.Tick(0.016, hpRatio: 0.28, dxToPlayer: 150, dyToPlayer: 0, isStunned: false);
+        Assert.Equal(3, sP3.Phase);
+    }
+
+    [Fact]
+    public void SaveSchema_RoundTripsExtendedCampaignFieldsAndMigratesLegacyWebSave()
+    {
+        var payload = new SertzSavePayload
+        {
+            CurrentStageId = "lilacworld4v",
+            ClassKey = "berserker",
+            Level = 28,
+            Exp = 410,
+            Gold = 3250,
+            HpPotions = 7,
+            MpPotions = 4,
+            EquippedWeaponKey = "weapon_1",
+            OwnedEquipmentKeys = ["weapon_1"],
+            VisitedStages = ["village", "lilacworld1x1", "lilacworld4v"],
+            CompletedQuestKeys = ["lilacworld1x1:11-lv"],
+            DefeatedBossKeys = ["dio"],
+            YoungPrincessCleared = true,
+            PrologueCompleted = true,
+            StoryChoices = new Dictionary<string, string> { ["haruWho"] = "save" },
+        };
+
+        string json = SertzSaveStore.SerializeWithIntegrity(payload);
+        var loaded = SertzSaveStore.DeserializeAndVerify(json);
+        Assert.True(loaded.Succeeded);
+        Assert.NotNull(loaded.Payload);
+        Assert.Equal("lilacworld4v", loaded.Payload!.CurrentStageId);
+        Assert.Equal("berserker", loaded.Payload.ClassKey);
+        Assert.Equal(28, loaded.Payload.Level);
+        Assert.True(loaded.Payload.YoungPrincessCleared);
+        Assert.Equal("save", loaded.Payload.StoryChoices["haruWho"]);
+
+        // 기존 웹 세이브 이관: 레거시 위치(forest1)는 안전한 village로 대체, 자동사냥·가챠 필드는 무시
+        string legacyWebJson = """
+        {
+            "lv": 42,
+            "exp": 900,
+            "gold": 8500,
+            "cls": "warlord",
+            "stage": "forest1",
+            "youngPrincessCleared": true,
+            "autoHunt": true,
+            "gachaPity": 99,
+            "storyChoices": { "haruWho": "save" }
+        }
+        """;
+        using var doc = JsonDocument.Parse(legacyWebJson);
+        var migrated = SertzSaveStore.ImportFromLegacyWebSave(doc.RootElement);
+        Assert.True(migrated.Succeeded);
+        Assert.True(migrated.WasMigratedFromLegacy);
+        Assert.Equal("village", migrated.Payload!.CurrentStageId);
+        Assert.Equal("warlord", migrated.Payload.ClassKey);
+        Assert.Equal(42, migrated.Payload.Level);
+        Assert.True(migrated.Payload.YoungPrincessCleared);
+    }
+}

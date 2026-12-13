@@ -20,6 +20,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public EnemyAiMachine Ai { get; private set; } = null!;
     public int MaxHp { get; private set; }
     public int CurrentHp { get; private set; }
+    public bool IsBossSummon { get; private set; }
 
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
@@ -42,12 +43,14 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             : Ai.Spec.DefensePercent
     );
 
-    public void Configure(EnemyArchetype archetype)
+    public void Configure(EnemyArchetype archetype, int stageLevel = 1, bool isBossSummon = false)
     {
         Archetype = archetype;
         ArchetypeIndex = (int)archetype;
+        IsBossSummon = isBossSummon;
         Ai = new EnemyAiMachine(archetype);
-        MaxHp = Ai.Spec.MaxHp;
+        double levelScale = 1.0 + Math.Max(0, stageLevel - 1) * 0.08;
+        MaxHp = Math.Max(45, (int)Math.Round(Ai.Spec.MaxHp * levelScale));
         CurrentHp = MaxHp;
     }
 

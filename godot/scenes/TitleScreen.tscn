@@ -41,7 +41,7 @@ horizontal_alignment = 1
 
 [node name="SubtitleLabel" type="Label" parent="Center/VBox"]
 layout_mode = 2
-text = "Godot 4.8 .NET 버티컬 슬라이스 · 에델리오나 결전"
+text = "Godot 4.8 .NET 정본 리메이크 · 라일락 월드 · 그랜드 플레닛 · 스노리카"
 horizontal_alignment = 1
 
 [node name="RecordLabel" type="Label" parent="Center/VBox"]
@@ -106,7 +106,7 @@ text = "사용"
 
 [node name="ControlsHint" type="Label" parent="Center/VBox"]
 layout_mode = 2
-text = "조작: WASD 이동 · J/클릭 3단 콤보 · Space 대시/저스트 회피 · Q/E/R/F 검술 연계 · V 버서커 각성"
+text = "조작: WASD 이동 · J/클릭 3단 콤보 · Space 회피 · Q/E/R/F 스킬 · V 각성 · G 포털 · M 이동부적 · K 전직 · B 정비 · C 물약"
 horizontal_alignment = 1
 autowrap_mode = 2
 

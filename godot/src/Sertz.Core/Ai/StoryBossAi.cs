@@ -1,0 +1,211 @@
+using Sertz.Core.World;
+
+namespace Sertz.Core.Ai;
+
+public enum StoryBossState
+{
+    Idle,
+    Chase,
+    Telegraph,
+    Execute,
+    Recover,
+    PhaseTransition,
+}
+
+public enum StoryBossPattern
+{
+    None,
+    Charge,
+    Summon,
+    Wall,
+    Nova,
+    ProjectileBarrage,
+}
+
+public readonly record struct StoryBossDecision(
+    int Phase,
+    StoryBossState State,
+    StoryBossPattern Pattern,
+    double MoveDirX,
+    double MoveDirY,
+    bool TriggerAttackHitbox,
+    bool TriggerSummon,
+    bool EnteredNewPhase,
+    double TelegraphRatio,
+    double TelegraphRadius
+);
+
+/// <summary>
+/// main 웹 게임 BOSS_DEFS의 모든 정본 보스(디오·해롤드·베로딘·라시온·페르온·스칼렛 3국면·데스크니스·그랜드 플레닛·스노리카)를
+/// 페이즈·전조·반격 후딜 기준으로 구동하는 순수 C# AI.
+/// - 디오: HP 55%에서 2페이즈 진입(사념체의 벽), 돌진 경고 1.2초, 후딜 2.0초, 소환 상한 2 (CANON.md 준수)
+/// - 기타 정본 보스: HP 60%/30% 페이즈 전환 및 보스별 패턴 시퀀스 순환 (SYSTEMS.md 준수)
+/// </summary>
+public sealed class StoryBossAi
+{
+    public BossDefinition Definition { get; }
+    public int Phase { get; private set; } = 1;
+    public StoryBossState State { get; private set; } = StoryBossState.Idle;
+    public StoryBossPattern ActivePattern { get; private set; } = StoryBossPattern.None;
+    public double StateTimer { get; private set; }
+    public double PatternDuration { get; private set; } = 1.0;
+    public double LockedDirX { get; private set; } = 1.0;
+    public double LockedDirY { get; private set; }
+    public int SummonedAlive { get; set; }
+
+    private int _patternCursor;
+    private bool _hitFired;
+
+    public StoryBossAi(BossDefinition definition)
+    {
+        Definition = definition;
+    }
+
+    public int MaxSummonCap => Definition.Key == "dio" ? 2 : 3;
+
+    public StoryBossDecision Tick(
+        double dt,
+        double hpRatio,
+        double dxToPlayer,
+        double dyToPlayer,
+        bool isStunned)
+    {
+        if (isStunned)
+        {
+            State = StoryBossState.Recover;
+            return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, 0, 0);
+        }
+
+        int targetPhase = ResolvePhase(hpRatio);
+        if (targetPhase > Phase)
+        {
+            Phase = targetPhase;
+            State = StoryBossState.PhaseTransition;
+            StateTimer = 0.75;
+            PatternDuration = 0.75;
+            ActivePattern = StoryBossPattern.Nova;
+            _hitFired = false;
+            return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, true, 1.0, 170.0);
+        }
+
+        StateTimer = Math.Max(0.0, StateTimer - dt);
+        double dist = Math.Sqrt(dxToPlayer * dxToPlayer + dyToPlayer * dyToPlayer);
+        double nx = dist > 0.001 ? dxToPlayer / dist : 1.0;
+        double ny = dist > 0.001 ? dyToPlayer / dist : 0.0;
+
+        switch (State)
+        {
+            case StoryBossState.PhaseTransition:
+                if (StateTimer <= 0.0)
+                {
+                    State = StoryBossState.Chase;
+                    StateTimer = 0.55;
+                }
+                return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, 0, 0);
+
+            case StoryBossState.Idle:
+            case StoryBossState.Chase:
+                if (StateTimer <= 0.0 && dist <= 480.0)
+                {
+                    BeginNextPattern(nx, ny);
+                }
+                return new StoryBossDecision(Phase, StoryBossState.Chase, StoryBossPattern.None, nx * 0.85, ny * 0.85, false, false, false, 0, 0);
+
+            case StoryBossState.Telegraph:
+                double ratio = PatternDuration > 0.001 ? Math.Clamp(1.0 - StateTimer / PatternDuration, 0.0, 1.0) : 1.0;
+                double radius = ActivePattern switch
+                {
+                    StoryBossPattern.Nova or StoryBossPattern.Wall => 165.0,
+                    StoryBossPattern.Charge => 125.0,
+                    _ => 115.0,
+                };
+                if (StateTimer <= 0.0)
+                {
+                    State = StoryBossState.Execute;
+                    StateTimer = ActivePattern == StoryBossPattern.Charge ? 0.36 : 0.25;
+                    PatternDuration = StateTimer;
+                    _hitFired = false;
+                }
+                return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, ratio, radius);
+
+            case StoryBossState.Execute:
+                bool fireHit = !_hitFired && ActivePattern != StoryBossPattern.Summon;
+                bool fireSummon = !_hitFired && ActivePattern == StoryBossPattern.Summon && SummonedAlive < MaxSummonCap;
+                _hitFired = true;
+
+                double mx = ActivePattern == StoryBossPattern.Charge ? LockedDirX * 2.5 : 0;
+                double my = ActivePattern == StoryBossPattern.Charge ? LockedDirY * 2.5 : 0;
+                if (StateTimer <= 0.0)
+                {
+                    State = StoryBossState.Recover;
+                    // CANON.md: 디오 첫 전투 후딜 2.0초 기준 (2페이즈는 1.35초로 압축하되 반격 기회 유지)
+                    StateTimer = Definition.Key == "dio"
+                        ? (Phase == 1 ? 2.0 : 1.35)
+                        : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
+                    PatternDuration = StateTimer;
+                }
+                return new StoryBossDecision(Phase, State, ActivePattern, mx, my, fireHit, fireSummon, false, 0, 0);
+
+            case StoryBossState.Recover:
+                if (StateTimer <= 0.0)
+                {
+                    State = StoryBossState.Chase;
+                    StateTimer = 0.65;
+                }
+                return new StoryBossDecision(Phase, State, StoryBossPattern.None, 0, 0, false, false, false, 0, 0);
+
+            default:
+                State = StoryBossState.Chase;
+                return new StoryBossDecision(Phase, State, StoryBossPattern.None, nx, ny, false, false, false, 0, 0);
+        }
+    }
+
+    private int ResolvePhase(double hpRatio)
+    {
+        if (Definition.Key == "dio")
+        {
+            return hpRatio <= 0.55 ? 2 : 1;
+        }
+        if (hpRatio <= 0.30) return 3;
+        if (hpRatio <= 0.60) return 2;
+        return 1;
+    }
+
+    private void BeginNextPattern(double nx, double ny)
+    {
+        var list = Phase switch
+        {
+            1 => Definition.P1Patterns,
+            2 => Definition.P2Patterns,
+            _ => Definition.P3Patterns,
+        };
+        string raw = list.Count > 0 ? list[_patternCursor % list.Count] : "charge";
+        _patternCursor++;
+
+        ActivePattern = MapPattern(raw);
+        if (ActivePattern == StoryBossPattern.Summon && SummonedAlive >= MaxSummonCap)
+        {
+            ActivePattern = StoryBossPattern.Charge;
+        }
+
+        LockedDirX = nx;
+        LockedDirY = ny;
+        State = StoryBossState.Telegraph;
+
+        // CANON.md: 디오 돌진 경고 1.2초 기준
+        PatternDuration = Definition.Key == "dio" && ActivePattern == StoryBossPattern.Charge
+            ? (Phase == 1 ? 1.20 : 0.85)
+            : Math.Max(0.55, 0.95 - (Phase - 1) * 0.14);
+        StateTimer = PatternDuration;
+    }
+
+    private static StoryBossPattern MapPattern(string raw)
+    {
+        string key = raw.ToLowerInvariant();
+        if (key.Contains("summon") || key.Contains("spawn") || key.Contains("clone")) return StoryBossPattern.Summon;
+        if (key.Contains("wall") || key.Contains("seal") || key.Contains("zone")) return StoryBossPattern.Wall;
+        if (key.Contains("nova") || key.Contains("aoe") || key.Contains("burst") || key.Contains("wave")) return StoryBossPattern.Nova;
+        if (key.Contains("shot") || key.Contains("beam") || key.Contains("orb") || key.Contains("barrage")) return StoryBossPattern.ProjectileBarrage;
+        return StoryBossPattern.Charge;
+    }
+}

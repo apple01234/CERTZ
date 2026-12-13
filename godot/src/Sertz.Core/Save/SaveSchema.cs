@@ -17,6 +17,27 @@ public sealed record SertzSavePayload
     public int SchemaVersion { get; init; } = SertzSaveStore.CurrentSchemaVersion;
     public string PlayerName { get; init; } = Narrative.CanonLore.ProtagonistName;
     public string CurrentChapterId { get; init; } = "edeliona_vertical_slice";
+    public string CurrentStageId { get; init; } = World.StoryProgressionEngine.LilacStartId;
+    public string ClassKey { get; init; } = "warrior";
+    public int Level { get; init; } = 1;
+    public long Exp { get; init; }
+    public int Gold { get; init; } = 120;
+    public int HpPotions { get; init; } = 3;
+    public int MpPotions { get; init; } = 3;
+    public string EquippedWeaponKey { get; init; } = "";
+    public string EquippedArmorKey { get; init; } = "";
+    public string EquippedAccessoryKey { get; init; } = "";
+    public List<string> OwnedEquipmentKeys { get; init; } = [];
+    public List<string> VisitedStages { get; init; } =
+    [
+        World.StoryProgressionEngine.StartVillageId,
+        World.StoryProgressionEngine.LilacStartId,
+    ];
+    public List<string> CompletedQuestKeys { get; init; } = [];
+    public List<string> SeenCutscenes { get; init; } = [];
+    public List<string> DefeatedBossKeys { get; init; } = [];
+    public bool YoungPrincessCleared { get; init; }
+    public bool PrologueCompleted { get; init; }
     public int RunsCompleted { get; init; }
     public int BestWaveReached { get; init; }
     public bool BossDioDefeated { get; init; }
@@ -120,6 +141,26 @@ public static class SertzSaveStore
     public static SaveLoadResult ImportFromLegacyWebSave(JsonElement root)
     {
         bool cleared = root.TryGetProperty("cleared", out var c) && c.ValueKind == JsonValueKind.True;
+        bool youngPrincessCleared = root.TryGetProperty("youngPrincessCleared", out var yp) && yp.ValueKind == JsonValueKind.True;
+        int lv = root.TryGetProperty("lv", out var lvEl) && lvEl.TryGetInt32(out int parsedLv) ? Math.Clamp(parsedLv, 1, 220) : 1;
+        long exp = root.TryGetProperty("exp", out var expEl) && expEl.TryGetInt64(out long parsedExp) ? Math.Max(0L, parsedExp) : 0L;
+        int gold = root.TryGetProperty("gold", out var gEl) && gEl.TryGetInt32(out int parsedGold) ? Math.Max(0, parsedGold) : 120;
+        string cls = root.TryGetProperty("cls", out var clsEl) && clsEl.ValueKind == JsonValueKind.String
+            ? (clsEl.GetString() ?? "warrior")
+            : "warrior";
+        string stage = root.TryGetProperty("stage", out var stEl) && stEl.ValueKind == JsonValueKind.String
+            ? (stEl.GetString() ?? World.StoryProgressionEngine.LilacStartId)
+            : World.StoryProgressionEngine.LilacStartId;
+
+        // 레거시/존재하지 않는 위치는 안전한 시작 거점 또는 라일락 1-1로 대체(SYSTEMS.md 준수)
+        if (!stage.StartsWith("lilacworld", StringComparison.Ordinal)
+            && !stage.StartsWith("dlc", StringComparison.Ordinal)
+            && !stage.StartsWith("snorika", StringComparison.Ordinal)
+            && stage != World.StoryProgressionEngine.StartVillageId)
+        {
+            stage = World.StoryProgressionEngine.StartVillageId;
+        }
+
         var choices = new Dictionary<string, string>();
         if (root.TryGetProperty("storyChoices", out var sc) && sc.ValueKind == JsonValueKind.Object)
         {
@@ -132,15 +173,42 @@ public static class SertzSaveStore
             }
         }
 
+        var visited = new List<string>
+        {
+            World.StoryProgressionEngine.StartVillageId,
+            World.StoryProgressionEngine.LilacStartId,
+            stage,
+        };
+        if (root.TryGetProperty("visitedStages", out var vs) && vs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var el in vs.EnumerateArray())
+            {
+                if (el.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(el.GetString()))
+                {
+                    visited.Add(el.GetString()!);
+                }
+            }
+        }
+
         // 자동사냥, 가챠, 광고, 스타포스, 일일숙제 등 레거시 필드는 의도적으로 폐기한다.
         var migrated = new SertzSavePayload
         {
             SchemaVersion = CurrentSchemaVersion,
             PlayerName = Narrative.CanonLore.ProtagonistName,
-            CurrentChapterId = "edeliona_vertical_slice",
+            CurrentChapterId = "lilac_world",
+            CurrentStageId = stage,
+            ClassKey = cls,
+            Level = lv,
+            Exp = exp,
+            Gold = gold,
+            HpPotions = 3,
+            MpPotions = 3,
+            VisitedStages = visited.Distinct(StringComparer.Ordinal).ToList(),
+            YoungPrincessCleared = youngPrincessCleared,
+            PrologueCompleted = lv > 1 || choices.Count > 0 || stage != World.StoryProgressionEngine.LilacStartId,
             RunsCompleted = cleared ? 1 : 0,
             BestWaveReached = cleared ? 4 : 1,
-            BossDioDefeated = cleared,
+            BossDioDefeated = cleared || youngPrincessCleared,
             UnlockedRelicIds = [],
             StoryChoices = choices,
             ScreenShakeScale = 1.0,
@@ -163,15 +231,37 @@ public static class SertzSaveStore
             : payload.PlayerName.Trim();
         if (safeName.Length > 12) safeName = safeName[..12];
 
+        string safeStage = string.IsNullOrWhiteSpace(payload.CurrentStageId)
+            ? World.StoryProgressionEngine.LilacStartId
+            : payload.CurrentStageId;
+        var visited = (payload.VisitedStages ?? [])
+            .Append(World.StoryProgressionEngine.StartVillageId)
+            .Append(World.StoryProgressionEngine.LilacStartId)
+            .Append(safeStage)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
         return payload with
         {
             SchemaVersion = CurrentSchemaVersion,
             PlayerName = safeName,
+            CurrentStageId = safeStage,
+            ClassKey = string.IsNullOrWhiteSpace(payload.ClassKey) ? "warrior" : payload.ClassKey,
+            Level = Math.Clamp(payload.Level, 1, 220),
+            Exp = Math.Max(0, payload.Exp),
+            Gold = Math.Max(0, payload.Gold),
+            HpPotions = Math.Max(0, payload.HpPotions),
+            MpPotions = Math.Max(0, payload.MpPotions),
+            OwnedEquipmentKeys = (payload.OwnedEquipmentKeys ?? []).Distinct(StringComparer.Ordinal).ToList(),
+            VisitedStages = visited,
+            CompletedQuestKeys = (payload.CompletedQuestKeys ?? []).Distinct(StringComparer.Ordinal).ToList(),
+            SeenCutscenes = (payload.SeenCutscenes ?? []).Distinct(StringComparer.Ordinal).ToList(),
+            DefeatedBossKeys = (payload.DefeatedBossKeys ?? []).Distinct(StringComparer.Ordinal).ToList(),
             RunsCompleted = Math.Max(0, payload.RunsCompleted),
             BestWaveReached = Math.Max(0, payload.BestWaveReached),
             ScreenShakeScale = Math.Clamp(payload.ScreenShakeScale, 0.0, 1.0),
             FlashIntensityScale = Math.Clamp(payload.FlashIntensityScale, 0.0, 1.0),
-            UnlockedRelicIds = payload.UnlockedRelicIds.Distinct(StringComparer.Ordinal).ToList(),
+            UnlockedRelicIds = (payload.UnlockedRelicIds ?? []).Distinct(StringComparer.Ordinal).ToList(),
         };
     }
 }
