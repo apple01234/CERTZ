@@ -6348,3 +6348,17 @@ Work Log:
 - 정리: 쓰이지 않던 5.txt 대사·인트로(lilacStory.ts 871→68줄, data.ts 약 400줄) 삭제, 장 인트로·걷는 대사를 「」·말줄임 장식 없는 서술로 교체, 자동 퀘스트 문구의 조사 오류("사념체을", "통로으로") 수정, 코드 주석의 레퍼런스 게임 언급 제거, 부적 목록은 방문 기록이 바뀔 때만 다시 묶는다.
 - 검증: 깨끗한 worktree(origin/main 9b94452c 기준) 전체 897 중 896 통과(남은 1건은 로컬 node_modules 손상으로 party-relay), tsc 프로젝트 오류 0. 3-1부터 15-4까지 구역 이름·퀘스트·입장 대사를 출력해 순서를 확인했다.
 - 미검증: 브라우저 실행(로컬 개발 서버 불가), 기존 저장으로 5장 마을·7장에 있던 캐릭터의 실제 이동.
+
+## Task — 2026-12-13 (웹 버전 유지 2.2.27/vc285, Godot 리메이크 0.1.0-godot): Godot 4.8 .NET 리메이크 버티컬 슬라이스 및 Android APK 원격 빌드
+
+- 브랜치: `godot-dotnet-remake` (기존 웹·Capacitor 버전 파일 무손상 보존, 별도 디렉터리 `godot/`와 전용 워크플로 `.github/workflows/godot-android-build.yml`로 격리).
+- 코어 및 게임플레이 (`godot/src/Sertz.Core`, `godot/src/Sertz.Godot`, `godot/scenes/`):
+  · 순수 C# 전투 로직: 3단 콤보·입력 버퍼·저스트 회피, 상태이상 7종·시너지 폭발 3종, 하루 검술(전사→버서커 각성).
+  · 빌드·진행: Balatro식 유물 12종과 3지선다 드래프트, 적 3역할과 보스 디오 2페이즈 AI, 무결성 검증 경량 세이브.
+  · 모바일 대응: 안드로이드 전용 멀티터치 가상 패드(`VirtualTouchControls.cs`), 대사 화면 터치 넘김(`DialogueOverlayController.cs`), Galmuri11 한글 픽셀 폰트, 가로 자동 회전 및 `gl_compatibility` 렌더러 설정.
+  · 제외 원칙: 자동사냥·일일숙제·가챠·광고·스타포스 및 외부 IP·실존인물 의심 명칭 전면 제외.
+- Android APK 원격 빌드:
+  · 패키지 ID `com.sertz.godot.remake`(기존 웹 기반 SERTZ 앱과 별도 설치 가능), arm64-v8a 단일 내보내기(`godot/export_presets.cfg`).
+  · 수동 실행 또는 `godot-apk-*` 태그 푸시 시에만 실행되는 워크플로 구축. 태그 `godot-apk-v0.1.0`으로 원격 빌드·서명 검증 성공(GitHub Actions #49062201525, Pre-Release `godot-apk-v0.1.0`).
+- 검증: .NET 10 Release 솔루션 빌드(경고·오류 0), `Sertz.Tests` 17/17 통과, `res://` 리소스 경로 누락 0건, 명칭 감사 통과, APK `apksigner verify` 통과.
+- 미검증: 실기기 안드로이드 설치·실행 안정성(Godot C# Android 실험적 지원)·터치 조작감 및 PC Godot 4.8 에디터 실기 플레이.
