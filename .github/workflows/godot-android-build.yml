@@ -1,0 +1,211 @@
+name: Godot 4.8 .NET Android APK (SERTZ Remake)
+
+# Godot 4.8 .NET 리메이크 전용 Android APK 원격 빌드
+# - 기존 웹(Next.js/Capacitor)용 android-build.yml과 분리 운영
+# - 평소 커밋·푸시에서는 자동 실행되지 않으며, 수동 실행(workflow_dispatch) 또는
+#   godot-apk-* 태그 푸시 시에만 실행된다.
+# - 산출물: SERTZ-Godot-Remake-arm64.apk (패키지 ID: com.sertz.godot.remake)
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "릴리스 업로드 태그 (예: godot-apk-v0.1.0, 비우면 아티팩트만 업로드)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "godot-apk-*"
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE_TAG: "4.8-stable"
+  APK_NAME: "SERTZ-Godot-Remake-arm64.apk"
+
+jobs:
+  build-godot-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Java 17 (OpenJDK)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Build and test Sertz.Core & Sertz.Tests
+        run: |
+          dotnet build godot/Sertz.sln -c Release
+          dotnet test godot/src/Sertz.Tests/Sertz.Tests.csproj -c Release --no-build --verbosity minimal
+
+      - name: Download Godot 4.8-stable (.NET) Linux editor & Android export templates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/godot-editor /tmp/godot-tpl
+          curl -fSL \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_mono_linux_x86_64.zip" \
+            -o /tmp/godot-editor.zip
+          unzip -q /tmp/godot-editor.zip -d /tmp/godot-editor
+
+          GODOT_BIN="$(find /tmp/godot-editor -maxdepth 3 -type f -name 'Godot_v*_mono_linux*' ! -name '*.zip' | head -n 1)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "::error::Godot Mono 실행 파일을 찾지 못했습니다."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          echo "Godot binary: $GODOT_BIN"
+
+          curl -fSL \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_mono_export_templates.tpz" \
+            -o /tmp/godot-templates.tpz
+          unzip -q /tmp/godot-templates.tpz -d /tmp/godot-tpl
+
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$TPL_DIR"
+          mv /tmp/godot-tpl/templates/* "$TPL_DIR/"
+          ls -la "$TPL_DIR" | head -n 20
+
+      - name: Configure Godot Editor Settings & debug keystore
+        run: |
+          set -euo pipefail
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$ANDROID_SDK" ]; then
+            echo "::error::Android SDK 경로를 찾지 못했습니다: $ANDROID_SDK"
+            exit 1
+          fi
+          echo "ANDROID_SDK=$ANDROID_SDK" >> "$GITHUB_ENV"
+
+          keytool -genkeypair -v \
+            -keystore /tmp/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          mkdir -p "$HOME/.config/godot"
+          for CFG in editor_settings-4.tres editor_settings-4.8.tres; do
+            cat > "$HOME/.config/godot/$CFG" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/android_sdk_path = "${ANDROID_SDK}"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          done
+
+      - name: Import Godot project resources & export Android APK (arm64-v8a)
+        run: |
+          set -euo pipefail
+          mkdir -p godot/build/android
+
+          # 헤드리스 리소스 임포트 (.godot/imported 생성)
+          "$GODOT_BIN" --headless --path godot --import --quit || true
+
+          # .NET 10 Android Release APK 내보내기 (unsigned -> 이후 zipalign + apksigner 서명)
+          "$GODOT_BIN" --headless --verbose --path godot \
+            --export-release "Android" "build/android/SERTZ-Godot-Remake-unsigned.apk"
+
+          ls -lh godot/build/android/SERTZ-Godot-Remake-unsigned.apk
+
+      - name: Align and sign APK
+        env:
+          SERTZ_KEYSTORE_BASE64: ${{ secrets.SERTZ_KEYSTORE_BASE64 }}
+          SERTZ_KEYSTORE_PASSWORD: ${{ secrets.SERTZ_KEYSTORE_PASSWORD }}
+          SERTZ_KEY_ALIAS: ${{ secrets.SERTZ_KEY_ALIAS }}
+          SERTZ_KEY_PASSWORD: ${{ secrets.SERTZ_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS_DIR="$(find "$ANDROID_SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "::error::Android build-tools를 찾지 못했습니다."
+            exit 1
+          fi
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          UNSIGNED="godot/build/android/SERTZ-Godot-Remake-unsigned.apk"
+          ALIGNED="godot/build/android/SERTZ-Godot-Remake-aligned.apk"
+          SIGNED="godot/build/android/${APK_NAME}"
+
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+
+          if [ -n "${SERTZ_KEYSTORE_BASE64:-}" ] && [ -n "${SERTZ_KEYSTORE_PASSWORD:-}" ]; then
+            printf '%s' "$SERTZ_KEYSTORE_BASE64" | base64 -d > /tmp/sertz-release.keystore
+            KEY_ALIAS="${SERTZ_KEY_ALIAS:-sertz}"
+            KEY_PASS="${SERTZ_KEY_PASSWORD:-$SERTZ_KEYSTORE_PASSWORD}"
+            export KEY_PASS
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks /tmp/sertz-release.keystore \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:SERTZ_KEYSTORE_PASSWORD \
+              --key-pass env:KEY_PASS \
+              --out "$SIGNED" "$ALIGNED"
+            echo "SIGN_MODE=release" >> "$GITHUB_ENV"
+          else
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks /tmp/debug.keystore \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --out "$SIGNED" "$ALIGNED"
+            echo "SIGN_MODE=debug" >> "$GITHUB_ENV"
+          fi
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$SIGNED"
+          sha256sum "$SIGNED" > "godot/build/android/${APK_NAME}.sha256"
+          ls -lh "$SIGNED"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SERTZ-Godot-Remake-APK
+          path: |
+            godot/build/android/${{ env.APK_NAME }}
+            godot/build/android/${{ env.APK_NAME }}.sha256
+          retention-days: 30
+
+      - name: Publish GitHub Pre-Release (on tag or manual release_tag)
+        if: startsWith(github.ref, 'refs/tags/godot-apk-') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          TAG="${MANUAL_TAG:-${GITHUB_REF_NAME}}"
+          APK_PATH="godot/build/android/${APK_NAME}"
+          SHA_PATH="godot/build/android/${APK_NAME}.sha256"
+
+          NOTES=$(cat <<EOF
+          ## SERTZ — Godot 4.8 .NET 리메이크 Android APK (${TAG})
+
+          - 엔진: Godot 4.8.0-stable (.NET 10, 실험적 Android C# 지원)
+          - 아키텍처: arm64-v8a
+          - 패키지 ID: \`com.sertz.godot.remake\` (기존 웹 기반 SERTZ 앱과 별도 설치 가능)
+          - 서명 모드: \`${SIGN_MODE}\`
+          - 포함 기능: 3단 콤보·입력 버퍼·저스트 회피, 상태이상 7종·시너지 폭발 3종, 하루 전사→버서커, Balatro식 유물 12종(3지선다), 적 3역할·보스 디오 2페이즈, 모바일 멀티터치 가상 패드, Galmuri11 한글 폰트
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" "$SHA_PATH" --clobber
+          else
+            gh release create "$TAG" "$APK_PATH" "$SHA_PATH" \
+              --title "SERTZ Godot 4.8 Remake APK (${TAG})" \
+              --notes "$NOTES" \
+              --prerelease
+          fi

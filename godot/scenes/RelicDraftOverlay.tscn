@@ -1,0 +1,46 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/RelicDraftController.cs" id="1_draft"]
+
+[node name="RelicDraftOverlay" type="Control"]
+process_mode = 3
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_draft")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.05, 0.09, 0.82)
+
+[node name="Center" type="CenterContainer" parent="Backdrop"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Backdrop/Center"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Header" type="Label" parent="Backdrop/Center/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "유물 서약 선택 (3지선다 · 규칙과 대가를 고르세요)"
+horizontal_alignment = 1
+
+[node name="CardsRow" type="HBoxContainer" parent="Backdrop/Center/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1

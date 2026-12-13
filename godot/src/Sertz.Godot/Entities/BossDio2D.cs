@@ -1,0 +1,210 @@
+using Godot;
+using Sertz.Core.Ai;
+using Sertz.Core.Combat;
+using Sertz.Godot.Autoload;
+using Sertz.Godot.World;
+
+namespace Sertz.Godot.Entities;
+
+/// <summary>
+/// 보스 [디오] 2페이즈 네이티브 Godot CharacterBody2D 컨트롤러.
+/// - dio.png (256x256, 4x4 스프라이트 시트) 사용
+/// - Phase 1 (데스크니스 검술) → Phase 2 (다크니스 크리스탈 해방)
+/// - 저스트 회피 성공 시 반격 윈도우가 확장되고 황금 링으로 시각화된다.
+/// </summary>
+public partial class BossDio2D : CharacterBody2D, IDamageableActor
+{
+    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen);
+    [Signal] public delegate void Phase2EnteredEventHandler();
+    [Signal] public delegate void BossDefeatedEventHandler();
+
+    public BossDioAi Ai { get; } = new();
+    public int MaxHp { get; } = BossDioAi.BaseMaxHp;
+    public int CurrentHp { get; private set; } = BossDioAi.BaseMaxHp;
+    public double BaseAtk { get; } = 28.0;
+
+    private IReadOnlyList<ActiveStatus> _statuses = [];
+    private Sprite2D _sprite = null!;
+    private TelegraphRing2D _telegraph = null!;
+    private float _bleedTickAccum;
+    private float _flashTimer;
+    private float _animTimer;
+    private int _animCol;
+
+    public Vector2 ActorPosition => GlobalPosition;
+    public bool IsAlive => CurrentHp > 0;
+    public bool IsInCounterWindow => Ai.State == DioActionState.CounterWindow;
+    public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
+    public DefenderStats CurrentDefenderStats => new(FlatDefense: 6, DefensePercent: Ai.Phase == DioPhase.Phase2DarknessCrystal ? 0.22 : 0.16);
+
+    public override void _Ready()
+    {
+        AddToGroup("enemies");
+        _sprite = GetNode<Sprite2D>("Sprite2D");
+        _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
+        EmitBossStats("");
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!IsAlive) return;
+
+        int deltaMs = Math.Max(1, (int)Math.Round(delta * 1000.0));
+        _statuses = StatusEffects.TickStatuses(_statuses, deltaMs);
+
+        _bleedTickAccum += (float)delta;
+        if (_bleedTickAccum >= 1.0f)
+        {
+            _bleedTickAccum -= 1.0f;
+            int bleedDmg = StatusEffects.BleedDamagePerSecond(_statuses, 42.0);
+            if (bleedDmg > 0) ApplyRawDamage(bleedDmg);
+        }
+
+        var player = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
+        if (player is null || player.CurrentHp <= 0) return;
+
+        Vector2 toPlayer = player.GlobalPosition - GlobalPosition;
+        var tick = Ai.Tick(deltaMs, CurrentHp, MaxHp, toPlayer.X, toPlayer.Y);
+
+        if (tick.EnteredPhase2ThisTick)
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            EmitSignal(SignalName.Phase2Entered);
+        }
+
+        double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
+        Velocity = new Vector2((float)(tick.MoveX * speedMult), (float)(tick.MoveY * speedMult));
+        MoveAndSlide();
+
+        var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
+        var activeShape = tick.State == DioActionState.Telegraph && tick.ActivePattern is not null
+            ? tick.ActivePattern.Shape
+            : TelegraphShape.None;
+
+        _telegraph.UpdateTelegraph(
+            activeShape,
+            tick.TelegraphProgress01,
+            (float)(tick.ActivePattern?.RadiusPx ?? 110.0),
+            lockDir,
+            tick.IsCounterWindowOpen
+        );
+
+        if (tick.ExecutedAttack && tick.ActivePattern is not null)
+        {
+            ExecuteBossPattern(player, tick.ActivePattern, lockDir);
+        }
+
+        UpdateVisuals((float)delta, toPlayer, tick.State);
+        EmitBossStats(tick.ActivePattern?.Name ?? "");
+    }
+
+    public void ApplyCombatHit(
+        int damage,
+        Vector2 knockback,
+        IReadOnlyList<ActiveStatus> updatedStatuses,
+        SynergyTriggerResult? synergy,
+        bool isCritical)
+    {
+        if (!IsAlive) return;
+        _statuses = updatedStatuses;
+        int totalDamage = damage + (synergy?.BonusDamage ?? 0);
+        Velocity = knockback * 0.15f;
+        MoveAndSlide();
+        _flashTimer = 0.10f;
+        ApplyRawDamage(totalDamage);
+    }
+
+    public void NotifyPerfectDodged()
+    {
+        Ai.OnPlayerPerfectDodged(500);
+        EmitBossStats(Ai.ActivePattern?.Name ?? "반격 기회!");
+    }
+
+    private void ExecuteBossPattern(HaruPlayer2D player, DioPatternSpec pattern, Vector2 lockDir)
+    {
+        double atkMult = StatusEffects.AttackMultiplierFromStatuses(_statuses);
+        int dmg = Math.Max(1, (int)Math.Round(BaseAtk * pattern.DamageMultiplier * atkMult));
+
+        if (pattern.Id == DioPatternId.ThoughtWave)
+        {
+            for (int i = -2; i <= 2; i++)
+            {
+                var proj = new Projectile2D
+                {
+                    GlobalPosition = GlobalPosition,
+                    Velocity = lockDir.Rotated(i * 0.25f) * 320f,
+                    Damage = dmg,
+                    CoreColor = new Color(0.85f, 0.22f, 0.45f),
+                };
+                GetParent()?.AddChild(proj);
+            }
+            return;
+        }
+
+        float hitRadius = (float)pattern.RadiusPx + 36f;
+        if (player.GlobalPosition.DistanceTo(GlobalPosition) <= hitRadius)
+        {
+            player.ReceiveThreat(dmg, lockDir * 260f, this);
+        }
+    }
+
+    private void ApplyRawDamage(int amount)
+    {
+        CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
+        EmitBossStats(Ai.ActivePattern?.Name ?? "");
+        if (CurrentHp <= 0)
+        {
+            AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_bossdie.ogg", -1f);
+            EmitSignal(SignalName.BossDefeated);
+            QueueFree();
+        }
+    }
+
+    private void UpdateVisuals(float delta, Vector2 toPlayer, DioActionState state)
+    {
+        _animTimer += delta;
+        if (_animTimer >= 0.14f)
+        {
+            _animTimer = 0f;
+            _animCol = (_animCol + 1) % 4;
+        }
+
+        int row = state switch
+        {
+            DioActionState.Reposition => 1,
+            DioActionState.Executing => 2,
+            DioActionState.Telegraph or DioActionState.PhaseTransition => 3,
+            _ => 0,
+        };
+
+        _sprite.FlipH = toPlayer.X < 0;
+        _sprite.FrameCoords = new Vector2I(_animCol, row);
+
+        if (_flashTimer > 0f)
+        {
+            _flashTimer -= delta;
+            _sprite.Modulate = new Color(1.7f, 0.9f, 0.9f);
+        }
+        else if (Ai.Phase == DioPhase.Phase2DarknessCrystal)
+        {
+            _sprite.Modulate = new Color(1.05f, 0.72f, 1.15f);
+        }
+        else
+        {
+            _sprite.Modulate = Colors.White;
+        }
+    }
+
+    private void EmitBossStats(string patternName)
+    {
+        EmitSignal(
+            SignalName.BossStatsChanged,
+            "디오 — 다크니스 크리스탈의 계약자",
+            CurrentHp,
+            MaxHp,
+            (int)Ai.Phase,
+            patternName,
+            Ai.State == DioActionState.CounterWindow
+        );
+    }
+}

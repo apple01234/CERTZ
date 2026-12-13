@@ -1,0 +1,116 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/TitleScreenController.cs" id="1_title"]
+
+[node name="TitleScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_title")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.08, 0.09, 0.14, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Center"]
+custom_minimum_size = Vector2(520, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="TitleLabel" type="Label" parent="Center/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 38
+text = "SERTZ — 무명의 고대검"
+horizontal_alignment = 1
+
+[node name="SubtitleLabel" type="Label" parent="Center/VBox"]
+layout_mode = 2
+text = "Godot 4.8 .NET 버티컬 슬라이스 · 에델리오나 결전"
+horizontal_alignment = 1
+
+[node name="RecordLabel" type="Label" parent="Center/VBox"]
+layout_mode = 2
+text = "최고 웨이브 0 · 발견 유물 0종"
+horizontal_alignment = 1
+
+[node name="StartButton" type="Button" parent="Center/VBox"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "▶ 새 모험 시작 (하루 · 전사→버서커)"
+
+[node name="ContinueButton" type="Button" parent="Center/VBox"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "이어하기"
+
+[node name="AccessibilityPanel" type="PanelContainer" parent="Center/VBox"]
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="Center/VBox/AccessibilityPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="Grid" type="GridContainer" parent="Center/VBox/AccessibilityPanel/Margin"]
+layout_mode = 2
+columns = 2
+
+[node name="ShakeLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+layout_mode = 2
+text = "화면 흔들림 강도 (%)"
+
+[node name="ShakeSlider" type="HSlider" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+max_value = 100.0
+step = 5.0
+value = 100.0
+
+[node name="FlashLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+layout_mode = 2
+text = "피격·시너지 섬광 강도 (%)"
+
+[node name="FlashSlider" type="HSlider" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+max_value = 100.0
+step = 5.0
+value = 100.0
+
+[node name="HitstopLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+layout_mode = 2
+text = "타격 히트스톱 연출"
+
+[node name="HitstopToggle" type="CheckButton" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+layout_mode = 2
+button_pressed = true
+text = "사용"
+
+[node name="ControlsHint" type="Label" parent="Center/VBox"]
+layout_mode = 2
+text = "조작: WASD 이동 · J/클릭 3단 콤보 · Space 대시/저스트 회피 · Q/E/R/F 검술 연계 · V 버서커 각성"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="QuitButton" type="Button" parent="Center/VBox"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "종료"
