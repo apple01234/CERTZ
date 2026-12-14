@@ -24,10 +24,21 @@ public partial class WorldController : Node2D
     private TextureRect _arenaFloor = null!;
     private HaruPlayer2D _player = null!;
     private CameraShake2D _camera = null!;
+    private WorldCameraRig _cameraRig = null!;
+    private Node2D? _playerLight;
     private CombatHudController _hud = null!;
     private RelicDraftController _relicDraft = null!;
     private DialogueOverlayController _dialogue = null!;
     private WorldMenuOverlay _worldMenu = null!;
+    private StoryAtmosphere _atmosphere = null!;
+    private RoomMinimap _minimap = null!;
+    private MemoryJournalOverlay _journal = null!;
+    private float _mercyCooldown;
+    private MmoChatBox _mmoChat = null!;
+    private MmoPartyFrame _partyFrame = null!;
+    private MmoSocialOverlay _mmoSocial = null!;
+    private readonly Dictionary<string, MmoAdventurer2D> _remoteAvatars = [];
+    private readonly List<MmoAdventurer2D> _localMmoAvatars = [];
     private ColorRect _flashOverlay = null!;
     private Node2D _entityContainer = null!;
 
@@ -48,6 +59,10 @@ public partial class WorldController : Node2D
         _arenaFloor = GetNode<TextureRect>("ArenaFloor");
         _player = GetNode<HaruPlayer2D>("Entities/Player");
         _camera = GetNode<CameraShake2D>("Entities/Player/CameraShake2D");
+        _cameraRig = new WorldCameraRig { Name = "WorldCameraRig" };
+        AddChild(_cameraRig);
+        _cameraRig.Attach(_camera, _player);
+        _playerLight = LitLightingHelper.AttachPointLight(_player, new Vector2(0, -14), new Color("ffe8c2"), 260f, 0.55f, 1.25f, "PlayerAuraLight");
         _hud = GetNode<CombatHudController>("HudLayer/CombatHud");
         _relicDraft = GetNode<RelicDraftController>("OverlayLayer/RelicDraftOverlay");
         _dialogue = GetNode<DialogueOverlayController>("OverlayLayer/DialogueOverlay");
@@ -57,12 +72,52 @@ public partial class WorldController : Node2D
         _dialogue.VisibilityChanged += () =>
         {
             _hud.Visible = !_dialogue.Visible;
+            _cameraRig?.SetDialogueFocus(_dialogue.Visible);
             if (_room != null && _dialogue.Visible) _room.Marker.Hide();
         };
         _worldMenu = new WorldMenuOverlay();
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_worldMenu);
+        _atmosphere = new StoryAtmosphere { Name = "StoryAtmosphere" };
+        AddChild(_atmosphere);
+        _minimap = new RoomMinimap { Name = "RoomMinimap" };
+        GetNode<CanvasLayer>("HudLayer").AddChild(_minimap);
+        _journal = new MemoryJournalOverlay { Name = "MemoryJournalOverlay" };
+        _journal.RestoreRoomBgmRequested += () =>
+        {
+            if (_currentStage is not null)
+                AudioManager.Instance?.PlayBgm(StoryAtmosphere.ResolveBgmPath(_currentStage));
+        };
+        GetNode<CanvasLayer>("OverlayLayer").AddChild(_journal);
+        _mmoChat = new MmoChatBox { Name = "MmoChatBox" };
+        _mmoChat.LocalChatSent += text => _player.ShowSpeechBubble(text);
+        GetNode<CanvasLayer>("HudLayer").AddChild(_mmoChat);
 
-        _player.StatsChanged += _hud.UpdatePlayerStats;
+        _partyFrame = new MmoPartyFrame { Name = "MmoPartyFrame" };
+        GetNode<CanvasLayer>("HudLayer").AddChild(_partyFrame);
+
+        _mmoSocial = new MmoSocialOverlay { Name = "MmoSocialOverlay" };
+        _mmoSocial.ProgressionBoosted += () => { _player.RefreshNameplate(); RefreshCampaignHud(); };
+        GetNode<CanvasLayer>("OverlayLayer").AddChild(_mmoSocial);
+
+        var net = MmoNetworkManager.Instance;
+        if (net is not null)
+        {
+            net.RemotePeerUpdated += OnRemotePeerUpdated;
+            net.RemotePeerLeft += OnRemotePeerLeft;
+            net.PartyChanged += RebuildLocalMmoAvatars;
+            net.GuildChanged += () => _player.RefreshNameplate();
+        }
+
+        _player.StatsChanged += (hp, maxHp, shield, aura, res, berserker) =>
+        {
+            _hud.UpdatePlayerStats(hp, maxHp, shield, aura, res, berserker);
+            if (_playerLight is not null)
+            {
+                _playerLight.Set("color", berserker ? new Color("ff6e52") : new Color("ffe8c2"));
+                _playerLight.Set("energy", berserker ? 1.15f : 0.55f);
+                _playerLight.Set("range", berserker ? 340f : 260f);
+            }
+        };
         _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", "검기 +25 · 공명 +20 · 반격 강화");
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
@@ -75,6 +130,9 @@ public partial class WorldController : Node2D
         _hud.PotionButtonPressed += OnUsePotion;
         _hud.VillageReturnButtonPressed += OnReturnToNearestVillage;
         _hud.ForwardPortalButtonPressed += OnForwardPortalPressed;
+        _hud.ActMercyButtonPressed += OnActMercyPressed;
+        _hud.JournalButtonPressed += () => _journal.Open();
+        _hud.MmoHubButtonPressed += () => _mmoSocial.Open(0);
 
         _worldMenu.StageWarpRequested += stageId => LoadCampaignStage(stageId);
         _worldMenu.TrainingRequested += LoadTrainingRegion;
@@ -109,8 +167,18 @@ public partial class WorldController : Node2D
             _flashOverlay.Color = new Color(1f, 0.96f, 0.9f, _flashAlpha);
         }
 
+        if (_mercyCooldown > 0f) _mercyCooldown = Mathf.Max(0f, _mercyCooldown - (float)delta);
         _hud.UpdateSkillCooldowns(_player.Swordsmanship);
         if (_room != null && !_transitioning) Guide((float)delta);
+        if (_currentStage is not null)
+        {
+            MmoNetworkManager.Instance?.BroadcastPlayerState(
+                _currentStage.Id,
+                GameState.Instance?.Progression.Level ?? 1,
+                _player.GlobalPosition,
+                _player.Facing.X < 0,
+                (float)delta);
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -144,6 +212,30 @@ public partial class WorldController : Node2D
                 OnForwardPortalPressed();
                 GetViewport().SetInputAsHandled();
                 break;
+            case Key.F:
+                OnActMercyPressed();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.N:
+                _journal.Open();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.Tab:
+                _minimap.ToggleVisibility();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.P:
+                _mmoSocial.Open(0);
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.Enter:
+            case Key.KpEnter:
+                if (!_mmoChat.IsTyping)
+                {
+                    _mmoChat.OpenInput();
+                    GetViewport().SetInputAsHandled();
+                }
+                break;
         }
     }
 
@@ -165,6 +257,7 @@ public partial class WorldController : Node2D
         _runEnded = false;
 
         ClearActiveMonsters();
+        _cameraRig?.SetBossFocus(null);
         _hud.HideBossBar();
         _player.GlobalPosition = Vector2.Zero;
 
@@ -173,9 +266,10 @@ public partial class WorldController : Node2D
 
         string header = StoryProgressionEngine.FormatStageBadge(stage);
         gs.AdvanceWave(Math.Max(1, stage.ChapterNumber), header);
-        AudioManager.Instance?.PlayBgm(
-            stage.IsBoss ? "res://assets/audio/bgm_kingdom_boss.ogg" : "res://assets/audio/bgm_forest_1.ogg"
-        );
+        AudioManager.Instance?.PlayBgm(StoryAtmosphere.ResolveBgmPath(stage));
+        _atmosphere.ApplyMood(StoryAtmosphere.ResolveMood(stage), stage.Name, stage.Subtitle);
+        _player.RefreshNameplate();
+        RebuildLocalMmoAvatars();
 
         // 프롤로그 최초 진입: Prologue.json 정본 오프닝 + haruWho 3선택지
         if (allowPrologueOpening && stage.Id == StoryProgressionEngine.LilacStartId && gs.Prologue is not null)
@@ -224,7 +318,18 @@ public partial class WorldController : Node2D
             gs.Progression.EvaluatePassiveQuests(gs.Catalog, stage.Id);
             gs.NotifyProgressionChanged();
             gs.SaveCampaignProgress();
+            if (stage.IsVillage)
+            {
+                _player.FullRestore();
+                gs.Progression.RecordDialogueCompleted(gs.Catalog, stage.Id);
+                gs.SaveCampaignProgress();
+                RefreshCampaignHud();
+                _hud.ShowSynergyBanner(stage.Name, string.IsNullOrEmpty(stage.Subtitle) ? "안전 거점 · 휴식·전직·정비 가능" : stage.Subtitle);
+                return;
+            }
+            bool talkOnly = stage.Quests.Count > 0 && stage.Quests.All(q => q.Type is "talk" or "reach") && !stage.IsBoss;
             if (stage.Id is StoryProgressionEngine.LilacStartId or CharacterProgression.TrainingGround
+                || talkOnly
                 || stage.EnemyRoles.Count == 0 && !stage.IsBoss
                 || stage.IsBoss && gs.Progression.AreCombatQuestsCleared(gs.Catalog, stage.Id))
             {
@@ -286,6 +391,8 @@ public partial class WorldController : Node2D
                 var position = _room.SafePoint(_room.Focus + offset * .55f);
                 if (position.DistanceTo(_player.Position) < 140)
                     position = _room.SafePoint(_room.Exit + offset * .4f);
+                if (position.DistanceTo(_player.Position) < 140)
+                    position = _room.SafePoint(_room.Focus - offset * .55f);
                 offset = position - _player.Position;
             }
             SpawnEnemy(archetype, offset, level, isBossSummon: false);
@@ -302,7 +409,7 @@ public partial class WorldController : Node2D
             if (stage.BossKey == "dio")
             {
                 var dio = _bossDioScene.Instantiate<BossDio2D>();
-                dio.GlobalPosition = _room?.Focus ?? _player.GlobalPosition + new Vector2(360, 0);
+                dio.GlobalPosition = _room?.SafePoint(_room.Focus) ?? _player.GlobalPosition + new Vector2(360, 0);
                 dio.BossStatsChanged += _hud.UpdateBossStats;
                 dio.Phase2Entered += () =>
                 {
@@ -311,13 +418,14 @@ public partial class WorldController : Node2D
                 };
                 dio.BossDefeated += () => OnCanonicalBossDefeated("dio", repelOnly: true);
                 _entityContainer.AddChild(dio);
+                _cameraRig?.SetBossFocus(dio);
                 return;
             }
 
             if (bossDef is null) return;
             var storyBoss = new StoryBoss2D();
             storyBoss.Configure(bossDef, gs?.Progression.Level ?? 1);
-            storyBoss.GlobalPosition = _player.GlobalPosition + new Vector2(360, 0);
+            storyBoss.GlobalPosition = _room?.SafePoint(_room.Focus) ?? _player.GlobalPosition + new Vector2(360, 0);
             storyBoss.BossStatsChanged += _hud.UpdateBossStats;
             storyBoss.BossPhaseChanged += phase =>
             {
@@ -331,6 +439,7 @@ public partial class WorldController : Node2D
             storyBoss.BossDefeated += OnCanonicalBossDefeated;
             _activeStoryBoss = storyBoss;
             _entityContainer.AddChild(storyBoss);
+            _cameraRig?.SetBossFocus(storyBoss);
         };
 
         var introLines = stage.BossIntroLines.Count > 0
@@ -352,6 +461,7 @@ public partial class WorldController : Node2D
     private void OnCanonicalBossDefeated(string bossKey, bool repelOnly)
     {
         _activeStoryBoss = null;
+        _cameraRig?.SetBossFocus(null);
         _hud.HideBossBar();
 
         var gs = GameState.Instance;
@@ -377,6 +487,7 @@ public partial class WorldController : Node2D
         string verb = repelOnly ? "격퇴 · 구역 완료" : "토벌 완료";
         string lvNote = levelUps > 0 ? $" · 레벨 +{levelUps}!" : "";
         _hud.ShowSynergyBanner($"{bossDef?.Name ?? bossKey} {verb}", $"EXP +{exp} · {gold}G{lvNote}");
+        MmoNetworkManager.Instance?.PushChat("월드", $"{MmoNetworkManager.Instance.Nickname} 님이 [{bossDef?.Name ?? bossKey}] 토벌에 성공했습니다!", new Color("ffe478"));
 
         if (_currentStage.Id == StoryProgressionEngine.LilacFinalId && gs.Progression.YoungPrincessCleared)
         {
@@ -392,6 +503,7 @@ public partial class WorldController : Node2D
         _inTrainingExpedition = true;
         _activeTraining = region;
         ClearActiveMonsters();
+        _cameraRig?.SetBossFocus(null);
         _hud.HideBossBar();
         _player.GlobalPosition = Vector2.Zero;
         _player.FullRestore();
@@ -411,6 +523,7 @@ public partial class WorldController : Node2D
                 storyBoss.BossDefeated += OnCanonicalBossDefeated;
                 _activeStoryBoss = storyBoss;
                 _entityContainer.AddChild(storyBoss);
+                _cameraRig?.SetBossFocus(storyBoss);
             }
         }
         else
@@ -496,9 +609,59 @@ public partial class WorldController : Node2D
     {
         if (_player.TryUseHpPotion())
         {
+            FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "+HP 회복!", new Color("86ffb4"), 19);
             _hud.ShowSynergyBanner("HP 물약 사용", "체력을 회복했어요.");
             RefreshCampaignHud();
         }
+    }
+
+    private void OnActMercyPressed()
+    {
+        if (_mercyCooldown > 0f || _dialogue.Visible || _journal.Visible) return;
+        _mercyCooldown = 0.85f;
+
+        var nearbyEnemies = GetTree().GetNodesInGroup("enemies")
+            .OfType<EnemyActor2D>()
+            .Where(e => e.IsAlive && e.GlobalPosition.DistanceTo(_player.GlobalPosition) <= 260f)
+            .OrderBy(e => e.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition))
+            .ToList();
+
+        if (nearbyEnemies.Count > 0)
+        {
+            int pacifiedNow = 0;
+            foreach (var enemy in nearbyEnemies.Take(2))
+            {
+                if (enemy.TryResonate())
+                {
+                    pacifiedNow++;
+                    MemoryJournalOverlay.SparedCount++;
+                }
+            }
+            if (pacifiedNow > 0)
+            {
+                _hud.ShowSynergyBanner("♥ 화해 성공!", "검을 내리고 진심을 전하자 상대가 평온히 물러났어요.");
+            }
+            else
+            {
+                AudioManager.Instance?.PlayVoiceBlip("라일락");
+                _hud.ShowSynergyBanner("♥ 교감 시도", "상대의 눈빛이 흔들린다 · 한 번 더 [F]로 화해할 수 있어요.");
+            }
+            return;
+        }
+
+        if (_currentStage is { IsBoss: true } bossStage)
+        {
+            var bossDef = GameState.Instance?.Catalog?.FindBoss(bossStage.BossKey);
+            string bName = bossDef?.Name ?? "보스";
+            AudioManager.Instance?.PlayVoiceBlip("기억의 별");
+            FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 결의 다지기!", new Color("ffe478"), 19);
+            _hud.ShowSynergyBanner($"♥ 살피기 · {bName}", "차가운 검기 너머로 오래된 슬픔이 느껴진다. 결의가 흔들리지 않는다.");
+            return;
+        }
+
+        AudioManager.Instance?.PlayVoiceBlip("기억의 별");
+        FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "♥ 평온함", new Color("b8e6ff"), 18);
+        _hud.ShowSynergyBanner("♥ 마음 가다듬기", "펜던트가 조용히 맥박친다. 주변은 평온하다.");
     }
 
     private void ApplyStageTerrain(string terrainKey, string bgHex)
@@ -791,4 +954,72 @@ public partial class WorldController : Node2D
         "CursedWarden" => EnemyArchetype.CursedWarden,
         _ => EnemyArchetype.Thought,
     };
+
+    private void OnRemotePeerUpdated(RemotePeerState state)
+    {
+        if (_currentStage is null || state.StageId != _currentStage.Id) return;
+        if (!_remoteAvatars.TryGetValue(state.Id, out var avatar) || !IsInstanceValid(avatar))
+        {
+            avatar = new MmoAdventurer2D { Name = $"Peer_{state.ShortId}" };
+            avatar.Configure(state.Nickname, state.Guild, state.Level, state.SpriteFile, state.Position, isRemotePeer: true);
+            _entityContainer.AddChild(avatar);
+            _remoteAvatars[state.Id] = avatar;
+        }
+        avatar.UpdateRemoteTarget(state.Position, state.FlipH, state.Level, state.Guild);
+    }
+
+    private void OnRemotePeerLeft(string id)
+    {
+        if (_remoteAvatars.Remove(id, out var avatar) && IsInstanceValid(avatar))
+        {
+            avatar.QueueFree();
+        }
+    }
+
+    private void RebuildLocalMmoAvatars()
+    {
+        foreach (var old in _localMmoAvatars)
+        {
+            if (IsInstanceValid(old)) old.QueueFree();
+        }
+        _localMmoAvatars.Clear();
+
+        var net = MmoNetworkManager.Instance;
+        if (net is null || _currentStage is null) return;
+        int baseLv = GameState.Instance?.Progression.Level ?? 1;
+
+        // 1. 영입된 파티 동료 배치
+        int idx = 0;
+        foreach (string compId in net.ActiveCompanionIds)
+        {
+            var spec = MmoNetworkManager.AllCompanions.FirstOrDefault(c => c.Id == compId);
+            if (spec is null) continue;
+            var offset = new Vector2(-58 - idx * 36, idx % 2 == 0 ? -42 : 42);
+            var spawnPos = _room is not null ? _room.SafePoint(_player.Position + offset) : _player.Position + offset;
+            var ally = new MmoAdventurer2D { Name = $"Companion_{spec.Id}" };
+            ally.Configure(spec.Name, spec.Guild, Math.Max(1, baseLv), spec.SpriteFile, spawnPos, isPartyCompanion: true, role: spec.Role);
+            _entityContainer.AddChild(ally);
+            _localMmoAvatars.Add(ally);
+            idx++;
+        }
+
+        // 2. 마을 광장 라이브 모험가 배치 (MMORPG 마을 분위기)
+        if (_currentStage.IsVillage && _room is not null)
+        {
+            (string Name, string Guild, int Lv, string Sprite, Vector2 Offset)[] hubPlayers =
+            [
+                ("시온", "라일락 기사단", baseLv + 4, "harold.png", new Vector2(-120, -68)),
+                ("루나", "별빛 수호대", baseLv + 2, "riel.png", new Vector2(130, 62)),
+                ("카이", "자유의 여행자", Math.Max(1, baseLv), "navigator.png", new Vector2(-80, 96)),
+            ];
+            foreach (var hp in hubPlayers)
+            {
+                var pos = _room.SafePoint(_room.Focus + hp.Offset);
+                var adv = new MmoAdventurer2D { Name = $"Hub_{hp.Name}" };
+                adv.Configure(hp.Name, hp.Guild, hp.Lv, hp.Sprite, pos, isAmbient: true);
+                _entityContainer.AddChild(adv);
+                _localMmoAvatars.Add(adv);
+            }
+        }
+    }
 }

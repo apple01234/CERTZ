@@ -3,13 +3,18 @@ using Godot;
 namespace Sertz.Godot.Autoload;
 
 /// <summary>
-/// 검증된 CC-BY 4.0 / CC0 / SoundEffect-Lab 오디오 전용 재생기.
+/// SERTZ 감성 사운드트랙·보이스 블립·효과음 재생기.
+/// - 듀얼 BGM 플레이어 기반 부드러운 크로스페이드(0.75초) 및 자동 루프 지원.
+/// - 언더테일 감성 화자별 타자기 보이스 블립(PlayVoiceBlip) 및 기억의 별 차임 지원.
 /// </summary>
 public partial class AudioManager : Node
 {
     public static AudioManager? Instance { get; private set; }
 
-    private AudioStreamPlayer _bgmPlayer = null!;
+    private AudioStreamPlayer _bgmA = null!;
+    private AudioStreamPlayer _bgmB = null!;
+    private bool _usingA = true;
+    private Tween? _fadeTween;
     private readonly List<AudioStreamPlayer> _sfxPool = [];
     private int _sfxCursor;
     private string _currentBgmPath = "";
@@ -23,10 +28,12 @@ public partial class AudioManager : Node
 
     public override void _Ready()
     {
-        _bgmPlayer = new AudioStreamPlayer { Name = "BgmPlayer" };
-        AddChild(_bgmPlayer);
+        _bgmA = new AudioStreamPlayer { Name = "BgmPlayerA" };
+        _bgmB = new AudioStreamPlayer { Name = "BgmPlayerB" };
+        AddChild(_bgmA);
+        AddChild(_bgmB);
 
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 10; i++)
         {
             var p = new AudioStreamPlayer { Name = $"SfxPlayer{i}" };
             AddChild(p);
@@ -44,21 +51,45 @@ public partial class AudioManager : Node
         }
     }
 
-    public void PlayBgm(string resPath, float volumeDb = -8f)
+    public void PlayBgm(string resPath, float volumeDb = -8f, float fadeSeconds = 0.75f)
     {
-        if (_currentBgmPath == resPath && _bgmPlayer.Playing) return;
+        var active = _usingA ? _bgmA : _bgmB;
+        if (_currentBgmPath == resPath && active.Playing) return;
         if (!ResourceLoader.Exists(resPath)) return;
 
         var stream = ResourceLoader.Load<AudioStream>(resPath);
         if (stream is null) return;
+        if (stream is AudioStreamOggVorbis ogg)
+        {
+            ogg.Loop = true;
+        }
 
         _currentBgmPath = resPath;
-        _bgmPlayer.Stream = stream;
-        _bgmPlayer.VolumeDb = volumeDb;
-        _bgmPlayer.Play();
+        _fadeTween?.Kill();
+
+        if (!active.Playing || fadeSeconds <= 0.05f)
+        {
+            active.Stream = stream;
+            active.VolumeDb = volumeDb;
+            active.Play();
+            return;
+        }
+
+        var incoming = _usingA ? _bgmB : _bgmA;
+        _usingA = !_usingA;
+
+        incoming.Stream = stream;
+        incoming.VolumeDb = -42f;
+        incoming.Play();
+
+        _fadeTween = CreateTween().SetPauseMode(Tween.TweenPauseMode.Process).SetParallel(true);
+        _fadeTween.TweenProperty(incoming, "volume_db", volumeDb, fadeSeconds);
+        _fadeTween.TweenProperty(active, "volume_db", -42f, fadeSeconds);
+        var outgoing = active;
+        _fadeTween.Chain().TweenCallback(Callable.From(() => outgoing.Stop()));
     }
 
-    public void PlaySfx(string resPath, float volumeDb = -4f, float pitchJitter = 0.06f)
+    public void PlaySfx(string resPath, float volumeDb = -4f, float pitchJitter = 0.06f, float basePitch = 1f)
     {
         if (Muted || !ResourceLoader.Exists(resPath)) return;
         var stream = ResourceLoader.Load<AudioStream>(resPath);
@@ -68,7 +99,46 @@ public partial class AudioManager : Node
         _sfxCursor++;
         player.Stream = stream;
         player.VolumeDb = volumeDb;
-        player.PitchScale = 1f + (float)GD.RandRange(-pitchJitter, pitchJitter);
+        player.PitchScale = Mathf.Max(0.4f, basePitch + (float)GD.RandRange(-pitchJitter, pitchJitter));
         player.Play();
+    }
+
+    public void PlayVoiceBlip(string speaker)
+    {
+        if (Muted) return;
+        string s = speaker ?? "";
+        string path;
+        float pitch;
+
+        if (s.Contains("디오") || s.Contains("해롤드") || s.Contains("페르온") || s.Contains("데스크니스")
+            || s.Contains("라시온") || s.Contains("스칼렛") || s.Contains("파비안") || s.Contains("스노리카"))
+        {
+            path = "res://assets/audio/sfx_voice_deep.ogg";
+            pitch = 0.96f;
+        }
+        else if (s.Contains("별") || s.Contains("기억") || s.Contains("시스템") || s.Contains("파수꾼")
+            || s.Contains("코어") || s.Contains("리틀스타") || s.Contains("나레이션") || string.IsNullOrWhiteSpace(s))
+        {
+            path = "res://assets/audio/sfx_voice_astral.ogg";
+            pitch = 1.02f;
+        }
+        else if (s.Contains("레지스터") || s.Contains("카르텔") || s.Contains("딘") || s.Contains("제이드")
+            || s.Contains("기록관") || s.Contains("주막") || s.Contains("병사"))
+        {
+            path = "res://assets/audio/sfx_voice_warm.ogg";
+            pitch = 0.98f;
+        }
+        else
+        {
+            path = "res://assets/audio/sfx_voice_soft.ogg";
+            pitch = s.Contains("라일락") ? 1.08f : s.Contains("리엘") || s.Contains("아리") ? 1.12f : 1.0f;
+        }
+
+        PlaySfx(path, volumeDb: -13f, pitchJitter: 0.045f, basePitch: pitch);
+    }
+
+    public void PlaySaveStarChime()
+    {
+        PlaySfx("res://assets/audio/sfx_save_star.ogg", volumeDb: -6f, pitchJitter: 0.01f);
     }
 }

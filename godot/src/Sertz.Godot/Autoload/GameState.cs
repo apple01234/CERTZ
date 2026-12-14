@@ -37,6 +37,7 @@ public partial class GameState : Node
     public WorldCatalog? Catalog { get; private set; }
     public PrologueDocument? Prologue { get; private set; }
     public CharacterProgression Progression { get; } = new();
+    public InventoryPluginBridge InventoryPlugin { get; } = new();
     public GameRunMode RunMode { get; set; } = GameRunMode.StoryCampaign;
 
     public int RunSeed { get; private set; } = 20261213;
@@ -52,6 +53,7 @@ public partial class GameState : Node
 
     public override void _Ready()
     {
+        InventoryPlugin.Initialize(Catalog);
         SyncFromSave();
     }
 
@@ -109,6 +111,7 @@ public partial class GameState : Node
             if (r is not null) EquippedRelics.Add(r);
         }
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        InventoryPlugin.Sync(Progression, EquippedRelics);
         EmitSignal(SignalName.RelicProfileUpdated);
         EmitSignal(SignalName.ProgressionUpdated);
     }
@@ -172,6 +175,7 @@ public partial class GameState : Node
         if (EquippedRelics.Any(r => r.Id == relic.Id)) return;
         EquippedRelics.Add(relic);
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
+        InventoryPlugin.Sync(Progression, EquippedRelics);
         EmitSignal(SignalName.RelicProfileUpdated);
     }
 
@@ -182,6 +186,7 @@ public partial class GameState : Node
 
     public void NotifyProgressionChanged()
     {
+        InventoryPlugin.Sync(Progression, EquippedRelics);
         EmitSignal(SignalName.ProgressionUpdated);
         EmitSignal(SignalName.RelicProfileUpdated);
     }

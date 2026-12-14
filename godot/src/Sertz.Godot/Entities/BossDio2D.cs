@@ -30,6 +30,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     private float _flashTimer;
     private float _animTimer;
     private int _animCol;
+    private DioActionState _lastVisualState = DioActionState.Reposition;
 
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0;
@@ -42,7 +43,11 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         AddToGroup("enemies");
         MotionMode = MotionModeEnum.Floating;
         _sprite = GetNode<Sprite2D>("Sprite2D");
-        _sprite.Position = Vector2.Up * 56;
+        _sprite.Position = Vector2.Zero;
+        _sprite.Offset = new Vector2(0, -86);
+        _sprite.Scale = Vector2.One * 0.65f;
+        _sprite.TextureFilter = TextureFilterEnum.Nearest;
+        StoryWorld.AddShadow(this, new Vector2(0.84f, 0.50f));
         if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
             GetNode<CollisionShape2D>("CollisionShape2D").Shape = new CircleShape2D { Radius = 30 };
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
@@ -116,6 +121,15 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         Velocity = knockback * 0.15f;
         MoveAndSlide();
         _flashTimer = 0.10f;
+        if (GetParent() is Node p)
+        {
+            FloatingPopup2D.Spawn(
+                p,
+                GlobalPosition + new Vector2((float)GD.RandRange(-24.0, 24.0), -64f),
+                isCritical ? $"{totalDamage}!" : $"{totalDamage}",
+                isCritical ? new Color("ffe169") : new Color("fff4e8"),
+                isCritical ? 24 : 18);
+        }
         ApplyRawDamage(totalDamage);
     }
 
@@ -167,11 +181,22 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
     private void UpdateVisuals(float delta, Vector2 toPlayer, DioActionState state)
     {
+        if (state != _lastVisualState)
+        {
+            _lastVisualState = state;
+            _animCol = 0;
+            _animTimer = 0f;
+        }
+
+        float stepDur = state is DioActionState.Executing or DioActionState.Telegraph ? 0.11f : 0.18f;
         _animTimer += delta;
-        if (_animTimer >= 0.14f)
+        if (_animTimer >= stepDur)
         {
             _animTimer = 0f;
-            _animCol = (_animCol + 1) % 4;
+            if (state is DioActionState.Executing or DioActionState.Telegraph)
+                _animCol = Math.Min(3, _animCol + 1);
+            else
+                _animCol = (_animCol + 1) % 4;
         }
 
         int row = state switch
@@ -184,6 +209,9 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         _sprite.FlipH = toPlayer.X < 0;
         _sprite.FrameCoords = new Vector2I(_animCol, row);
+        _sprite.Position = state == DioActionState.Reposition
+            ? new Vector2(0f, (_animCol % 2 == 1) ? -2.5f : 0f)
+            : Vector2.Zero;
 
         if (_flashTimer > 0f)
         {

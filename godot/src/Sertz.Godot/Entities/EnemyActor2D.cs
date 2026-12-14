@@ -34,6 +34,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private float _flashTimer;
     private float _animTimer;
     private int _animCol;
+    private EnemyState _lastVisualState = EnemyState.Idle;
 
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0;
@@ -63,7 +64,10 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         AddToGroup("enemies");
         MotionMode = MotionModeEnum.Floating;
         _sprite = GetNode<Sprite2D>("Sprite2D");
-        _sprite.Position = Vector2.Up * 25;
+        _sprite.Position = Vector2.Zero;
+        _sprite.Offset = new Vector2(0, -26);
+        _sprite.TextureFilter = TextureFilterEnum.Nearest;
+        StoryWorld.AddShadow(this);
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
         _hpBar = GetNode<ProgressBar>("HpBar");
 
@@ -82,6 +86,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         {
             CurrentHp = MaxHp = 45;
             _sprite.Hframes = _sprite.Vframes = 1;
+            _sprite.Offset = new Vector2(0, -24);
             _ratFrames = new[] { "idle0", "idle1", "run0", "run1", "atk0", "atk0", "run2", "run3" }
                 .Select(frame => GD.Load<Texture2D>($"res://assets/story/lil_rat_{frame}.png")).ToArray();
             _sprite.Texture = _ratFrames[0];
@@ -91,7 +96,8 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             _sprite.Texture = ResourceLoader.Load<Texture2D>(texPath);
         }
 
-        _hpBar.Position += Vector2.Up * 25;
+        _hpBar.OffsetTop = -76;
+        _hpBar.OffsetBottom = -68;
         _hpBar.MaxValue = MaxHp;
         _hpBar.Value = CurrentHp;
     }
@@ -154,7 +160,51 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         Velocity = knockback * 0.45f;
         MoveAndSlide();
         _flashTimer = 0.12f;
+        if (GetParent() is Node p)
+        {
+            FloatingPopup2D.Spawn(
+                p,
+                GlobalPosition,
+                isCritical ? $"{totalDamage}!" : totalDamage.ToString(),
+                isCritical ? new Color("ffe168") : new Color("ffffff"),
+                isCritical ? 22 : 17
+            );
+        }
         ApplyRawDamage(totalDamage);
+    }
+
+    public int EmpathyLevel { get; private set; }
+
+    /// <summary>
+    /// 언더테일 감성 교감/자비(ACT · MERCY):
+    /// 2회 교감 또는 HP 45% 이하에서 교감 시 적과 화해하고 전투를 평화롭게 종료한다.
+    /// </summary>
+    public bool TryResonate()
+    {
+        if (!IsAlive) return false;
+        EmpathyLevel++;
+        _flashTimer = 0.22f;
+        bool pacified = EmpathyLevel >= 2 || CurrentHp <= MaxHp * 0.45f;
+        if (GetParent() is Node parent)
+        {
+            FloatingPopup2D.Spawn(
+                parent,
+                GlobalPosition,
+                pacified ? "♥ 화해!" : $"♥ 교감 ({EmpathyLevel}/2)",
+                new Color("ffe478"),
+                pacified ? 22 : 17
+            );
+        }
+        if (pacified)
+        {
+            CurrentHp = 0;
+            _hpBar.Value = 0;
+            AudioManager.Instance?.PlaySaveStarChime();
+            EmitSignal(SignalName.Defeated, this);
+            QueueFree();
+            return true;
+        }
+        return false;
     }
 
     public void NotifyPerfectDodged()
@@ -205,15 +255,23 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
 
     private void UpdateVisuals(float delta, Vector2 toPlayer)
     {
+        if (Ai.State != _lastVisualState)
+        {
+            _lastVisualState = Ai.State;
+            _animCol = 0;
+            _animTimer = 0f;
+        }
+
+        float stepDur = Ai.State is EnemyState.Approach or EnemyState.Retreat ? 0.14f : 0.24f;
         _animTimer += delta;
-        if (_animTimer >= 0.18f)
+        if (_animTimer >= stepDur)
         {
             _animTimer = 0f;
             _animCol = (_animCol + 1) % 4;
         }
 
         _sprite.FlipH = TrainingRat ? toPlayer.X > 0 : toPlayer.X < 0;
-        // thought/dokkaebi/deckhand.json: idle 0–1, run 2–3, attack 4–5, run 6–7.
+        // thought/dokkaebi/deckhand: idle 0–1, run 2–3 / 6–7, telegraph 4, strike 5.
         int frame = Ai.State switch
         {
             EnemyState.Telegraph => 4,
@@ -224,6 +282,22 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
 
         if (_ratFrames != null) _sprite.Texture = _ratFrames[frame];
         else _sprite.Frame = frame;
+
+        if (Ai.State == EnemyState.ExecuteAttack)
+        {
+            _sprite.Scale = new Vector2(1.36f, 1.16f);
+            _sprite.Position = Vector2.Zero;
+        }
+        else if (Ai.State is EnemyState.Approach or EnemyState.Retreat)
+        {
+            _sprite.Scale = new Vector2(1.25f, 1.25f);
+            _sprite.Position = new Vector2(0f, (_animCol % 2 == 1) ? -2.2f : 0f);
+        }
+        else
+        {
+            _sprite.Scale = new Vector2(1.25f, 1.25f);
+            _sprite.Position = Vector2.Zero;
+        }
 
         if (_flashTimer > 0f)
         {

@@ -1,15 +1,18 @@
 using Godot;
 using Sertz.Core.Narrative;
+using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
 
 /// <summary>
-/// 정본 서사 대화 + 선택지 오버레이.
-/// - 31명 정본 인물 초상화(res://assets/portraits/*.png)를 자동 매핑한다.
-/// - Prologue.json의 선택지(예: haruWho 3선택지)를 대화 중간 또는 끝에 표시한다.
+/// 언더테일 감성 정본 서사 대화 + 선택지 오버레이.
+/// - 흑백 4px 픽셀 프레임, 한 글자씩 출력되는 타자기 연출, 화자별 보이스 블립,
+///   그리고 노란 하트(♥) 포커스 선택지를 제공한다.
 /// </summary>
 public partial class DialogueOverlayController : Control
 {
+    private const float CharsPerSecond = 38f;
+
     private TextureRect _portrait = null!;
     private Label _speakerLabel = null!;
     private Label _bodyLabel = null!;
@@ -27,6 +30,12 @@ public partial class DialogueOverlayController : Control
     private Action<string>? _onChoiceSelected;
     private bool _awaitingChoice;
 
+    private string _fullText = "";
+    private string _currentSpeaker = "";
+    private float _charTimer;
+    private int _revealedChars;
+    private bool _typing;
+
     public override void _Ready()
     {
         _portrait = GetNode<TextureRect>("Panel/Margin/HBox/Portrait");
@@ -37,6 +46,7 @@ public partial class DialogueOverlayController : Control
         var vbox = GetNode<VBoxContainer>("Panel/Margin/HBox/VBox");
         _choicePromptLabel = new Label { Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _choicePromptLabel.AddThemeFontSizeOverride("font_size", 21);
+        _choicePromptLabel.AddThemeColorOverride("font_color", new Color("fff1b8"));
         _choicesBox = new VBoxContainer { Visible = false };
         _choicesBox.AddThemeConstantOverride("separation", 6);
         vbox.AddChild(_choicePromptLabel);
@@ -44,9 +54,84 @@ public partial class DialogueOverlayController : Control
         vbox.MoveChild(_choicePromptLabel, vbox.GetChildCount() - 3);
         vbox.MoveChild(_choicesBox, vbox.GetChildCount() - 2);
 
+        StyleButton(_nextButton);
+        ControllerIconHelper.ApplyToButton(_nextButton, "ui_accept", 20);
         _nextButton.Pressed += Advance;
         Visible = false;
         ProcessMode = ProcessModeEnum.Always;
+    }
+
+    /// <summary>
+    /// DialogueManager(addons/dialogue_manager) .dialogue 리소스 재생 브리지.
+    /// 기존 정본 JSON 대화(PlaySequence)를 유지하면서 .dialogue 분기 스크립트도 동일 오버레이로 재생한다.
+    /// </summary>
+    public async void PlayDialogueResource(string resourcePath, string title, Action onCompleted)
+    {
+        if (!ResourceLoader.Exists(resourcePath))
+        {
+            onCompleted();
+            return;
+        }
+        var res = ResourceLoader.Load<Resource>(resourcePath);
+        if (res is null)
+        {
+            onCompleted();
+            return;
+        }
+
+        var collected = new List<DialogueLine>();
+        string nextId = title;
+        for (int guard = 0; guard < 64; guard++)
+        {
+            var dmLine = await DialogueManagerRuntime.DialogueManager.GetNextDialogueLine(res, nextId);
+            if (dmLine is null) break;
+            if (!string.IsNullOrWhiteSpace(dmLine.Text))
+            {
+                collected.Add(new DialogueLine(dmLine.Character ?? "", dmLine.Text, ""));
+            }
+            if (string.IsNullOrEmpty(dmLine.NextId)) break;
+            nextId = dmLine.NextId;
+        }
+
+        if (collected.Count == 0)
+        {
+            onCompleted();
+            return;
+        }
+        PlaySequence(collected, onCompleted);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Visible || !_typing || _awaitingChoice) return;
+
+        _charTimer += (float)delta;
+        float step = 1f / CharsPerSecond;
+        while (_charTimer >= step && _revealedChars < _fullText.Length)
+        {
+            _charTimer -= step;
+            _revealedChars++;
+            char ch = _fullText[_revealedChars - 1];
+            _bodyLabel.VisibleCharacters = _revealedChars;
+
+            if (ch is '.' or '!' or '?' or '…')
+            {
+                _charTimer -= 0.14f;
+            }
+            else if (ch is ',' or '·')
+            {
+                _charTimer -= 0.06f;
+            }
+            else if (!char.IsWhiteSpace(ch) && ch != '*' && _revealedChars % 2 == 1)
+            {
+                AudioManager.Instance?.PlayVoiceBlip(_currentSpeaker);
+            }
+        }
+
+        if (_revealedChars >= _fullText.Length)
+        {
+            FinishTyping();
+        }
     }
 
     public void PlaySequence(IReadOnlyList<DialogueLine> lines, Action onCompleted)
@@ -108,9 +193,22 @@ public partial class DialogueOverlayController : Control
         }
     }
 
+    private void FinishTyping()
+    {
+        _typing = false;
+        _revealedChars = _fullText.Length;
+        _bodyLabel.VisibleCharacters = -1;
+    }
+
     private void Advance()
     {
         if (_awaitingChoice) return;
+
+        if (_typing)
+        {
+            FinishTyping();
+            return;
+        }
 
         int nextIndex = _index + 1;
         if (_pendingChoices.Count > 0 && _choiceAfterIndex >= 0 && nextIndex == _choiceAfterIndex)
@@ -137,10 +235,11 @@ public partial class DialogueOverlayController : Control
     private void ShowChoicePrompt()
     {
         _awaitingChoice = true;
+        _typing = false;
         _bodyLabel.Visible = false;
         _nextButton.Visible = false;
         _choicePromptLabel.Visible = !string.IsNullOrWhiteSpace(_choicePrompt);
-        _choicePromptLabel.Text = _choicePrompt;
+        _choicePromptLabel.Text = $"* {_choicePrompt}";
         _choicesBox.Visible = true;
 
         foreach (Node child in _choicesBox.GetChildren())
@@ -153,9 +252,11 @@ public partial class DialogueOverlayController : Control
             var choice = _pendingChoices[i];
             var btn = new Button
             {
-                Text = $"{i + 1}    {choice.Label}",
-                CustomMinimumSize = new Vector2(0, 50),
+                Text = $"♥  {i + 1}. {choice.Label}",
+                CustomMinimumSize = new Vector2(0, 48),
+                Alignment = HorizontalAlignment.Left,
             };
+            StyleButton(btn);
             string capturedId = choice.Id;
             btn.Pressed += () => OnChoiceClicked(capturedId);
             _choicesBox.AddChild(btn);
@@ -197,6 +298,7 @@ public partial class DialogueOverlayController : Control
 
     private void FinishSequence()
     {
+        _typing = false;
         Visible = false;
         GetTree().Paused = false;
         var cb = _onCompleted;
@@ -207,13 +309,33 @@ public partial class DialogueOverlayController : Control
     private void RenderCurrentLine()
     {
         var line = _lines[_index];
-        _speakerLabel.Text = line.Speaker;
-        _bodyLabel.Text = line.Text;
+        _currentSpeaker = line.Speaker;
+        bool isNarration = string.IsNullOrWhiteSpace(line.Speaker)
+            || line.Speaker is "기억의 별" or "메아리 꽃" or "나레이션";
+
+        _speakerLabel.Text = isNarration ? $"✦ {line.Speaker}" : line.Speaker;
+        _speakerLabel.AddThemeColorOverride("font_color",
+            isNarration ? new Color("ffe478") : new Color("fff0b8"));
+
+        _fullText = line.Text.StartsWith('*') ? line.Text : $"* {line.Text}";
+        _bodyLabel.Text = _fullText;
+        _revealedChars = 0;
+        _charTimer = 0f;
+        _typing = true;
+        _bodyLabel.VisibleCharacters = 0;
+
         _nextButton.Visible = true;
         bool last = _index == _lines.Count - 1;
         bool choose = _pendingChoices.Count > 0 && (last || _index + 1 == _choiceAfterIndex);
-        _nextButton.Text = choose ? "선택하기" : last ? "닫기" : "다음";
+        _nextButton.Text = choose ? "♥ 선택하기" : last ? "♥ 닫기" : "♥ 다음";
 
+        if (isNarration)
+        {
+            _portrait.Visible = false;
+            return;
+        }
+
+        _portrait.Visible = true;
         string key = string.IsNullOrWhiteSpace(line.PortraitId)
             ? PortraitResolver.ResolvePortraitKey(line.Speaker)
             : line.PortraitId;
@@ -229,5 +351,28 @@ public partial class DialogueOverlayController : Control
         {
             _portrait.Texture = ResourceLoader.Load<Texture2D>(portraitPath);
         }
+    }
+
+    private static void StyleButton(Button btn)
+    {
+        StyleBoxFlat Box(Color bg, Color border)
+        {
+            var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
+            sb.SetBorderWidthAll(2);
+            sb.SetCornerRadiusAll(2);
+            sb.ContentMarginLeft = 14;
+            sb.ContentMarginRight = 14;
+            sb.ContentMarginTop = 6;
+            sb.ContentMarginBottom = 6;
+            return sb;
+        }
+        btn.AddThemeStyleboxOverride("normal", Box(new Color("0a0a12"), new Color("d8d8e6")));
+        btn.AddThemeStyleboxOverride("hover", Box(new Color("191628"), new Color("ffe478")));
+        btn.AddThemeStyleboxOverride("focus", Box(new Color("1c182c"), new Color("ffe478")));
+        btn.AddThemeStyleboxOverride("pressed", Box(new Color("282038"), new Color("fff4b8")));
+        btn.AddThemeColorOverride("font_color", new Color("f7f7ff"));
+        btn.AddThemeColorOverride("font_hover_color", new Color("ffe478"));
+        btn.AddThemeColorOverride("font_focus_color", new Color("ffe478"));
+        btn.AddThemeFontSizeOverride("font_size", 19);
     }
 }

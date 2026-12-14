@@ -11,3 +11,9 @@ build/
 *.import
 !assets/fonts/Galmuri11.woff2.import
 *.cs.uid
+!assets/fonts/Galmuri11.ttf
+
+# GD-Sync API keys & local agent/editor caches. Never commit these.
+addons/GD-Sync/keys.cfg
+.gemini/
+.script_splitter/

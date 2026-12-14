@@ -3,6 +3,8 @@ using Godot;
 using Sertz.Godot.Autoload;
 using Sertz.Godot.Entities;
 using Sertz.Godot.World;
+using System;
+using System.Linq;
 
 // Integration test, never loaded by the game. Only run inside a fresh temporary XDG_DATA_HOME.
 public partial class StoryRoute : Node
@@ -37,7 +39,7 @@ public partial class StoryRoute : Node
         if (_world == null) return;
         foreach (var key in _actions) Input.ActionRelease(key);
         var p = GameState.Instance!.Progression;
-        if (++_tick > 18000 || p.CurrentStageId == "village")
+        if (++_tick > 36000 || p.CurrentStageId == "village")
         {
             GD.PushError($"Route failed at {p.CurrentStageId} {_hero.Position}");
             GetTree().Quit(1);
@@ -85,12 +87,14 @@ public partial class StoryRoute : Node
         {
             if (enemy == null && _tick % 6 == 0)
             {
-                if (p.CurrentStageId == "lilacworld2x4")
+                if (p.CurrentStageId == "lilacworld3x5" && map.Gate.Visible)
                 {
                     var save = SaveManager.Instance!.LoadOrCreate();
                     bool ok = _declined && _returned && save.StoryChoices["haruWho"] == "save"
                         && save.CurrentStageId == p.CurrentStageId && save.SeenCutscenes.Contains("lesson:ending")
-                        && save.DefeatedBossKeys.Contains("dio") && p.HasSword;
+                        && save.DefeatedBossKeys.Contains("dio") && p.HasSword
+                        && save.VisitedStages.Contains("lilacworld3v")
+                        && save.CompletedQuestKeys.Contains("lilacworld3x3:33-hw5");
                     GD.Print($"Story route {(ok ? "PASS" : "FAIL")} at {_tick} ticks");
                     Finish(ok);
                 }

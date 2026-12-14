@@ -45,7 +45,17 @@ public partial class WorldMenuOverlay : Control
         center.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(820, 520) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(900, 580) };
+        var panelStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.05f, 0.06f, 0.125f, 0.96f),
+            BorderColor = new Color("d8b26a"),
+            ShadowColor = new Color(0, 0, 0, 0.65f),
+            ShadowSize = 14,
+        };
+        panelStyle.SetBorderWidthAll(2);
+        panelStyle.SetCornerRadiusAll(10);
+        panel.AddThemeStyleboxOverride("panel", panelStyle);
         center.AddChild(panel);
 
         var margin = new MarginContainer();
@@ -137,8 +147,9 @@ public partial class WorldMenuOverlay : Control
 
         var prog = gs.Progression;
         var stats = prog.ComputeCombatStats(catalog);
+        int invSlots = gs.InventoryPlugin.IsReady ? gs.InventoryPlugin.UsedSlotCount() : prog.OwnedEquipmentKeys.Count;
         _statusLabel.Text = string.IsNullOrEmpty(feedback)
-            ? $"Lv.{prog.Level} {stats.ClassName}({stats.ClassTitle}) · 골드 {prog.Gold:N0}G · 공격력 {stats.Attack} · 방어력 {stats.Defense} · HP물약 {prog.HpPotions} / MP물약 {prog.MpPotions}"
+            ? $"Lv.{prog.Level} {stats.ClassName}({stats.ClassTitle}) · 골드 {prog.Gold:N0}G · ATK {stats.Attack} · DEF {stats.Defense} · HP물약 {prog.HpPotions} / MP물약 {prog.MpPotions} · 인벤토리 {invSlots}슬롯"
             : $"{feedback}  |  Lv.{prog.Level} · 골드 {prog.Gold:N0}G";
 
         switch (_activeTab)
@@ -160,6 +171,8 @@ public partial class WorldMenuOverlay : Control
 
     private void RenderWarpTab(WorldCatalog catalog, CharacterProgression prog)
     {
+        BuildVisualWorldMap(catalog, prog);
+
         var groups = StoryProgressionEngine.BuildWarpGroups(catalog, prog.VisitedStages, prog.YoungPrincessCleared);
         foreach (var group in groups)
         {
@@ -217,6 +230,112 @@ public partial class WorldMenuOverlay : Control
                 TrainingRequested?.Invoke(captured);
             };
             trainGrid.AddChild(btn);
+        }
+    }
+
+    private void BuildVisualWorldMap(WorldCatalog catalog, CharacterProgression prog)
+    {
+        var mapFrame = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(0, 310),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        var frameStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.03f, 0.05f, 0.11f, 1f),
+            BorderColor = new Color("d8b26a"),
+        };
+        frameStyle.SetBorderWidthAll(2);
+        frameStyle.SetCornerRadiusAll(8);
+        mapFrame.AddThemeStyleboxOverride("panel", frameStyle);
+        _contentBox.AddChild(mapFrame);
+
+        var mapRoot = new Control
+        {
+            CustomMinimumSize = new Vector2(820, 304),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipContents = true,
+        };
+        mapFrame.AddChild(mapRoot);
+
+        var mapImg = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        mapImg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (ResourceLoader.Exists("res://assets/ui/world_map_sertz.jpg"))
+        {
+            mapImg.Texture = ResourceLoader.Load<Texture2D>("res://assets/ui/world_map_sertz.jpg");
+        }
+        mapRoot.AddChild(mapImg);
+
+        // Pin definitions aligned with the painted landmarks in world_map_sertz.jpg
+        (string Title, string StageId, float Rx, float Ry, string ColorHex)[] pins =
+        [
+            ("시작 마을", "village", 0.22f, 0.74f, "ffe48a"),
+            ("라일락 1~5장", "lilacworld1x1", 0.36f, 0.65f, "d9a8ff"),
+            ("라일락 성채", "lilacworld6x1", 0.52f, 0.43f, "ffd27d"),
+            ("스타게이트", "dlcstargate1", 0.24f, 0.25f, "66e3ff"),
+            ("네오시티", "dlcneocity1", 0.12f, 0.27f, "74b8ff"),
+            ("프라이즈프리즈마", "dlcprisma1", 0.33f, 0.15f, "f09eff"),
+            ("스노리카 외전", "snorika1", 0.76f, 0.23f, "c2f0ff"),
+        ];
+
+        var unlockedIds = StoryProgressionEngine
+            .BuildWarpGroups(catalog, prog.VisitedStages, prog.YoungPrincessCleared)
+            .SelectMany(g => g.Stages)
+            .Select(s => s.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var (title, stageId, rx, ry, hex) in pins)
+        {
+            bool unlocked = unlockedIds.Contains(stageId) || stageId is "village" or "lilacworld1x1";
+            bool isCurrent = prog.CurrentStageId == stageId
+                || (stageId == "lilacworld1x1" && prog.CurrentStageId.StartsWith("lilacworld", StringComparison.Ordinal) && prog.CurrentStageId.Length <= 13 && prog.CurrentStageId[10] is >= '1' and <= '5')
+                || (stageId == "lilacworld6x1" && prog.CurrentStageId.StartsWith("lilacworld", StringComparison.Ordinal) && !prog.CurrentStageId.StartsWith("lilacworld1x") && !prog.CurrentStageId.StartsWith("lilacworld2x") && !prog.CurrentStageId.StartsWith("lilacworld3") && !prog.CurrentStageId.StartsWith("lilacworld4") && !prog.CurrentStageId.StartsWith("lilacworld5"))
+                || (stageId == "snorika1" && prog.CurrentStageId.StartsWith("snorika", StringComparison.Ordinal))
+                || (stageId == "dlcstargate1" && prog.CurrentStageId.StartsWith("dlcstargate", StringComparison.Ordinal))
+                || (stageId == "dlcneocity1" && prog.CurrentStageId.StartsWith("dlcneocity", StringComparison.Ordinal))
+                || (stageId == "dlcprisma1" && prog.CurrentStageId.StartsWith("dlcprisma", StringComparison.Ordinal));
+
+            var pinBtn = new Button
+            {
+                Text = isCurrent ? $"★ {title}" : (unlocked ? $"✦ {title}" : $"🔒 {title}"),
+                Disabled = !unlocked,
+                FocusMode = FocusModeEnum.None,
+                TooltipText = unlocked ? $"{title}(으)로 즉시 이동" : "라일락 월드 진행 후 개방됩니다",
+            };
+            pinBtn.AnchorLeft = rx;
+            pinBtn.AnchorRight = rx;
+            pinBtn.AnchorTop = ry;
+            pinBtn.AnchorBottom = ry;
+            pinBtn.OffsetLeft = -66;
+            pinBtn.OffsetRight = 66;
+            pinBtn.OffsetTop = -15;
+            pinBtn.OffsetBottom = 15;
+            pinBtn.AddThemeFontSizeOverride("font_size", 12);
+
+            var pinStyle = new StyleBoxFlat
+            {
+                BgColor = isCurrent ? new Color(0.18f, 0.12f, 0.04f, 0.94f) : new Color(0.05f, 0.07f, 0.15f, 0.88f),
+                BorderColor = isCurrent ? new Color("ffe48a") : (unlocked ? new Color(hex) : new Color("5a6070")),
+            };
+            pinStyle.SetBorderWidthAll(2);
+            pinStyle.SetCornerRadiusAll(12);
+            pinBtn.AddThemeStyleboxOverride("normal", pinStyle);
+            pinBtn.AddThemeStyleboxOverride("hover", pinStyle);
+            pinBtn.AddThemeStyleboxOverride("disabled", pinStyle);
+            pinBtn.AddThemeColorOverride("font_color", isCurrent ? new Color("ffe48a") : Colors.White);
+
+            string target = stageId;
+            pinBtn.Pressed += () =>
+            {
+                Close();
+                StageWarpRequested?.Invoke(target);
+            };
+            mapRoot.AddChild(pinBtn);
         }
     }
 

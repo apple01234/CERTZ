@@ -472,4 +472,13 @@ public sealed class CharacterProgression
             YoungPrincessCleared = true;
         }
     }
+
+    public bool TryPurchaseSupply(WorldCatalog catalog, int goldCost, long expGain, int potionGain)
+    {
+        if (goldCost < 0 || Gold < goldCost) return false;
+        Gold -= goldCost;
+        if (potionGain > 0) HpPotions += potionGain;
+        if (expGain > 0) GrantRewards(catalog, expGain, 0);
+        return true;
+    }
 }

@@ -6385,3 +6385,22 @@ Work Log:
 - Node 24의 정본 추출 2종과 구역 재생성 검사, .NET 10.0.405 Debug·Release 빌드, xUnit 27개가 통과했다. 준비한 Git 파일만 별도 폴더에 꺼내 재빌드하고 헤드리스 경로를 4,854틱에 통과했다. Godot 4.8 OpenGL 호환 렌더러에서 별도 자동 경로를 4,764틱에 통과했다. 세이브는 임시 경로로 격리했다. 테스트 종료 전 오디오 재생을 중단하고 믹서가 정리될 시간을 두어 종료 시 리소스 경고를 해소했다.
 - Linux x86_64 내보내기 후 실행 파일에서 키보드로 새 게임·선택·이동·대화 후 재실행과 이어하기를 확인했다. 첫 임포트 직전 Galmuri11.ttf 로드 오류는 임포트 후 재실행에서 해소됐고 한글이 표시됐다. 에디터 종료 시 Android 설정 조회 오류가 남는다. 기존 BGM 2곡의 크레딧 불일치는 에셋 대장에 남겼다.
 - Godot 네이티브 실행과 캡처를 사용했다. 기존 game-dev 어댑터는 웹용이고 CLI는 설치되어 있지 않다. GameRelay, Game Asset Studio, gamecollecting.app, Pixel Engine 호출 수단도 없었다. Android 실기기, 사운드 청취, 하드웨어 성능, 실제 10~15분 재미와 외부 플레이어 평가는 미검증이다.
+
+## 2026-12-14 (3화 칼리야의 수련 확장)
+- `StoryWorld.cs`와 `tools/godot/prepare-storyworld.mjs`의 맵 ID별 하드코딩(석재 테마·조명·물결 애니메이션·NPC)을 `assets/story/<id>.json`의 `Theme`, `AmbientLight`, `WaterAnim`, `Npcs[]` 데이터 필드로 통합했다.
+- `StoryWorld.Clear()`의 AABB 교차 검사를 선분-확장 사각형(Liang-Barsky) 판정으로 개선해 대각선 통로의 불필요한 우회를 줄였다.
+- 원작 3화(`lilacworld3` · 칼리야의 수련) 6개 구역(`lilacworld3x1` 칼리야로 가는 길, `lilacworld3x2` 도깨비들의 언덕, `lilacworld3v` 칼리야 왕국, `lilacworld3x3` 리엘의 주막, `lilacworld3x4` 원소 순환 수련장, `lilacworld3x5` 에벤트로 향하는 길)의 타일맵 JSON과 `riel.png`/`storyteller.png`/`union_guide.png` 스프라이트를 추가했다.
+- `CampaignRooms.cs`와 `WorldController.cs`에서 범용 `talk` 퀘스트(`33-hw5` 리엘 대화), 스토리 마을(`lilacworld3v` 주막 손님·칼리야 주민), `reach` 출구 대사(`32-hw4`)를 처리하도록 연결하고 `StoryRoute.cs`를 `lilacworld3x5`까지 확장했다.
+- 검증 완료 (`Godot 4.8 stable .NET` + `.NET SDK 10.0.405`): `dotnet build godot/Sertz.sln` (0 Warning, 0 Error), `dotnet test` (xUnit 27/27 통과), `godot48 --headless` `StoryRoute.tscn` (1~3화 14구역 `lilacworld1x1`~`3x5`·디오·칼리야 마을·리엘 대화 `33-hw5` 포함 **7,920틱 PASS**), `node tools/godot/generate-all-storyworlds.mjs --check` (116/116 구역 통과), Linux x86_64 릴리스 내보내기(`Sertz.x86_64` + `Sertz.pck` + `data_Sertz.Godot_linuxbsd_x86_64`) 및 헤드리스 부팅 검증 통과.
+
+## 2026-12-14 (전체 116구역 스토리 맵 완결 확장)
+- `tools/godot/generate-all-storyworlds.mjs`를 추가해 `godot/Data/WorldData.json`의 정본 **116개 전 구역**(수작업 1~3화 14구역 보존 + 나머지 102구역: 라일락 월드 4~15장, 스토리 마을 5곳, 그랜드 플레닛 41구역, 스노리카 외전 6구역, 보스전 14구역)에 대해 네이티브 `TileMapLayer` 3층 JSON과 24종 캐스트 NPC 스프라이트를 생성하고 `--check` 불변식 검증을 통과했다.
+- `WorldController.cs`에서 `StoryBoss2D` 및 `BossDio2D` 스폰 위치를 `_room?.SafePoint(_room.Focus)`로 고정해 14종 정본 보스가 모두 아레나 내부에 안전하게 스폰되도록 수정했다.
+- `CampaignRooms.cs`에서 보스전 안내 문구의 디오 하드코딩을 실제 보스명 기반으로 일반화하고, `godot/export_presets.cfg`의 Android 프리셋에 `.NET` 익스포트 옵션(`script_export_mode=2`, `dotnet/include_scripts_content=false`, `dotnet/include_debug_symbols=false`)을 정렬했다.
+
+## Task — 2026-12-14 Godot 4.8 MCP 연결·플러그인 통합·MMORPG UI/아트·스프라이트 교정
+- **MCP 연결 및 오류 0개 복구**: 중복 `Godot-MCP` 폴더 제거, `project.godot`에 `godot_mcp` 활성화, Antigravity `mcp_config.json` 프로젝트 핀(`/p/591d1182`) 등록, `yggdrasil` Godot 4.8 `FuzzySearch` 네이티브 클래스 충돌(`YggdrasilFuzzySearch` 분리), `GD-Sync/Scripts/Logger.gd` 비디버거 실행 가드, 데모 중복 UID·예제 리소스 경고·`dialogue_manager` C# 널 경고 30건 해소.
+- **Godot 플러그인 통합**: `WorldCameraRig.cs`(`PhantomCamera2D`+`PhantomCameraHost`: 탐색·보스 그룹 자동 줌·대화 줌인), `LitLightingHelper.cs`(`LitTileMapLayer`·`LitPointLight2D`·`LitCanvasModulate` 구역 무드/광원), `ControllerIconHelper.cs`(`ControllerIcons` 키보드/게임패드 자동 전환), `InventoryPluginBridge.cs`(`InventoryManager`+`ItemRegistry` 실시간 동기화), `DialogueOverlayController.cs`(`DialogueManager` `.dialogue` 재생 브리지).
+- **MMORPG UI 및 통일 AAA 아트**: 정본 대륙 세계 지도(`assets/ui/world_map_sertz.jpg`)와 4원소 스킬 아이콘(`skill_crimson/starlight/resonance/issen.jpg`) 생성 및 `CombatHudController`(초상화+레벨 배지·레이드 보스 바·4원소 스킬 핫바·RPG 기능 도크)·`RoomMinimap`(우측 상단 골드 프레임)·`MmoPartyFrame`·`MmoChatBox`·`DialogueOverlay`·`WorldMenuOverlay`(클릭 이동 인터랙티브 세계 지도) 리디자인.
+- **스프라이트 애니메이션·배치 교정**: `HaruPlayer2D`(좌향 공격 `FlipH` 버그 수정·4단계 보행·경직 포즈·발 피벗 `-36`), `MmoAdventurer2D`(4방향 보행/공격 포즈 복구), `EnemyActor2D`·`BossDio2D`·`StoryBoss2D`(발 피벗·그림자·상태 전환 프레임 리셋·디오 피격 팝업), `StoryWorld`(그림자 `ZIndex=-1`, NPC 피벗 통일, 랜드마크 무배율 라벨 앵커 및 Y-정렬 수정).
+- **검증**: Godot MCP `script-build`(0 warning / 0 error), `dotnet test` `Sertz.Tests`(27/27 통과), `game-run` `TitleScreen.tscn`·`World.tscn` 모두 0 error / 0 warning. APK/EXE 빌드는 유저 지시에 따라 생략하고 커밋·푸시만 수행.

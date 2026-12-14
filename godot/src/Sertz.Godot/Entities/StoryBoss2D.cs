@@ -31,6 +31,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private float _flashTimer;
     private float _animTimer;
     private int _animCol;
+    private StoryBossState _lastVisualState = StoryBossState.Chase;
 
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0;
@@ -59,11 +60,20 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         MotionMode = MotionModeEnum.Floating;
         CollisionLayer = 1 << 2; // Enemy
         CollisionMask = (1 << 0) | (1 << 1); // World | Player
-        _sprite = new Sprite2D { Hframes = 4, Vframes = 4, Scale = Vector2.One * .65f, Position = Vector2.Up * 56 };
+        _sprite = new Sprite2D
+        {
+            Hframes = 4,
+            Vframes = 4,
+            Scale = Vector2.One * 0.65f,
+            Position = Vector2.Zero,
+            Offset = new Vector2(0, -86),
+            TextureFilter = TextureFilterEnum.Nearest,
+        };
         _telegraph = new TelegraphRing2D();
         var col = new CollisionShape2D { Shape = new CircleShape2D { Radius = 30f } };
 
         AddChild(_telegraph);
+        StoryWorld.AddShadow(this, new Vector2(0.84f, 0.50f));
         AddChild(_sprite);
         AddChild(col);
 
@@ -235,11 +245,22 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         if (_sprite.Hframes >= 4 && _sprite.Vframes >= 4)
         {
+            if (state != _lastVisualState)
+            {
+                _lastVisualState = state;
+                _animCol = 0;
+                _animTimer = 0f;
+            }
+
+            float stepDur = state is StoryBossState.Execute or StoryBossState.Telegraph ? 0.11f : 0.18f;
             _animTimer += dt;
-            if (_animTimer >= 0.16f)
+            if (_animTimer >= stepDur)
             {
                 _animTimer = 0f;
-                _animCol = (_animCol + 1) % 4;
+                if (state is StoryBossState.Execute or StoryBossState.Telegraph)
+                    _animCol = Math.Min(3, _animCol + 1);
+                else
+                    _animCol = (_animCol + 1) % 4;
             }
             int row = state switch
             {
@@ -250,6 +271,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             };
             _sprite.FlipH = toPlayer.X < 0;
             _sprite.FrameCoords = new Vector2I(_animCol, row);
+            _sprite.Position = state == StoryBossState.Chase
+                ? new Vector2(0f, (_animCol % 2 == 1) ? -2.5f : 0f)
+                : Vector2.Zero;
         }
     }
 

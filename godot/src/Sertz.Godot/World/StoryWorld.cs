@@ -1,5 +1,7 @@
 using Godot;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 
 namespace Sertz.Godot.World;
@@ -9,23 +11,36 @@ public partial class StoryWorld : Node2D
 {
     private const string Art = "res://assets/story/";
     private const float Clearance = 34;
+
     private sealed record Prop(string Key, float X, float Y, float Width);
+    private sealed record NpcSpec(string Id, string Name, string Sprite, string Kind, string QuestId,
+        int VillageNpcIndex, string Anchor, float OffsetX, float OffsetY);
     private sealed record Room(int Width, int Height, int Cols, int Rows, int Entry, int Focus, int Exit,
-        bool[] Open, string Description, string Background, int[] Ground, int[] Border, int[] Detail, Prop[] Props);
+        bool[] Open, string Description, string Background, string? Theme, string? AmbientLight,
+        bool WaterAnim, NpcSpec[]? Npcs, int[] Ground, int[] Border, int[] Detail, Prop[] Props);
+
+    public sealed record StoryNpc(string Id, string Name, string Kind, string QuestId, int VillageNpcIndex, Vector2 Position);
 
     public Rect2 Bounds { get; private set; }
     public Vector2 Start { get; private set; }
     public Vector2 Npc { get; private set; }
+    public IReadOnlyList<StoryNpc> Npcs => _npcs;
     public Vector2 Entrance { get; private set; }
     public Sprite2D? Sword { get; private set; }
     public AnimatedSprite2D Gate { get; private set; } = null!;
     public Sprite2D Marker { get; private set; } = null!;
     public Vector2 Exit { get; private set; }
     public Vector2 Focus { get; private set; }
+    public Vector2? SaveStarPos { get; private set; }
+    public Vector2? MemoryFlowerPos { get; private set; }
     public string Description { get; private set; } = "";
+    public int GridCols { get; private set; }
+    public int GridRows { get; private set; }
+    public bool[] OpenMask { get; private set; } = [];
 
     private readonly List<Rect2> _walls = [];
     private readonly List<Rect2> _floor = [];
+    private readonly List<StoryNpc> _npcs = [];
     private readonly AStarGrid2D _grid = new() { DiagonalMode = AStarGrid2D.DiagonalModeEnum.Never };
     private Vector2 _cell;
 
@@ -42,18 +57,14 @@ public partial class StoryWorld : Node2D
         TextureFilter = TextureFilterEnum.Nearest;
         Bounds = new Rect2(0, 0, data.Width, data.Height);
         Description = data.Description;
+        GridCols = data.Cols;
+        GridRows = data.Rows;
+        OpenMask = data.Open;
         _cell = Bounds.Size / new Vector2(data.Cols, data.Rows);
-        var light = new Color(id switch
-        {
-            "lilacworld1x3" => "bcbfdf",
-            "lilacworld1x4" => "948dab",
-            "lilacworld2x1" => "f7d5b5",
-            "lilacworld2x2" => "d4a7ad",
-            "lilacworld2x3" => "c69998",
-            "lilacworld2x4" => "b5b5d1",
-            _ => "fff9ee"
-        });
-        var stone = id is "lilacworld1x3" or "lilacworld1x4" or "lilacworld2x3";
+        _npcs.Clear();
+
+        var light = new Color(string.IsNullOrEmpty(data.AmbientLight) ? "fff9ee" : data.AmbientLight);
+        var stone = string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
         var grade = stone ? null : new ShaderMaterial { Shader = GD.Load<Shader>(Art + "Meadow.gdshader") };
         RenderingServer.SetDefaultClearColor(stone ? new Color("100f1b") : new Color(data.Background).Darkened(.75f));
 
@@ -64,7 +75,7 @@ public partial class StoryWorld : Node2D
         int columns = atlas.Texture.GetWidth() / 16;
         var tiles = new TileSet { TileSize = new(16, 16) };
         tiles.AddSource(atlas, 0);
-        if (id == "lilacworld1x1")
+        if (data.WaterAnim)
         {
             for (int row = 1; row <= 2; row++)
             {
@@ -78,20 +89,21 @@ public partial class StoryWorld : Node2D
         }
         void Layer(string name, int[] cells, int depth)
         {
-            var layer = new TileMapLayer
-            {
-                Name = name, TileSet = tiles,
-                Material = grade, SelfModulate = name == "Border" && id != "lilacworld1x1" ? light.Darkened(stone ? .29f : .14f) : light,
-                Scale = _cell / (4 * 16), ZIndex = depth,
-                TextureFilter = TextureFilterEnum.Nearest
-            };
+            var layer = LitLightingHelper.CreateTileMapLayer();
+            layer.Name = name;
+            layer.TileSet = tiles;
+            if (layer.Material is null && grade is not null) layer.Material = grade;
+            layer.SelfModulate = name == "Border" && !data.WaterAnim ? light.Darkened(stone ? .29f : .14f) : light;
+            layer.Scale = _cell / (4 * 16);
+            layer.ZIndex = depth;
+            layer.TextureFilter = TextureFilterEnum.Nearest;
             AddChild(layer);
             int stride = data.Cols * 4;
             for (int i = 0; i < cells.Length; i++)
             {
-                int id = cells[i];
-                if (id < 0) continue;
-                var uv = new Vector2I(id % columns, id / columns);
+                int tileId = cells[i];
+                if (tileId < 0) continue;
+                var uv = new Vector2I(tileId % columns, tileId / columns);
                 if (!atlas.HasTile(uv)) atlas.CreateTile(uv);
                 layer.SetCell(new(i % stride, i / stride), 0, uv);
             }
@@ -109,24 +121,39 @@ public partial class StoryWorld : Node2D
         Start = SafePoint(Entrance + Vector2.Right * 115);
         Exit = Center(data.Exit);
         Focus = Center(data.Focus);
+        Npc = Focus;
         Gate = Portal(Exit, next);
         if (previous.Length > 0) Portal(Entrance, previous);
-        if (id is "lilacworld1x1" or "lilacworld1x2")
+
+        if (data.Npcs is { Length: > 0 })
         {
-            bool cliff = id == "lilacworld1x1";
-            Npc = SafePoint(Start + new Vector2(188, -12));
-            var actor = new Sprite2D
+            foreach (var spec in data.Npcs)
             {
-                Texture = GD.Load<Texture2D>(Art + (cliff ? "lilac.png" : "register.png")),
-                Hframes = 4, Vframes = 4, Position = Npc, Offset = new(0, -42)
-            };
-            AddChild(actor);
-            AddShadow(actor);
-            Caption(actor, cliff ? "라일락" : "레지스터", -102);
-            var idle = actor.CreateTween().SetLoops();
-            idle.TweenInterval(.6);
-            idle.TweenCallback(Callable.From(() => actor.Frame = 1 - actor.Frame));
+                var anchor = spec.Anchor switch
+                {
+                    "focus" => Focus,
+                    "exit" => Exit,
+                    "entrance" => Entrance,
+                    _ => Start
+                };
+                var pos = SafePoint(anchor + new Vector2(spec.OffsetX, spec.OffsetY));
+                var actor = new Sprite2D
+                {
+                    Texture = GD.Load<Texture2D>(Art + spec.Sprite),
+                    Hframes = 4, Vframes = 4, Position = pos, Offset = new(0, -36),
+                    TextureFilter = TextureFilterEnum.Nearest,
+                };
+                AddChild(actor);
+                AddShadow(actor);
+                Caption(actor, spec.Name, -96);
+                var idle = actor.CreateTween().SetLoops();
+                idle.TweenInterval(.52);
+                idle.TweenCallback(Callable.From(() => actor.Frame = 1 - actor.Frame));
+                _npcs.Add(new StoryNpc(spec.Id, spec.Name, spec.Kind, spec.QuestId, spec.VillageNpcIndex, pos));
+            }
+            Npc = _npcs[0].Position;
         }
+
         if (id == "lilacworld1x4")
         {
             Sword = Icon("item_wpn_greatsword", 64);
@@ -138,21 +165,91 @@ public partial class StoryWorld : Node2D
                 Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add }
             };
             Sword.AddChild(gleam);
+            LitLightingHelper.AttachPointLight(Sword, Vector2.Zero, new Color("8eeeff"), 240f, 1.05f, 1.15f, "SwordLight");
             var pulse = gleam.CreateTween().SetLoops().SetTrans(Tween.TransitionType.Sine);
             pulse.TweenProperty(gleam, "scale", Vector2.One * 1.55f, .94);
             pulse.TweenProperty(gleam, "scale", Vector2.One, .94);
         }
+        SaveStarPos = null;
+        MemoryFlowerPos = null;
+        PlaceStoryLandmarks(id, data);
+
         Marker = Icon("quest_mark", 30);
         Marker.ZIndex = 5;
         Marker.Hide();
     }
 
-    public static void AddShadow(Node2D actor)
+    private void PlaceStoryLandmarks(string id, Room data)
+    {
+        bool isSanctuary = id.EndsWith("v", StringComparison.Ordinal) || id == "village"
+            || id.EndsWith("x1", StringComparison.Ordinal) || id.EndsWith("x4", StringComparison.Ordinal)
+            || id.EndsWith("x5", StringComparison.Ordinal) || string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
+
+        if (isSanctuary)
+        {
+            var starPos = SafePoint(Start + new Vector2(46, -86));
+            if (starPos.DistanceTo(Entrance) > 74 && starPos.DistanceTo(Exit) > 74 && starPos.DistanceTo(Focus) > 72)
+            {
+                SaveStarPos = starPos;
+                SpawnAnimatedLandmark("save_star.png", starPos, new Color("ffd9665c"), 2.2f, "기억의 별", -44);
+            }
+        }
+
+        var flowerAnchor = Focus + new Vector2(-118, 76);
+        var flowerPos = SafePoint(flowerAnchor);
+        bool farFromStar = SaveStarPos is null || flowerPos.DistanceTo(SaveStarPos.Value) > 84;
+        if (farFromStar && flowerPos.DistanceTo(Entrance) > 76 && flowerPos.DistanceTo(Exit) > 76 && flowerPos.DistanceTo(Focus) > 68)
+        {
+            MemoryFlowerPos = flowerPos;
+            SpawnAnimatedLandmark("memory_flower.png", flowerPos, new Color("84d8ff52"), 1.9f, "메아리 꽃", -40);
+        }
+    }
+
+    private void SpawnAnimatedLandmark(string textureFile, Vector2 pos, Color glowColor, float glowScale, string label, int captionY)
+    {
+        if (!ResourceLoader.Exists(Art + textureFile)) return;
+        var anchor = new Node2D { Position = pos };
+        AddChild(anchor);
+
+        var sprite = new Sprite2D
+        {
+            Texture = GD.Load<Texture2D>(Art + textureFile),
+            Hframes = 4,
+            Offset = new Vector2(0, -8),
+            Scale = Vector2.One * 2.2f,
+            TextureFilter = TextureFilterEnum.Nearest,
+        };
+        anchor.AddChild(sprite);
+
+        var halo = new Sprite2D
+        {
+            Texture = GD.Load<Texture2D>(Art + "glow.png"),
+            Position = new Vector2(0, -14),
+            ShowBehindParent = true,
+            SelfModulate = glowColor,
+            Scale = Vector2.One * glowScale,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        anchor.AddChild(halo);
+        LitLightingHelper.AttachPointLight(anchor, new Vector2(0, -14), new Color(glowColor.R, glowColor.G, glowColor.B, 1f), 210f, 0.9f, 1.2f, "LandmarkLight");
+        Caption(anchor, label, captionY);
+
+        var anim = sprite.CreateTween().SetLoops();
+        anim.TweenInterval(0.24);
+        anim.TweenCallback(Callable.From(() =>
+        {
+            sprite.Frame = (sprite.Frame + 1) % 4;
+            halo.Scale = Vector2.One * (glowScale * (sprite.Frame % 2 == 0 ? 0.94f : 1.08f));
+        }));
+    }
+
+    public static void AddShadow(Node2D actor, Vector2? scale = null)
     {
         actor.AddChild(new Sprite2D
         {
             Texture = GD.Load<Texture2D>(Art + "fx_ground_shadow.png"),
-            Position = new Vector2(0, 3), ZIndex = -5, Scale = new Vector2(.48f, .36f)
+            Position = new Vector2(0, 2), ZIndex = -1, Scale = scale ?? new Vector2(.48f, .36f),
+            ShowBehindParent = true,
         });
     }
 
@@ -177,23 +274,25 @@ public partial class StoryWorld : Node2D
         {
             var torch = new Sprite2D
             {
-                Texture = GD.Load<Texture2D>(Art + "cv_torch.png"), Position = point, Offset = new(0,-7),
-                Hframes = 4, Scale = Vector2.One * prop.Width / 16
+                Texture = GD.Load<Texture2D>(Art + "cv_torch.png"), Position = point, Offset = new(0, -7),
+                Hframes = 4, Scale = Vector2.One * prop.Width / 16,
+                TextureFilter = TextureFilterEnum.Nearest,
             };
             AddChild(torch);
             var halo = new Sprite2D
             {
-                Texture = GD.Load<Texture2D>(Art + "glow.png"), Position = point + Vector2.Up * 23,
-                SelfModulate = new Color("ff9a414d"), Scale = Vector2.One * 4, ZIndex = 1,
+                Texture = GD.Load<Texture2D>(Art + "glow.png"), Position = Vector2.Up * 11,
+                SelfModulate = new Color("ff9a414d"), Scale = Vector2.One * 1.4f, ShowBehindParent = true,
                 Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add }
             };
-            AddChild(halo);
+            torch.AddChild(halo);
+            LitLightingHelper.AttachPointLight(torch, new Vector2(0, -18), new Color("ffab54"), 230f, 0.95f, 1.3f, "TorchLight");
             var flame = torch.CreateTween().SetLoops();
             flame.TweenInterval(.12);
             flame.TweenCallback(Callable.From(() =>
             {
                 torch.Frame = (torch.Frame + 1) % 4;
-                halo.Scale = Vector2.One * (torch.Frame % 2 == 0 ? 3.8f : 4.2f);
+                halo.Scale = Vector2.One * (torch.Frame % 2 == 0 ? 1.32f : 1.48f);
             }));
             return;
         }
@@ -236,6 +335,7 @@ public partial class StoryWorld : Node2D
         var gate = new AnimatedSprite2D { SpriteFrames = frames, Position = position, Offset = new(0, -22) };
         AddChild(gate);
         gate.Play();
+        LitLightingHelper.AttachPointLight(gate, new Vector2(0, -18), new Color("74d4ff"), 250f, 0.9f, 1.25f, "PortalLight");
         Caption(gate, label, -81);
         return gate;
     }
@@ -310,11 +410,34 @@ public partial class StoryWorld : Node2D
         }
     }
 
+    private static bool SegmentIntersectsRect(Vector2 a, Vector2 b, Rect2 rect)
+    {
+        var d = b - a;
+        float tMin = 0f, tMax = 1f;
+        if (!ClipAxis(a.X, d.X, rect.Position.X, rect.End.X, ref tMin, ref tMax)) return false;
+        if (!ClipAxis(a.Y, d.Y, rect.Position.Y, rect.End.Y, ref tMin, ref tMax)) return false;
+        return tMin <= tMax;
+    }
+
+    private static bool ClipAxis(float origin, float delta, float min, float max, ref float tMin, ref float tMax)
+    {
+        if (Mathf.Abs(delta) < 1e-5f) return origin >= min && origin <= max;
+        float inv = 1f / delta;
+        float t1 = (min - origin) * inv;
+        float t2 = (max - origin) * inv;
+        if (t1 > t2) (t1, t2) = (t2, t1);
+        tMin = Mathf.Max(tMin, t1);
+        tMax = Mathf.Min(tMax, t2);
+        return tMin <= tMax;
+    }
+
     private bool Clear(Vector2 from, Vector2 to)
     {
-        var passage = new Rect2(from, to - from).Abs().Grow(Clearance);
         foreach (var wall in _walls)
-            if (wall.Intersects(passage)) return false;
+        {
+            var expanded = wall.Grow(Clearance);
+            if (SegmentIntersectsRect(from, to, expanded)) return false;
+        }
         return true;
     }
 

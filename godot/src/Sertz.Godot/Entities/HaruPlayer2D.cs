@@ -52,6 +52,9 @@ public partial class HaruPlayer2D : CharacterBody2D
     private bool _hitAppliedThisSwing;
     private float _animTimer;
     private int _animFrame;
+    private Label? _nameplate;
+    private Label? _speechBubble;
+    private float _speechTimer;
 
     public override void _Ready()
     {
@@ -59,7 +62,9 @@ public partial class HaruPlayer2D : CharacterBody2D
         MotionMode = MotionModeEnum.Floating;
         GetNode<CollisionShape2D>("CollisionShape2D").Position = Vector2.Zero;
         _sprite = GetNode<Sprite2D>("Sprite2D");
-        _sprite.Position = Vector2.Up * 29;
+        _sprite.Position = Vector2.Zero;
+        _sprite.Offset = new Vector2(0, -36);
+        _sprite.TextureFilter = TextureFilterEnum.Nearest;
         World.StoryWorld.AddShadow(this);
         _attackHitbox = GetNode<Area2D>("AttackHitbox");
 
@@ -68,6 +73,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             GameState.Instance.RelicProfileUpdated += OnRelicProfileUpdated;
         }
 
+        BuildMmoNameplate();
         OnRelicProfileUpdated();
         CurrentHp = MaxHp;
         EmitStats();
@@ -85,6 +91,11 @@ public partial class HaruPlayer2D : CharacterBody2D
     {
         if (CurrentHp <= 0) return;
 
+        if (_speechTimer > 0f)
+        {
+            _speechTimer -= (float)delta;
+            if (_speechTimer <= 0f && _speechBubble is not null) _speechBubble.Visible = false;
+        }
         int deltaMs = Math.Max(1, (int)Math.Round(delta * 1000.0));
         PollInputs();
 
@@ -420,24 +431,62 @@ public partial class HaruPlayer2D : CharacterBody2D
         MoveAndSlide();
         _attackHitbox.Position = Facing * 42f;
 
-        // haru.png 4x4 (96x96) 스프라이트 시트 프레임 선택
+        // haru.png 4x4 (96x96) 스프라이트 시트: 4스텝 자연 보행 + 호흡 + 공격/대시/경직 포즈
+        bool moving = Velocity.LengthSquared() > 25f;
+        bool attacking = Combat.Phase is CombatPhase.AttackActive or CombatPhase.AttackStartup;
+        bool staggered = Combat.Phase == CombatPhase.Staggered;
+        bool dashing = Combat.Phase == CombatPhase.Dashing;
+
+        float frameInterval = moving ? 0.11f : 0.42f;
         _animTimer += delta;
-        if (_animTimer >= 0.16f)
+        if (_animTimer >= frameInterval)
         {
             _animTimer = 0f;
-            _animFrame = (_animFrame + 1) % 2;
+            _animFrame = (_animFrame + 1) % 4;
         }
 
         int row = Math.Abs(Facing.X) >= Math.Abs(Facing.Y) ? 1 : (Facing.Y < 0 ? 2 : 0);
-        int col = Velocity.LengthSquared() > 25f ? 2 + _animFrame : _animFrame;
-        if (Combat.Phase is CombatPhase.AttackActive or CombatPhase.AttackStartup)
+        int col = moving
+            ? (_animFrame switch { 0 => 0, 1 => 2, 2 => 1, _ => 3 })
+            : (_animFrame % 2);
+
+        if (staggered)
         {
             row = 3;
-            col = 3; // ready/attack frame
+            col = 2;
+        }
+        else if (attacking)
+        {
+            row = 3;
+            col = 3;
         }
 
-        _sprite.FlipH = row == 1 && Facing.X < 0;
+        _sprite.FlipH = (row == 1 || row == 3) && Facing.X < 0;
         _sprite.FrameCoords = new Vector2I(col, row);
+
+        // 미세 보행 바운스·공격 스쿼시/스트레치 (발 기준 피벗 유지)
+        if (attacking)
+        {
+            _sprite.Scale = new Vector2(1.08f, 0.94f);
+            _sprite.Position = new Vector2(Facing.X * 5f, 0f);
+        }
+        else if (dashing)
+        {
+            _sprite.Scale = new Vector2(1.12f, 0.90f);
+            _sprite.Position = Vector2.Zero;
+        }
+        else if (moving)
+        {
+            float bob = (_animFrame % 2 == 1) ? -2.0f : 0f;
+            _sprite.Scale = Vector2.One;
+            _sprite.Position = new Vector2(0f, bob);
+        }
+        else
+        {
+            _sprite.Scale = Vector2.One;
+            _sprite.Position = Vector2.Zero;
+        }
+
         _sprite.Modulate = Swordsmanship.IsBerserkerActive
             ? new Color(1.15f, 0.78f, 0.78f)
             : (Combat.IsInvulnerable ? new Color(0.8f, 0.92f, 1.0f, 0.75f) : Colors.White);
@@ -486,5 +535,64 @@ public partial class HaruPlayer2D : CharacterBody2D
             Swordsmanship.Resonance,
             Swordsmanship.IsBerserkerActive
         );
+    }
+
+    private void BuildMmoNameplate()
+    {
+        _nameplate = new Label
+        {
+            Position = new Vector2(-120, -102),
+            Size = new Vector2(240, 36),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ZIndex = 5,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _nameplate.AddThemeFontSizeOverride("font_size", 13);
+        _nameplate.AddThemeColorOverride("font_color", new Color("fff2b8"));
+        _nameplate.AddThemeColorOverride("font_outline_color", new Color("100e1c"));
+        _nameplate.AddThemeConstantOverride("outline_size", 4);
+        AddChild(_nameplate);
+
+        _speechBubble = new Label
+        {
+            Visible = false,
+            Position = new Vector2(-130, -134),
+            Size = new Vector2(260, 28),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ZIndex = 7,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _speechBubble.AddThemeFontSizeOverride("font_size", 13);
+        _speechBubble.AddThemeColorOverride("font_color", new Color("ffffff"));
+        _speechBubble.AddThemeColorOverride("font_outline_color", new Color("0a0a14"));
+        _speechBubble.AddThemeConstantOverride("outline_size", 5);
+        AddChild(_speechBubble);
+
+        RefreshNameplate();
+    }
+
+    public void RefreshNameplate()
+    {
+        if (_nameplate is null) return;
+        var net = MmoNetworkManager.Instance;
+        string guild = net is not null && !string.IsNullOrWhiteSpace(net.GuildName) ? $"<{net.GuildName}>\n" : "";
+        string nick = net?.Nickname ?? "하루";
+        int lv = GameState.Instance?.Progression.Level ?? 1;
+        _nameplate.Text = $"{guild}Lv.{lv} {nick}";
+    }
+
+    public void ShowSpeechBubble(string text, float duration = 3.2f)
+    {
+        if (_speechBubble is null) return;
+        _speechBubble.Text = $"「{text}」";
+        _speechBubble.Visible = true;
+        _speechTimer = duration;
+    }
+
+    public void HealAmount(int amount)
+    {
+        if (CurrentHp <= 0 || amount <= 0) return;
+        CurrentHp = Math.Min(MaxHp, CurrentHp + amount);
+        EmitStats();
     }
 }

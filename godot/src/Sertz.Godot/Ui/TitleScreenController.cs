@@ -84,7 +84,7 @@ public partial class TitleScreenController : Control
         LayoutPoster();
         (hasSave ? resume : start).GrabFocus();
         Callable.From(menu.ResetSize).CallDeferred();
-        AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_forest_1.ogg", -10f);
+        AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_ut_title.ogg", -8f, 0.2f);
     }
 
     private static void Style(Button button, bool primary, int size = 20)

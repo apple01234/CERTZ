@@ -5,6 +5,7 @@ using Sertz.Core.Progression;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 using Sertz.Godot.Entities;
+using System.Linq;
 
 namespace Sertz.Godot.World;
 
@@ -28,11 +29,19 @@ public partial class WorldController
         _lesson = "";
         _arenaFloor.Show();
         _hud.SetInteraction("");
-        _camera.LimitLeft = _camera.LimitTop = -10000000;
-        _camera.LimitRight = _camera.LimitBottom = 10000000;
-        _camera.ForceUpdateScroll();
-        _camera.ResetSmoothing();
-        _camera.ForceUpdateScroll();
+        _minimap?.Bind(null, null, "");
+        if (_cameraRig is { IsActive: true })
+        {
+            _cameraRig.ResetLimits();
+        }
+        else
+        {
+            _camera.LimitLeft = _camera.LimitTop = -10000000;
+            _camera.LimitRight = _camera.LimitBottom = 10000000;
+            _camera.ForceUpdateScroll();
+            _camera.ResetSmoothing();
+            _camera.ForceUpdateScroll();
+        }
     }
 
     private void PrepareRoom(GameState gs, StageDefinition stage, bool returning)
@@ -51,14 +60,22 @@ public partial class WorldController
         _player.Position = returning ? _room.SafePoint(_room.Exit + Vector2.Left * 105) : _room.Start;
         _player.Velocity = Vector2.Zero;
         _player.ResetPhysicsInterpolation();
-        _camera.LimitLeft = _camera.LimitTop = 0;
-        _camera.LimitRight = (int)_room.Bounds.Size.X;
-        _camera.LimitBottom = (int)_room.Bounds.Size.Y;
-        _camera.ForceUpdateScroll();
-        _camera.ResetSmoothing();
-        _camera.ForceUpdateScroll();
+        if (_cameraRig is { IsActive: true })
+        {
+            _cameraRig.SetLimits(0, 0, (int)_room.Bounds.Size.X, (int)_room.Bounds.Size.Y);
+        }
+        else
+        {
+            _camera.LimitLeft = _camera.LimitTop = 0;
+            _camera.LimitRight = (int)_room.Bounds.Size.X;
+            _camera.LimitBottom = (int)_room.Bounds.Size.Y;
+            _camera.ForceUpdateScroll();
+            _camera.ResetSmoothing();
+            _camera.ForceUpdateScroll();
+        }
         _room.Gate.Hide();
         if (_room.Sword != null) _room.Sword.Visible = !gs.Progression.HasSword;
+        _minimap?.Bind(_room, _player, stage.Name);
     }
 
     // A player who has already left a lesson in an older save never has to repeat it.
@@ -71,6 +88,27 @@ public partial class WorldController
         if (!Seen("accept")) return "accept";
         if (!Seen("mission")) return "mission";
         return Seen("ending") ? "" : "ending";
+    }
+
+    private StoryWorld.StoryNpc? PendingTalkNpc(GameState gs, StageDefinition stage)
+    {
+        if (_room == null) return null;
+        var statuses = gs.Progression.GetStageQuestStatuses(gs.Catalog!, stage.Id);
+        foreach (var npc in _room.Npcs)
+        {
+            if (npc.Kind != "talk" || string.IsNullOrEmpty(npc.QuestId)) continue;
+            var status = statuses.FirstOrDefault(q => q.Definition.Id == npc.QuestId);
+            if (status is not null && !status.IsCompleted) return npc;
+        }
+        return null;
+    }
+
+    private StoryWorld.StoryNpc? NearbyVillageNpc(StageDefinition stage)
+    {
+        if (_room == null || stage.VillageNpcs.Count == 0) return null;
+        return _room.Npcs
+            .Where(n => n.Kind == "village" && n.VillageNpcIndex >= 0 && n.VillageNpcIndex < stage.VillageNpcs.Count && Near(n.Position, 112))
+            .MinBy(n => _player.Position.DistanceSquaredTo(n.Position));
     }
 
     private void SpawnRat()
@@ -132,7 +170,8 @@ public partial class WorldController
         var p = gs.Progression;
         _lesson = LessonId(p);
         _guideTime = 0;
-        _canLeave = cleared && _lesson == "";
+        var talkNpc = _currentStage is not null ? PendingTalkNpc(gs, _currentStage) : null;
+        _canLeave = cleared && _lesson == "" && talkNpc is null;
         _room!.Gate.Visible = _canLeave;
         if (_lesson != "")
             return _lesson switch
@@ -142,10 +181,16 @@ public partial class WorldController
                 "mission" => "수련용 쥐를 처치하세요 · J 공격 / Space 회피",
                 _ => "레지스터에게 돌아가 보고하세요"
             };
+        if (talkNpc is not null) return $"{talkNpc.Name}에게 다가가 이야기를 들으세요";
         if (_canLeave) return _room.Description;
         if (_room.Sword is { Visible: true } && p.CanDrawSword(gs.Catalog!)) return "펜던트의 빛을 따라 검을 뽑으세요";
-        return _currentStage!.IsBoss ? "디오의 돌진을 피하고 빈틈을 노리세요" :
-            gs.Progression.GetStageQuestStatuses(gs.Catalog!, p.CurrentStageId).First(q => !q.IsCompleted).Definition.Title;
+        if (_currentStage!.IsBoss)
+        {
+            string bossName = gs.Catalog!.FindBoss(_currentStage.BossKey)?.Name ?? "보스";
+            return $"{bossName}의 공격을 피하고 빈틈을 노리세요";
+        }
+        return gs.Progression.GetStageQuestStatuses(gs.Catalog!, p.CurrentStageId)
+            .FirstOrDefault(q => !q.IsCompleted)?.Definition.Title ?? _room.Description;
     }
 
     private bool Near(Vector2 target, float range = 91) => _player.Position.DistanceSquaredTo(target) < range * range;
@@ -153,14 +198,24 @@ public partial class WorldController
     private void Guide(float delta)
     {
         var map = _room!;
+        var gs = GameState.Instance;
+        var talkNpc = gs is not null && _currentStage is not null ? PendingTalkNpc(gs, _currentStage) : null;
+        var villageNpc = _currentStage is not null ? NearbyVillageNpc(_currentStage) : null;
         bool atEntry = Near(map.Entrance, 78) && !string.IsNullOrEmpty(_currentStage?.Prev);
         bool teacher = _lesson is "accept" or "talk" or "ending";
         bool sword = map.Sword is { Visible: true };
-        _hud.SetInteraction(atEntry ? "이전 구역" : teacher && Near(map.Npc, 112) ? "대화하기" :
-            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ? "다음 구역" : "길 확인");
-        map.Marker.Visible = !_dialogue.Visible && (_canLeave || teacher || sword || _rat != null);
+        bool nearNpc = (teacher && Near(map.Npc, 112))
+            || (talkNpc is not null && Near(talkNpc.Position, 112))
+            || villageNpc is not null;
+
+        bool nearStar = map.SaveStarPos is Vector2 star && Near(star, 82);
+        bool nearFlower = map.MemoryFlowerPos is Vector2 flower && Near(flower, 82);
+        _hud.SetInteraction(atEntry ? "이전 구역" : nearNpc ? "대화하기" :
+            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ? "다음 구역" :
+            nearStar ? "기억의 별" : nearFlower ? "메아리 꽃" : "길 확인");
+        map.Marker.Visible = !_dialogue.Visible && (_canLeave || teacher || talkNpc is not null || sword || _rat != null);
         if (!map.Marker.Visible) return;
-        var target = teacher ? map.Npc : _rat?.Position ?? (sword ? map.Focus : map.Exit);
+        var target = teacher ? map.Npc : talkNpc?.Position ?? _rat?.Position ?? (sword ? map.Focus : map.Exit);
         _guideTime -= delta;
         if (_guideTime <= 0)
         {
@@ -168,7 +223,7 @@ public partial class WorldController
             _guideTime = .10f;
         }
         var anchor = _player.Position + (_waypoint - _player.Position).LimitLength(180);
-        float lift = anchor.DistanceTo(target) < 38 ? (teacher ? 120 : 96) : 20;
+        float lift = anchor.DistanceTo(target) < 38 ? (teacher || talkNpc is not null ? 120 : 96) : 20;
         map.Marker.Position = anchor + Vector2.Up * (lift + 4 * Mathf.Sin(Time.GetTicksMsec() * .005f));
     }
 
@@ -185,6 +240,32 @@ public partial class WorldController
             TalkToTeacher(gs);
             return false;
         }
+        var talkNpc = PendingTalkNpc(gs, stage);
+        if (talkNpc is not null && Near(talkNpc.Position, 112))
+        {
+            var quest = stage.Quests.FirstOrDefault(q => q.Id == talkNpc.QuestId);
+            if (quest is not null && quest.Lines.Count > 0)
+            {
+                _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(quest.Lines), () =>
+                {
+                    gs.Progression.RecordDialogueCompleted(gs.Catalog!, stage.Id);
+                    SaveRoom();
+                });
+            }
+            else
+            {
+                gs.Progression.RecordDialogueCompleted(gs.Catalog!, stage.Id);
+                SaveRoom();
+            }
+            return false;
+        }
+        var villageNpc = NearbyVillageNpc(stage);
+        if (villageNpc is not null)
+        {
+            var npcDef = stage.VillageNpcs[villageNpc.VillageNpcIndex];
+            _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(npcDef.Lines), () => { });
+            return false;
+        }
         if (map.Sword is { Visible: true } && Near(map.Focus) && gs.Progression.CanDrawSword(gs.Catalog!))
         {
             var sword = stage.Quests.Single(q => q.Id == "14-hw-sword");
@@ -196,7 +277,41 @@ public partial class WorldController
             });
             return false;
         }
-        if (_canLeave && Near(map.Exit)) return true;
+        if (_canLeave && Near(map.Exit))
+        {
+            var reachStatus = gs.Progression.GetStageQuestStatuses(gs.Catalog!, stage.Id)
+                .FirstOrDefault(q => q.Definition.Type == "reach" && !q.IsCompleted && q.Definition.Lines.Count > 0);
+            if (reachStatus is not null)
+            {
+                _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(reachStatus.Definition.Lines), () =>
+                {
+                    gs.Progression.RecordDialogueCompleted(gs.Catalog!, stage.Id);
+                    SaveRoom();
+                    if (!string.IsNullOrEmpty(stage.Next)) CrossGate(stage.Next, false);
+                });
+                return false;
+            }
+            return true;
+        }
+        if (map.SaveStarPos is Vector2 starPos && Near(starPos, 82))
+        {
+            AudioManager.Instance?.PlaySaveStarChime();
+            _player.FullRestore();
+            Sertz.Godot.Ui.MemoryJournalOverlay.DiscoveredStars.Add(stage.Id);
+            FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 결의 회복!", new Color("ffe478"), 20);
+            SaveRoom();
+            _dialogue.PlaySequence(StoryAtmosphere.BuildSaveStarLines(stage), () =>
+            {
+                _hud.ShowSynergyBanner("✦ 기억의 별", "결의가 차올랐다 · 체력 회복 및 저장 완료");
+            });
+            return false;
+        }
+        if (map.MemoryFlowerPos is Vector2 flowerPos && Near(flowerPos, 82))
+        {
+            Sertz.Godot.Ui.MemoryJournalOverlay.HeardFlowers.Add(stage.Id);
+            _dialogue.PlaySequence(StoryAtmosphere.BuildMemoryFlowerLines(stage), () => { });
+            return false;
+        }
         _hud.ShowSynergyBanner(stage.Name, RoomObjective(gs, gs.Progression.AreCombatQuestsCleared(gs.Catalog!, stage.Id)));
         return false;
     }

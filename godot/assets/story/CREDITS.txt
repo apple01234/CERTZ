@@ -8,3 +8,5 @@ Animated Portal or Wormhole — varkalandar, CC BY 4.0
 https://opengameart.org/content/animated-portal-or-wormhole-several-variants
 https://creativecommons.org/licenses/by/4.0/
 Variant 8, 8 frames. Luminance converted to alpha, WebP. Source in CERTZ public/assets.
+riel.png, storyteller.png, union_guide.png: project cutscene-cast sprites copied by tools/godot/prepare-storyworld.mjs
+Additional cutscene-cast/*.png NPC sprites: copied from public/assets/cutscene-cast/ by tools/godot/generate-all-storyworlds.mjs
