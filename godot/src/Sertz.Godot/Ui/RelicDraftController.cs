@@ -27,13 +27,16 @@ public partial class RelicDraftController : Control
             child.QueueFree();
         }
 
+        Button? first = null;
         foreach (var offer in offers)
         {
             var card = BuildCardButton(offer);
             _cardsRow.AddChild(card);
+            first ??= card;
         }
 
         Visible = true;
+        first?.GrabFocus();
         GetTree().Paused = true;
     }
 

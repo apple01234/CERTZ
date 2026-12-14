@@ -28,7 +28,7 @@ window/handheld/orientation=4
 
 [gui]
 
-theme/custom_font="res://assets/fonts/Galmuri11.woff2"
+theme/custom_font="res://assets/fonts/Galmuri11.ttf"
 
 [input_devices]
 

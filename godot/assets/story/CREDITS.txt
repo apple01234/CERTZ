@@ -1,0 +1,10 @@
+Overworld.png, objects.png — ArMM1998, CC0 1.0
+https://opengameart.org/content/zelda-like-tilesets-and-sprites
+https://creativecommons.org/publicdomain/zero/1.0/
+Original atlas files, unmodified. CERTZ already uses materials from this pack.
+gfx_3.zip SHA-256 c678f5447ab44fa31ba2e498dd845f4f4dda97fd1d89291a442e0a23a446c133
+
+Animated Portal or Wormhole — varkalandar, CC BY 4.0
+https://opengameart.org/content/animated-portal-or-wormhole-several-variants
+https://creativecommons.org/licenses/by/4.0/
+Variant 8, 8 frames. Luminance converted to alpha, WebP. Source in CERTZ public/assets.

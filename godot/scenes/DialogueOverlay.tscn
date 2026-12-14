@@ -1,6 +1,15 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/DialogueOverlayController.cs" id="1_dlg"]
+
+[sub_resource type="StyleBoxFlat" id="Dialogue"]
+bg_color = Color(0.055, 0.06, 0.1, 0.97)
+border_width_top = 2
+border_color = Color(0.9, 0.71, 0.44, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_left = 8
+corner_radius_bottom_right = 8
 
 [node name="DialogueOverlay" type="Control"]
 process_mode = 3
@@ -20,7 +29,8 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 80.0
-offset_top = -196.0
+offset_top = -224.0
+theme_override_styles/panel = SubResource("Dialogue")
 offset_right = -80.0
 offset_bottom = -24.0
 grow_horizontal = 2
@@ -38,7 +48,8 @@ layout_mode = 2
 theme_override_constants/separation = 18
 
 [node name="Portrait" type="TextureRect" parent="Panel/Margin/HBox"]
-custom_minimum_size = Vector2(128, 128)
+custom_minimum_size = Vector2(152, 152)
+size_flags_vertical = 4
 layout_mode = 2
 expand_mode = 1
 stretch_mode = 5
@@ -50,17 +61,19 @@ theme_override_constants/separation = 8
 
 [node name="Speaker" type="Label" parent="Panel/Margin/HBox/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(1, 0.83, 0.53, 1)
 text = "라일락"
 
 [node name="Body" type="Label" parent="Panel/Margin/HBox/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
 text = ""
-autowrap_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 20
 
 [node name="NextButton" type="Button" parent="Panel/Margin/HBox/VBox"]
-custom_minimum_size = Vector2(140, 36)
+custom_minimum_size = Vector2(172, 48)
 layout_mode = 2
 size_flags_horizontal = 8
-text = "다음 ▶"
+text = "다음"

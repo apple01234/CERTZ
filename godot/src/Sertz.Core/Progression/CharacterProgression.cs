@@ -309,6 +309,21 @@ public sealed class CharacterProgression
         );
     }
 
+    public const string Prison = "lilacworld1x4";
+    public const string TrainingGround = "lilacworld1x2";
+    public bool HasSword => CompletedQuestKeys.Contains(QuestPairKey(Prison, "14-hw-sword"));
+
+    public bool CanDrawSword(WorldCatalog catalog) => CurrentStageId == Prison && !HasSword
+        && catalog.FindStage(Prison)!.Quests.All(q => q.Type != "level" || Level >= q.ActionNeed);
+
+    public bool DrawSword(WorldCatalog catalog)
+    {
+        if (!CanDrawSword(catalog)) return false;
+        var stage = catalog.FindStage(Prison)!;
+        CompleteQuest(catalog, Prison, stage.Quests.Single(q => q.Id == "14-hw-sword"));
+        return true;
+    }
+
     /// <summary>
     /// 적 처치 기록. 보스 소환수(isBossSummon == true)는 일반 사냥 의뢰에 집계하지 않는다.
     /// </summary>
@@ -321,7 +336,7 @@ public sealed class CharacterProgression
         int newlyCompleted = 0;
         foreach (var q in stage.Quests)
         {
-            if (q.Type is not ("hunt" or "collect")) continue;
+            if (q.Type is not ("hunt" or "collect") || q.Id == "14-hw-sword") continue;
             string pair = QuestPairKey(stageId, q.Id);
             if (CompletedQuestKeys.Contains(pair)) continue;
 

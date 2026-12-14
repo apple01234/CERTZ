@@ -40,7 +40,11 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     public override void _Ready()
     {
         AddToGroup("enemies");
+        MotionMode = MotionModeEnum.Floating;
         _sprite = GetNode<Sprite2D>("Sprite2D");
+        _sprite.Position = Vector2.Up * 56;
+        if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
+            GetNode<CollisionShape2D>("CollisionShape2D").Shape = new CircleShape2D { Radius = 30 };
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
         EmitBossStats("");
     }
@@ -58,12 +62,13 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             _bleedTickAccum -= 1.0f;
             int bleedDmg = StatusEffects.BleedDamagePerSecond(_statuses, 42.0);
             if (bleedDmg > 0) ApplyRawDamage(bleedDmg);
+            if (!IsAlive) return;
         }
 
         var player = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
         if (player is null || player.CurrentHp <= 0) return;
 
-        Vector2 toPlayer = player.GlobalPosition - GlobalPosition;
+        Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
         var tick = Ai.Tick(deltaMs, CurrentHp, MaxHp, toPlayer.X, toPlayer.Y);
 
         if (tick.EnteredPhase2ThisTick)
@@ -89,7 +94,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             tick.IsCounterWindowOpen
         );
 
-        if (tick.ExecutedAttack && tick.ActivePattern is not null)
+        if (tick.ExecutedAttack && tick.ActivePattern is not null && CombatPath.Clear(this, player.GlobalPosition))
         {
             ExecuteBossPattern(player, tick.ActivePattern, lockDir);
         }

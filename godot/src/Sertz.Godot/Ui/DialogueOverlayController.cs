@@ -35,7 +35,8 @@ public partial class DialogueOverlayController : Control
         _nextButton = GetNode<Button>("Panel/Margin/HBox/VBox/NextButton");
 
         var vbox = GetNode<VBoxContainer>("Panel/Margin/HBox/VBox");
-        _choicePromptLabel = new Label { Visible = false };
+        _choicePromptLabel = new Label { Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _choicePromptLabel.AddThemeFontSizeOverride("font_size", 21);
         _choicesBox = new VBoxContainer { Visible = false };
         _choicesBox.AddThemeConstantOverride("separation", 6);
         vbox.AddChild(_choicePromptLabel);
@@ -84,7 +85,20 @@ public partial class DialogueOverlayController : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (!Visible || _awaitingChoice) return;
+        if (!Visible) return;
+        if (_awaitingChoice)
+        {
+            if (@event is InputEventKey { Pressed: true, Echo: false } key)
+            {
+                int index = (int)key.Keycode - (int)Key.Key1;
+                if (index >= 0 && index < _pendingChoices.Count)
+                {
+                    OnChoiceClicked(_pendingChoices[index].Id);
+                    GetViewport().SetInputAsHandled();
+                }
+            }
+            return;
+        }
         if (@event.IsActionPressed("ui_accept")
             || @event.IsActionPressed("attack")
             || (@event is InputEventScreenTouch touch && touch.Pressed))
@@ -123,6 +137,7 @@ public partial class DialogueOverlayController : Control
     private void ShowChoicePrompt()
     {
         _awaitingChoice = true;
+        _bodyLabel.Visible = false;
         _nextButton.Visible = false;
         _choicePromptLabel.Visible = !string.IsNullOrWhiteSpace(_choicePrompt);
         _choicePromptLabel.Text = _choicePrompt;
@@ -133,16 +148,18 @@ public partial class DialogueOverlayController : Control
             child.QueueFree();
         }
 
-        foreach (var choice in _pendingChoices)
+        for (int i = 0; i < _pendingChoices.Count; i++)
         {
+            var choice = _pendingChoices[i];
             var btn = new Button
             {
-                Text = $"▸ {choice.Label}",
-                CustomMinimumSize = new Vector2(0, 34),
+                Text = $"{i + 1}    {choice.Label}",
+                CustomMinimumSize = new Vector2(0, 50),
             };
             string capturedId = choice.Id;
             btn.Pressed += () => OnChoiceClicked(capturedId);
             _choicesBox.AddChild(btn);
+            if (i == 0) btn.GrabFocus();
         }
     }
 
@@ -169,6 +186,7 @@ public partial class DialogueOverlayController : Control
 
     private void ClearChoicesUi()
     {
+        _bodyLabel.Visible = true;
         _choicePromptLabel.Visible = false;
         _choicesBox.Visible = false;
         foreach (Node child in _choicesBox.GetChildren())
@@ -192,7 +210,9 @@ public partial class DialogueOverlayController : Control
         _speakerLabel.Text = line.Speaker;
         _bodyLabel.Text = line.Text;
         _nextButton.Visible = true;
-        _nextButton.Text = _index == _lines.Count - 1 ? "닫기 ▶" : "다음 ▶";
+        bool last = _index == _lines.Count - 1;
+        bool choose = _pendingChoices.Count > 0 && (last || _index + 1 == _choiceAfterIndex);
+        _nextButton.Text = choose ? "선택하기" : last ? "닫기" : "다음";
 
         string key = string.IsNullOrWhiteSpace(line.PortraitId)
             ? PortraitResolver.ResolvePortraitKey(line.Speaker)

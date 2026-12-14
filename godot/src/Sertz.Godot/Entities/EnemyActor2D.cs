@@ -21,6 +21,10 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public int MaxHp { get; private set; }
     public int CurrentHp { get; private set; }
     public bool IsBossSummon { get; private set; }
+    public bool TrainingRat { get; set; }
+    public bool ThoughtSkin { get; set; }
+
+    private Texture2D[]? _ratFrames;
 
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
@@ -57,7 +61,9 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public override void _Ready()
     {
         AddToGroup("enemies");
+        MotionMode = MotionModeEnum.Floating;
         _sprite = GetNode<Sprite2D>("Sprite2D");
+        _sprite.Position = Vector2.Up * 25;
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
         _hpBar = GetNode<ProgressBar>("HpBar");
 
@@ -66,17 +72,26 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             Configure((EnemyArchetype)Math.Clamp(ArchetypeIndex, 0, 2));
         }
 
-        string texPath = Archetype switch
+        string texPath = (ThoughtSkin ? EnemyArchetype.Thought : Archetype) switch
         {
             EnemyArchetype.Thought => "res://assets/sprites/thought.png",
             EnemyArchetype.Dokkaebi => "res://assets/sprites/dokkaebi.png",
             _ => "res://assets/sprites/deckhand.png",
         };
-        if (ResourceLoader.Exists(texPath))
+        if (TrainingRat)
+        {
+            CurrentHp = MaxHp = 45;
+            _sprite.Hframes = _sprite.Vframes = 1;
+            _ratFrames = new[] { "idle0", "idle1", "run0", "run1", "atk0", "atk0", "run2", "run3" }
+                .Select(frame => GD.Load<Texture2D>($"res://assets/story/lil_rat_{frame}.png")).ToArray();
+            _sprite.Texture = _ratFrames[0];
+        }
+        else if (ResourceLoader.Exists(texPath))
         {
             _sprite.Texture = ResourceLoader.Load<Texture2D>(texPath);
         }
 
+        _hpBar.Position += Vector2.Up * 25;
         _hpBar.MaxValue = MaxHp;
         _hpBar.Value = CurrentHp;
     }
@@ -95,12 +110,13 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             _bleedTickAccum -= 1.0f;
             int bleedDmg = StatusEffects.BleedDamagePerSecond(_statuses, 42.0);
             if (bleedDmg > 0) ApplyRawDamage(bleedDmg);
+            if (!IsAlive) return;
         }
 
         var player = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
         if (player is null || player.CurrentHp <= 0) return;
 
-        Vector2 toPlayer = player.GlobalPosition - GlobalPosition;
+        Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
         bool isStunned = StatusEffects.Aggregate(_statuses).GetValueOrDefault(StatusKey.Stun, 0) > 0;
         var decision = Ai.Tick(deltaMs, toPlayer.X, toPlayer.Y, isStunned);
 
@@ -117,7 +133,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             decision.State == EnemyState.Recover
         );
 
-        if (decision.ExecutedAttack)
+        if (decision.ExecutedAttack && CombatPath.Clear(this, player.GlobalPosition))
         {
             ExecuteArchetypeAttack(player, lockDir);
         }
@@ -150,7 +166,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private void ExecuteArchetypeAttack(HaruPlayer2D player, Vector2 lockDir)
     {
         double atkMult = StatusEffects.AttackMultiplierFromStatuses(_statuses);
-        int dmg = Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult));
+        int dmg = TrainingRat ? 1 : Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult));
 
         if (Archetype == EnemyArchetype.Dokkaebi)
         {
@@ -196,8 +212,18 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             _animCol = (_animCol + 1) % 4;
         }
 
-        _sprite.FlipH = toPlayer.X < 0;
-        _sprite.FrameCoords = new Vector2I(_animCol, Ai.State == EnemyState.ExecuteAttack ? 1 : 0);
+        _sprite.FlipH = TrainingRat ? toPlayer.X > 0 : toPlayer.X < 0;
+        // thought/dokkaebi/deckhand.json: idle 0–1, run 2–3, attack 4–5, run 6–7.
+        int frame = Ai.State switch
+        {
+            EnemyState.Telegraph => 4,
+            EnemyState.ExecuteAttack => 5,
+            EnemyState.Approach or EnemyState.Retreat => _animCol < 2 ? 2 + _animCol : 4 + _animCol,
+            _ => _animCol % 2,
+        };
+
+        if (_ratFrames != null) _sprite.Texture = _ratFrames[frame];
+        else _sprite.Frame = frame;
 
         if (_flashTimer > 0f)
         {

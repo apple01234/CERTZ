@@ -56,7 +56,11 @@ public partial class HaruPlayer2D : CharacterBody2D
     public override void _Ready()
     {
         AddToGroup("player");
+        MotionMode = MotionModeEnum.Floating;
+        GetNode<CollisionShape2D>("CollisionShape2D").Position = Vector2.Zero;
         _sprite = GetNode<Sprite2D>("Sprite2D");
+        _sprite.Position = Vector2.Up * 29;
+        World.StoryWorld.AddShadow(this);
         _attackHitbox = GetNode<Area2D>("AttackHitbox");
 
         if (GameState.Instance is not null)
@@ -226,6 +230,7 @@ public partial class HaruPlayer2D : CharacterBody2D
     private void PerformComboHitCheck(ComboHitSpec spec)
     {
         var profile = GameState.Instance?.BuildProfile;
+        StrikeEffect("sword-slash", GlobalPosition + Facing * 47 + Vector2.Up * 20, 136, 104, 24, 104, .19);
         var targets = GetOverlappingTargets(92f);
         if (targets.Count == 0) return;
 
@@ -261,6 +266,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
             var resolved = DamageModel.Resolve(in input, target.CurrentDefenderStats);
             Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * (float)spec.KnockbackForce;
+            HitEffect(target, resolved.IsCritical);
             target.ApplyCombatHit(resolved.FinalDamage, kb, statuses, null, resolved.IsCritical);
         }
 
@@ -281,16 +287,6 @@ public partial class HaruPlayer2D : CharacterBody2D
         float reach = skillId == HaruSkillId.Issen ? 220f : 145f;
         var targets = GetOverlappingTargets(reach);
         var profile = GameState.Instance?.BuildProfile;
-
-        if (skillId == HaruSkillId.Issen)
-        {
-            GlobalPosition += Facing * 120f;
-            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -2f);
-        }
-        else
-        {
-            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
-        }
 
         if (targets.Count == 0) return;
 
@@ -319,12 +315,21 @@ public partial class HaruPlayer2D : CharacterBody2D
                 return;
             }
 
-            first = false;
+            if (first)
+            {
+                // Spend aura and start the cooldown before moving or playing the cue.
+                bool issen = skillId == HaruSkillId.Issen;
+                if (issen) MoveAndCollide(Facing * 120f);
+                AudioManager.Instance?.PlaySfx(issen ? "res://assets/audio/skl_iainuki1.ogg" : "res://assets/audio/skl_dark1.ogg", -3f);
+                StrikeEffect("double-slash", GlobalPosition + Facing * 56 + Vector2.Up * 22, 164, 108, 25, 175, .28);
+                first = false;
+            }
             var dmg = outcome?.Damage?.FinalDamage ?? (int)Math.Round(BaseAtk * 1.4);
             var statuses = outcome?.UpdatedTargetStatuses ?? target.CurrentStatuses;
             var syn = outcome?.Synergy;
             Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * 240f;
 
+            HitEffect(target, syn != null || outcome?.Damage?.IsCritical == true);
             target.ApplyCombatHit(dmg, kb, statuses, syn, outcome?.Damage?.IsCritical ?? false);
 
             if (syn is not null)
@@ -337,6 +342,31 @@ public partial class HaruPlayer2D : CharacterBody2D
                 EmitImpact(45, 0.28, 0.30, 220);
             }
         }
+    }
+
+    private void HitEffect(IDamageableActor target, bool critical)
+    {
+        var point = target.ActorPosition + Vector2.Up * 25;
+        if (critical) StrikeEffect("crit-hit", point, 216, 136, 28, 100, .23);
+        else StrikeEffect("hit-spark", point, 136, 80, 16, 50, .15);
+    }
+
+    // PixelFX sheets have unused cells at the end. Animate only their authored frames.
+    private void StrikeEffect(string key, Vector2 at, int width, int height, int count, int size, double duration)
+    {
+        var intensity = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1);
+        if (intensity <= 0) return;
+        var texture = GD.Load<Texture2D>($"res://assets/story/{key}.png");
+        var effect = new Sprite2D
+        {
+            Texture = texture, Hframes = texture.GetWidth() / width, Vframes = texture.GetHeight() / height,
+            Position = at, Rotation = Facing.Angle(), Scale = Vector2.One * size / width,
+            Modulate = new Color(1, 1, 1, intensity), ZIndex = 4
+        };
+        GetParent().AddChild(effect);
+        var tween = effect.CreateTween();
+        tween.TweenProperty(effect, "frame", count - 1, duration);
+        tween.TweenCallback(Callable.From(effect.QueueFree));
     }
 
     private void ApplyDashShockToNearbyEnemies()
@@ -355,7 +385,8 @@ public partial class HaruPlayer2D : CharacterBody2D
         {
             if (node is IDamageableActor actor && actor.IsAlive)
             {
-                if (actor.ActorPosition.DistanceTo(GlobalPosition) <= maxDistancePx)
+                if (actor.ActorPosition.DistanceTo(GlobalPosition) <= maxDistancePx
+                    && CombatPath.Clear(this, actor.ActorPosition))
                 {
                     results.Add(actor);
                 }

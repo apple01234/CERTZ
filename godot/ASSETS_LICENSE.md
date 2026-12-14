@@ -14,6 +14,14 @@
 | 크리처 효과음 | `audio/sfx_roar.ogg`, `sfx_die.ogg`, `sfx_bossdie.ogg` | Rubberduck / SubspaceAudio (CC0 1.0) |
 | 검술·스킬 효과음 | `audio/skl_sword1~3.ogg`, `skl_iainuki1.ogg`, `skl_rage1.ogg`, `skl_dark1.ogg`, `skl_heavydash1.ogg` | SoundEffect-Lab (무료 상업 이용 허용) |
 
+## 라일락 월드와 타이틀
+
+- `story/Overworld.png`와 `story/objects.png`는 [ArMM1998 원본](https://opengameart.org/content/zelda-like-tilesets-and-sprites) CC0 1.0이다. 원본 압축 파일의 해시는 [CREDITS](assets/story/CREDITS.txt)에, 각 PNG 해시는 준비 스크립트에 있다. 포털은 varkalandar의 CC BY 4.0 작업을 기존 웹에서 변환한 버전이다.
+- `story/lil_rat_*`는 기존 0x72 CC0 계열 수련용 쥐다. 출처 기록은 커밋 `13a3f7cb`에 있다. 네 가지 전투 효과에는 [PixelFX MIT 원문](assets/story/pixelfx-LICENSE.txt)을 포함한다.
+- `title/` 레이어 11개와 라일락·레지스터, 아이콘, 횃불, 그림자와 빛은 기존 웹 리소스를 사용한다. [웹 크레딧](../public/assets/CREDITS.md)을 함께 확인한다.
+- `fonts/Galmuri11.ttf`는 기존 WOFF2의 압축을 해제한 파일이다. [SIL OFL 1.1](assets/fonts/Galmuri-OFL.txt)을 동봉했다.
+- 배경음악 두 파일은 위 대장의 표기와 웹 크레딧 vc288의 자체 제작 표기가 다르다. 공개 배포 전 원 출처 및 권리 확인이 필요하다.
+
 ## 의도적 제외 에셋 (재배포·상업 제한 또는 미검증)
 - `hero_*.png` (Mystic Woods 비상업 제한)
 - 유료 Unity Asset Store 팩 (SPUM, Fantasy UI SFX `sfx_swing.ogg` 등)

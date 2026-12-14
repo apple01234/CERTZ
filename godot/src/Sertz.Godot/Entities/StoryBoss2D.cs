@@ -56,9 +56,10 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     public override void _Ready()
     {
         AddToGroup("enemies");
+        MotionMode = MotionModeEnum.Floating;
         CollisionLayer = 1 << 2; // Enemy
         CollisionMask = (1 << 0) | (1 << 1); // World | Player
-        _sprite = new Sprite2D { Hframes = 4, Vframes = 4, Scale = new Vector2(1.45f, 1.45f) };
+        _sprite = new Sprite2D { Hframes = 4, Vframes = 4, Scale = Vector2.One * .65f, Position = Vector2.Up * 56 };
         _telegraph = new TelegraphRing2D();
         var col = new CollisionShape2D { Shape = new CircleShape2D { Radius = 30f } };
 
@@ -99,12 +100,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             _bleedTickAccum -= 1.0f;
             int bleedDmg = StatusEffects.BleedDamagePerSecond(_statuses, 45.0);
             if (bleedDmg > 0) ApplyRawDamage(bleedDmg);
+            if (!IsAlive) return;
         }
 
         var player = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
         if (player is null || player.CurrentHp <= 0) return;
 
-        Vector2 toPlayer = player.GlobalPosition - GlobalPosition;
+        Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
         bool stunned = _statuses.Any(s => s.Key == StatusKey.Stun);
         var tick = Ai.Tick(delta, (double)CurrentHp / Math.Max(1, MaxHp), toPlayer.X, toPlayer.Y, stunned);
 
@@ -130,11 +132,11 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             : TelegraphShape.None;
         _telegraph.UpdateTelegraph(shape, tick.TelegraphRatio, (float)tick.TelegraphRadius, lockDir, tick.State == StoryBossState.Recover);
 
-        if (tick.TriggerAttackHitbox)
+        if (tick.TriggerAttackHitbox && CombatPath.Clear(this, player.GlobalPosition))
         {
             ExecutePattern(player, tick.Pattern, lockDir, (float)tick.TelegraphRadius);
         }
-        if (tick.TriggerSummon)
+        if (tick.TriggerSummon && CombatPath.Clear(this, player.GlobalPosition))
         {
             Ai.SummonedAlive++;
             EmitSignal(SignalName.BossSummonRequested, GlobalPosition + new Vector2(85f, 40f));
@@ -239,9 +241,14 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
                 _animTimer = 0f;
                 _animCol = (_animCol + 1) % 4;
             }
-            int row = Math.Abs(toPlayer.X) > Math.Abs(toPlayer.Y)
-                ? (toPlayer.X >= 0 ? 2 : 1)
-                : (toPlayer.Y >= 0 ? 0 : 3);
+            int row = state switch
+            {
+                StoryBossState.Chase => 1,
+                StoryBossState.Execute => 2,
+                StoryBossState.Telegraph or StoryBossState.PhaseTransition => 3,
+                _ => 0,
+            };
+            _sprite.FlipH = toPlayer.X < 0;
             _sprite.FrameCoords = new Vector2I(_animCol, row);
         }
     }

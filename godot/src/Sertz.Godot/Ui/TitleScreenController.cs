@@ -1,115 +1,124 @@
 using Godot;
-using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
 
-/// <summary>
-/// SERTZ Godot 리메이크 타이틀 화면.
-/// - 정본 스토리(라일락 월드 1~15장 · 그랜드 플레닛 · 스노리카 외전) 이어하기 / 새 모험
-/// - 전투 수련 아레나(4웨이브 + 디오) 독립 진입
-/// - 접근성 설정(화면 흔들림·섬광·히트스톱)
-/// </summary>
 public partial class TitleScreenController : Control
 {
-    private Button _startButton = null!;
-    private Button _continueButton = null!;
-    private Button _arenaButton = null!;
-    private Button _quitButton = null!;
-    private Label _recordLabel = null!;
-    private HSlider _shakeSlider = null!;
-    private HSlider _flashSlider = null!;
-    private CheckButton _hitstopToggle = null!;
+    private HSlider _shake = null!, _flash = null!;
+    private CheckButton _hitstop = null!;
 
     public override void _Ready()
     {
-        _startButton = GetNode<Button>("Center/VBox/StartButton");
-        _continueButton = GetNode<Button>("Center/VBox/ContinueButton");
-        _quitButton = GetNode<Button>("Center/VBox/QuitButton");
-        _recordLabel = GetNode<Label>("Center/VBox/RecordLabel");
-        _shakeSlider = GetNode<HSlider>("Center/VBox/AccessibilityPanel/Margin/Grid/ShakeSlider");
-        _flashSlider = GetNode<HSlider>("Center/VBox/AccessibilityPanel/Margin/Grid/FlashSlider");
-        _hitstopToggle = GetNode<CheckButton>("Center/VBox/AccessibilityPanel/Margin/Grid/HitstopToggle");
+        var menu = GetNode<PanelContainer>("Menu");
+        var options = menu.GetNode<VBoxContainer>("Options");
+        var start = options.GetNode<Button>("StartButton");
+        var resume = options.GetNode<Button>("ContinueButton");
+        var records = options.GetNode<Label>("RecordLabel");
+        var arena = options.GetNode<Button>("ArenaButton");
+        var settings = options.GetNode<Button>("Footer/Settings");
+        var quit = options.GetNode<Button>("Footer/Quit");
+        var confirm = GetNode<ConfirmationDialog>("Overwrite");
+        var dialog = GetNode<AcceptDialog>("Settings");
+        var grid = dialog.GetNode<GridContainer>("Details/Grid");
+        _shake = grid.GetNode<HSlider>("ShakeSlider");
+        _flash = grid.GetNode<HSlider>("FlashSlider");
+        _hitstop = grid.GetNode<CheckButton>("HitstopToggle");
 
-        // 전투 수련 아레나 버튼 동적 삽입
-        var vbox = GetNode<VBoxContainer>("Center/VBox");
-        _arenaButton = new Button
+        var save = SaveManager.Instance!.CurrentSave;
+        bool hasSave = SaveManager.Instance.HasExistingSave();
+        resume.Visible = records.Visible = hasSave;
+        if (hasSave)
         {
-            Text = "⚔ 전투 수련 아레나 (4웨이브 + 디오 · 본편 독립)",
-            CustomMinimumSize = new Vector2(0, 42),
-        };
-        vbox.AddChild(_arenaButton);
-        vbox.MoveChild(_arenaButton, _continueButton.GetIndex() + 1);
-
-        _startButton.Text = "▶ 새 정본 모험 시작 (라일락 월드 1-1 · 절벽의 약속)";
-        _startButton.Pressed += OnStartNewCampaign;
-        _continueButton.Pressed += OnContinueCampaign;
-        _arenaButton.Pressed += OnStartTrainingArena;
-        _quitButton.Pressed += () => GetTree().Quit();
-
-        _shakeSlider.ValueChanged += _ => ApplyAccessibility();
-        _flashSlider.ValueChanged += _ => ApplyAccessibility();
-        _hitstopToggle.Toggled += _ => ApplyAccessibility();
-
-        var save = SaveManager.Instance?.CurrentSave;
-        bool hasSave = SaveManager.Instance?.HasExistingSave() ?? false;
-        _continueButton.Visible = hasSave;
-
-        if (save is not null)
-        {
-            _shakeSlider.Value = save.ScreenShakeScale * 100.0;
-            _flashSlider.Value = save.FlashIntensityScale * 100.0;
-            _hitstopToggle.ButtonPressed = save.HitstopEnabled;
-
             var catalog = GameState.Instance?.Catalog;
             var stage = catalog?.FindStage(save.CurrentStageId);
             var cls = catalog?.FindClass(save.ClassKey);
-            string stageText = stage is not null ? StoryProgressionEngine.FormatStageBadge(stage) : save.CurrentStageId;
-            string clsText = cls?.Name ?? "전사";
-
-            _continueButton.Text = $"이어하기 — Lv.{save.Level} {clsText} · {stageText}";
-            _recordLabel.Text = $"방문 구역 {save.VisitedStages.Count}/116 · 격퇴 보스 {save.DefeatedBossKeys.Count}종 · 발견 유물 {save.UnlockedRelicIds.Count}종";
+            resume.Text = $"이어하기   ·   Lv.{save.Level} {cls?.Name ?? "전사"}";
+            records.Text = stage?.Name ?? save.CurrentStageId;
+            records.TooltipText = $"방문 구역 {save.VisitedStages.Count} · 격퇴 보스 {save.DefeatedBossKeys.Count}종 · 발견 유물 {save.UnlockedRelicIds.Count}종";
         }
 
+        Style(start, !hasSave);
+        Style(resume, true);
+        Style(arena, false);
+        Style(settings, false, 17);
+        Style(quit, false, 17);
+        confirm.Confirmed += StartCampaign;
+        start.Pressed += () =>
+        {
+            if (!hasSave) { StartCampaign(); return; }
+            confirm.PopupCentered(new Vector2I(440, 154));
+            confirm.GetCancelButton().GrabFocus();
+        };
+        resume.Pressed += () =>
+        {
+            GameState.Instance?.ContinueCampaign();
+            EnterWorld();
+        };
+        arena.Pressed += () =>
+        {
+            GameState.Instance!.RunMode = GameRunMode.TrainingArena;
+            EnterWorld();
+        };
+        quit.Pressed += () => GetTree().Quit();
+        settings.Pressed += () => dialog.PopupCentered(new Vector2I(540, 356));
+
+        // Restore before connecting signals. Opening the title must never write a save.
+        _shake.Value = save.ScreenShakeScale * 100;
+        _flash.Value = save.FlashIntensityScale * 100;
+        _hitstop.ButtonPressed = save.HitstopEnabled;
+        void ShowLevels()
+        {
+            grid.GetNode<Label>("ShakeLabel").Text = $"화면 흔들림   {_shake.Value}%";
+            grid.GetNode<Label>("FlashLabel").Text = $"피격 · 시너지 섬광   {_flash.Value}%";
+        }
+        ShowLevels();
+        _shake.ValueChanged += _ => ShowLevels();
+        _flash.ValueChanged += _ => ShowLevels();
+        dialog.Confirmed += ApplyAccessibility;
+        dialog.Canceled += ApplyAccessibility;
+
+        AccessibilityName = "하루는 웨폰마스터가 되었다.";
+        Poster();
+        Resized += LayoutPoster;
+        LayoutPoster();
+        (hasSave ? resume : start).GrabFocus();
+        Callable.From(menu.ResetSize).CallDeferred();
         AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_forest_1.ogg", -10f);
+    }
+
+    private static void Style(Button button, bool primary, int size = 20)
+    {
+        StyleBoxFlat Skin(string fill, string edge)
+        {
+            var box = new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(edge) };
+            box.SetCornerRadiusAll(7);
+            box.SetBorderWidthAll(2);
+            return box;
+        }
+        button.AddThemeStyleboxOverride("normal", primary ? Skin("8a391d", "efa554") : Skin("302343", "765372"));
+        button.AddThemeStyleboxOverride("hover", primary ? Skin("a84b1f", "ffda86") : Skin("493559", "cca071"));
+        button.AddThemeStyleboxOverride("pressed", Skin("55213b", "ffcc88"));
+        button.AddThemeStyleboxOverride("focus", Skin("ffffff08", "ffe5a4"));
+        button.AddThemeColorOverride("font_color", new Color("fff1d6"));
+        button.AddThemeFontSizeOverride("font_size", primary ? 23 : size);
     }
 
     private void ApplyAccessibility()
     {
-        double shake = _shakeSlider.Value / 100.0;
-        double flash = _flashSlider.Value / 100.0;
-        bool hitstop = _hitstopToggle.ButtonPressed;
-
+        var save = SaveManager.Instance!.CurrentSave;
+        double shake = _shake.Value / 100, flash = _flash.Value / 100;
+        bool hitstop = _hitstop.ButtonPressed;
+        if (shake == save.ScreenShakeScale && flash == save.FlashIntensityScale && hitstop == save.HitstopEnabled) return;
         AccessibilitySettings.Instance?.Apply(shake, flash, hitstop);
-        if (SaveManager.Instance is not null)
-        {
-            SaveManager.Instance.Save(SaveManager.Instance.CurrentSave with
-            {
-                ScreenShakeScale = shake,
-                FlashIntensityScale = flash,
-                HitstopEnabled = hitstop,
-            });
-        }
+        SaveManager.Instance.Save(save with { ScreenShakeScale = shake, FlashIntensityScale = flash, HitstopEnabled = hitstop });
     }
 
-    private void OnStartNewCampaign()
+    private void StartCampaign()
     {
         GameState.Instance?.StartNewCampaign();
-        GetTree().ChangeSceneToFile("res://scenes/World.tscn");
+        EnterWorld();
     }
 
-    private void OnContinueCampaign()
-    {
-        GameState.Instance?.ContinueCampaign();
-        GetTree().ChangeSceneToFile("res://scenes/World.tscn");
-    }
-
-    private void OnStartTrainingArena()
-    {
-        if (GameState.Instance is not null)
-        {
-            GameState.Instance.RunMode = GameRunMode.TrainingArena;
-        }
-        GetTree().ChangeSceneToFile("res://scenes/World.tscn");
-    }
+    private void EnterWorld() => GetTree().ChangeSceneToFile("res://scenes/World.tscn");
 }

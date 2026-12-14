@@ -38,6 +38,60 @@ public sealed class WorldAndProgressionTests
     }
 
     [Fact]
+    public void PrisonSword_RequiresInteractionAfterLevelGate_AndRewardsOnlyOnce()
+    {
+        var catalog = LoadWorldCatalog();
+        var player = new CharacterProgression();
+        player.EnterStage(CharacterProgression.Prison);
+        Assert.False(player.DrawSword(catalog));
+        for (int i = 0; i < 5; i++)
+            player.RecordEnemyKill(catalog, player.CurrentStageId, isBossSummon: false);
+        player.GrantRewards(catalog, 1000, 0);
+        player.RecordEnemyKill(catalog, player.CurrentStageId, isBossSummon: false);
+        Assert.False(player.HasSword);
+        Assert.False(player.AreCombatQuestsCleared(catalog, player.CurrentStageId));
+        Assert.True(player.DrawSword(catalog));
+        Assert.True(player.AreCombatQuestsCleared(catalog, player.CurrentStageId));
+        var after = (player.Level, player.Exp, player.Gold);
+        Assert.False(player.DrawSword(catalog));
+        Assert.Equal(after, (player.Level, player.Exp, player.Gold));
+    }
+
+    [Fact]
+    public void PrisonSword_CannotBeObtainedInAnotherStage()
+    {
+        var player = new CharacterProgression();
+        var catalog = LoadWorldCatalog();
+        player.GrantRewards(catalog, 5000, 0);
+        Assert.False(player.DrawSword(catalog));
+    }
+
+    [Fact]
+    public void PrologueMaps_FollowCanonicalChain_WithDistinctWalkableLayouts()
+    {
+        var catalog = LoadWorldCatalog();
+        var layouts = new HashSet<string>();
+        var previous = "village";
+        foreach (var stage in LoadPrologue().Stages)
+        {
+            Assert.Equal(stage.Id, catalog.FindStage(previous)!.Next);
+            Assert.Equal(previous, catalog.FindStage(stage.Id)!.Prev);
+            previous = stage.Id;
+            var path = Path.Combine(FindGodotRoot(), "assets", "story", stage.Id + ".json");
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var room = doc.RootElement;
+            var open = room.GetProperty("Open");
+            Assert.True(layouts.Add(open.GetRawText()));
+            Assert.Equal(room.GetProperty("Cols").GetInt32() * room.GetProperty("Rows").GetInt32(), open.GetArrayLength());
+            foreach (string key in new[] { "Entry", "Focus", "Exit" })
+                Assert.True(open[room.GetProperty(key).GetInt32()].GetBoolean());
+            foreach (string layer in new[] { "Ground", "Border" })
+                Assert.Equal(open.GetArrayLength() * 16, room.GetProperty(layer).GetArrayLength());
+        }
+        Assert.Equal(8, layouts.Count);
+    }
+
+    [Fact]
     public void WorldData_MatchesCanonicalCountsChainAndAssets()
     {
         string godotRoot = FindGodotRoot();

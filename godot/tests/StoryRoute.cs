@@ -1,0 +1,121 @@
+#if DEBUG
+using Godot;
+using Sertz.Godot.Autoload;
+using Sertz.Godot.Entities;
+using Sertz.Godot.World;
+
+// Integration test, never loaded by the game. Only run inside a fresh temporary XDG_DATA_HOME.
+public partial class StoryRoute : Node
+{
+    private WorldController _world = null!;
+    private HaruPlayer2D _hero = null!;
+    private int _tick;
+    private string _last = "";
+    private bool _declined, _returned;
+    private readonly string[] _actions = ["move_left", "move_right", "move_up", "move_down", "attack", "skill_1", "skill_2", "skill_3"];
+
+    public override void _Ready()
+    {
+        if (!OS.GetUserDataDir().StartsWith("/tmp/sertz-route-", StringComparison.Ordinal)
+            || SaveManager.Instance!.HasExistingSave())
+        {
+            GD.PushError("Use a fresh /tmp/sertz-route-* XDG_DATA_HOME");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Seed(221);
+        ProcessMode = ProcessModeEnum.Always;
+        GameState.Instance!.StartNewCampaign();
+        _world = GD.Load<PackedScene>("res://scenes/World.tscn").Instantiate<WorldController>();
+        _world.ProcessMode = ProcessModeEnum.Pausable;
+        AddChild(_world);
+        _hero = _world.GetNode<HaruPlayer2D>("Entities/Player");
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_world == null) return;
+        foreach (var key in _actions) Input.ActionRelease(key);
+        var p = GameState.Instance!.Progression;
+        if (++_tick > 18000 || p.CurrentStageId == "village")
+        {
+            GD.PushError($"Route failed at {p.CurrentStageId} {_hero.Position}");
+            GetTree().Quit(1);
+            return;
+        }
+        if (GetTree().Paused)
+        {
+            if (_tick % 6 != 0) return;
+            var buttons = _world.GetNode("OverlayLayer").FindChildren("*", "Button", true, false)
+                .Cast<Button>().Where(b => b.IsVisibleInTree()).ToList();
+            if (buttons.Count > 0)
+            {
+                var button = buttons[0];
+                if (buttons.Count == 3 && p.CurrentStageId == "lilacworld1x1") button = buttons[2];
+                if (buttons.Count == 2 && !_declined) { button = buttons[1]; _declined = true; }
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+            }
+            return;
+        }
+        if (_hero.GetParent<Node2D>().ProcessMode == ProcessModeEnum.Disabled) return;
+        var map = _world.GetNodeOrNull<StoryWorld>("Entities/StoryWorld");
+        if (map == null) return;
+        if (_last != p.CurrentStageId || _tick % 1200 == 0)
+        {
+            GD.Print($"Route {_tick} {p.CurrentStageId} {_hero.Position} HP {_hero.CurrentHp} Lv.{p.Level}");
+            _last = p.CurrentStageId;
+        }
+        var enemy = GetTree().GetNodesInGroup("enemies").OfType<IDamageableActor>().Where(e => e.IsAlive)
+            .MinBy(e => e.ActorPosition.DistanceSquaredTo(_hero.Position));
+        Vector2 target = enemy?.ActorPosition ?? (map.Gate.Visible ? map.Exit :
+            map.Sword is { Visible: true } ? map.Focus : map.Npc);
+        if (p.CurrentStageId == "lilacworld1x2" && !_returned)
+            target = map.Entrance;
+        if (p.CurrentStageId == "lilacworld1x1" && p.VisitedStages.Contains("lilacworld1x2")) _returned = true;
+        float dist = _hero.Position.DistanceTo(target);
+        if (enemy != null && dist < 88)
+        {
+            if (_tick % 8 == 0) Input.ActionPress("attack");
+            if (_tick % 90 == 35) Input.ActionPress("skill_1");
+            if (_tick % 90 == 55) Input.ActionPress("skill_2");
+            if (_tick % 90 == 75) Input.ActionPress("skill_3");
+            if (_hero.CurrentHp < _hero.MaxHp / 2 && _tick % 30 == 0) Press(Key.C);
+        }
+        if (dist < 64)
+        {
+            if (enemy == null && _tick % 6 == 0)
+            {
+                if (p.CurrentStageId == "lilacworld2x4")
+                {
+                    var save = SaveManager.Instance!.LoadOrCreate();
+                    bool ok = _declined && _returned && save.StoryChoices["haruWho"] == "save"
+                        && save.CurrentStageId == p.CurrentStageId && save.SeenCutscenes.Contains("lesson:ending")
+                        && save.DefeatedBossKeys.Contains("dio") && p.HasSword;
+                    GD.Print($"Story route {(ok ? "PASS" : "FAIL")} at {_tick} ticks");
+                    Finish(ok);
+                }
+                else Press(Key.G);
+            }
+            return;
+        }
+        Vector2 dir = _hero.Position.DirectionTo(map.Waypoint(_hero.Position, target));
+        Input.ActionPress(dir.X < 0 ? "move_left" : "move_right", Math.Abs(dir.X));
+        Input.ActionPress(dir.Y < 0 ? "move_up" : "move_down", Math.Abs(dir.Y));
+    }
+
+    private async void Finish(bool ok)
+    {
+        SetPhysicsProcess(false);
+        _world.ProcessMode = ProcessModeEnum.Disabled;
+        foreach (var child in AudioManager.Instance!.GetChildren())
+            if (child is AudioStreamPlayer player) player.Stop();
+        // Let the audio mixer release its playbacks before destroying the SceneTree.
+        ulong stop = Time.GetTicksMsec() + 150;
+        while (Time.GetTicksMsec() < stop)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
+    private void Press(Key key) => _world._UnhandledInput(new InputEventKey { Keycode = key, Pressed = true });
+}
+#endif

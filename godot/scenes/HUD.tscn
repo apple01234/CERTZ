@@ -1,7 +1,32 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/CombatHudController.cs" id="1_hud"]
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/VirtualTouchControls.cs" id="2_touch"]
+
+[sub_resource type="StyleBoxFlat" id="Panel_dark"]
+content_margin_left = 12.0
+content_margin_right = 12.0
+content_margin_top = 8.0
+content_margin_bottom = 8.0
+bg_color = Color(0.065, 0.07, 0.115, 0.91)
+border_width_bottom = 2
+border_color = Color(0.76, 0.58, 0.35, 0.75)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_left = 6
+corner_radius_bottom_right = 6
+
+[sub_resource type="StyleBoxFlat" id="Hp"]
+bg_color = Color(0.85, 0.25, 0.32, 1)
+
+[sub_resource type="StyleBoxFlat" id="Aura"]
+bg_color = Color(0.25, 0.75, 0.92, 1)
+
+[sub_resource type="StyleBoxFlat" id="Resonance"]
+bg_color = Color(1, 0.74, 0.3, 1)
+
+[sub_resource type="StyleBoxFlat" id="Track"]
+bg_color = Color(0.02, 0.02, 0.04, 1)
 
 [node name="CombatHud" type="Control"]
 layout_mode = 3
@@ -15,10 +40,11 @@ script = ExtResource("1_hud")
 
 [node name="TopLeft" type="PanelContainer" parent="."]
 layout_mode = 0
+theme_override_styles/panel = SubResource("Panel_dark")
 offset_left = 16.0
 offset_top = 16.0
-offset_right = 330.0
-offset_bottom = 148.0
+offset_right = 368.0
+offset_bottom = 132.0
 
 [node name="VBox" type="VBoxContainer" parent="TopLeft"]
 layout_mode = 2
@@ -26,6 +52,8 @@ theme_override_constants/separation = 5
 
 [node name="JobLabel" type="Label" parent="TopLeft/VBox"]
 layout_mode = 2
+text_overrun_behavior = 3
+theme_override_colors/font_color = Color(1, 0.83, 0.53, 1)
 text = "하루 [전사] · 무명의 고대검"
 
 [node name="HpLabel" type="Label" parent="TopLeft/VBox"]
@@ -37,18 +65,24 @@ custom_minimum_size = Vector2(0, 16)
 layout_mode = 2
 max_value = 220.0
 value = 220.0
+theme_override_styles/fill = SubResource("Hp")
+theme_override_styles/background = SubResource("Track")
 show_percentage = false
 
 [node name="AuraBar" type="ProgressBar" parent="TopLeft/VBox"]
 custom_minimum_size = Vector2(0, 10)
 layout_mode = 2
 value = 0.0
+theme_override_styles/fill = SubResource("Aura")
+theme_override_styles/background = SubResource("Track")
 show_percentage = false
 
 [node name="ResonanceBar" type="ProgressBar" parent="TopLeft/VBox"]
 custom_minimum_size = Vector2(0, 10)
 layout_mode = 2
 value = 0.0
+theme_override_styles/fill = SubResource("Resonance")
+theme_override_styles/background = SubResource("Track")
 show_percentage = false
 
 [node name="TopCenter" type="VBoxContainer" parent="."]
@@ -56,21 +90,27 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -260.0
+offset_left = -244.0
 offset_top = 14.0
-offset_right = 260.0
+offset_right = 244.0
 offset_bottom = 128.0
 grow_horizontal = 2
 theme_override_constants/separation = 6
 
 [node name="WaveLabel" type="Label" parent="TopCenter"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(1, 0.87, 0.57, 1)
+theme_override_colors/font_outline_color = Color(0.07, 0.05, 0.12, 0.94)
+theme_override_constants/outline_size = 6
+text_overrun_behavior = 3
 text = "웨이브 1 · 에델리오나 성채 복도"
 horizontal_alignment = 1
 
 [node name="BossPanel" type="PanelContainer" parent="TopCenter"]
 visible = false
 layout_mode = 2
+theme_override_styles/panel = SubResource("Panel_dark")
 
 [node name="VBox" type="VBoxContainer" parent="TopCenter/BossPanel"]
 layout_mode = 2
@@ -85,6 +125,8 @@ custom_minimum_size = Vector2(0, 18)
 layout_mode = 2
 max_value = 1800.0
 value = 1800.0
+theme_override_styles/fill = SubResource("Hp")
+theme_override_styles/background = SubResource("Track")
 show_percentage = false
 
 [node name="BossPattern" type="Label" parent="TopCenter/BossPanel/VBox"]
@@ -94,30 +136,39 @@ horizontal_alignment = 1
 
 [node name="TopRight" type="PanelContainer" parent="."]
 layout_mode = 1
+theme_override_styles/panel = SubResource("Panel_dark")
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -360.0
+offset_left = -384.0
 offset_top = 16.0
 offset_right = -16.0
 offset_bottom = 72.0
 grow_horizontal = 0
 
-[node name="RelicSummaryLabel" type="Label" parent="TopRight"]
+[node name="VBox" type="VBoxContainer" parent="TopRight"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RelicSummaryLabel" type="Label" parent="TopRight/VBox"]
+theme_override_font_sizes/font_size = 15
+max_lines_visible = 2
+text_overrun_behavior = 3
 layout_mode = 2
 text = "장착 유물 없음"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="BottomCenter" type="PanelContainer" parent="."]
 layout_mode = 1
+theme_override_styles/panel = SubResource("Panel_dark")
 anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -430.0
+offset_left = -404.0
 offset_top = -58.0
-offset_right = 430.0
+offset_right = 404.0
 offset_bottom = -16.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -129,30 +180,43 @@ alignment = 1
 
 [node name="Skill1" type="Label" parent="BottomCenter/Skills"]
 layout_mode = 2
+horizontal_alignment = 1
+size_flags_horizontal = 3
+text_overrun_behavior = 3
 text = "[Q] 열상 베기(출혈)"
 
 [node name="Skill2" type="Label" parent="BottomCenter/Skills"]
 layout_mode = 2
+horizontal_alignment = 1
+size_flags_horizontal = 3
+text_overrun_behavior = 3
 text = "[E] 별빛 낙인(낙인)"
 
 [node name="Skill3" type="Label" parent="BottomCenter/Skills"]
 layout_mode = 2
+horizontal_alignment = 1
+size_flags_horizontal = 3
+text_overrun_behavior = 3
 text = "[R] 공명 기폭(기폭)"
 
 [node name="Skill4" type="Label" parent="BottomCenter/Skills"]
 layout_mode = 2
+horizontal_alignment = 1
+size_flags_horizontal = 3
+text_overrun_behavior = 3
 text = "[F] 일섬(일섬)"
 
 [node name="SynergyBanner" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1
+theme_override_styles/panel = SubResource("Panel_dark")
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -210.0
-offset_top = 140.0
+offset_top = 218.0
 offset_right = 210.0
-offset_bottom = 204.0
+offset_bottom = 282.0
 grow_horizontal = 2
 
 [node name="VBox" type="VBoxContainer" parent="SynergyBanner"]
@@ -166,6 +230,7 @@ horizontal_alignment = 1
 
 [node name="Subtitle" type="Label" parent="SynergyBanner/VBox"]
 layout_mode = 2
+autowrap_mode = 3
 text = "출혈 × 낙인 기폭"
 horizontal_alignment = 1
 

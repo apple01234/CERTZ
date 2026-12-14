@@ -6,3 +6,8 @@ obj/
 build/
 *.tmp
 *.user
+
+# Imports are reproducible except for explicitly configured resources.
+*.import
+!assets/fonts/Galmuri11.woff2.import
+*.cs.uid

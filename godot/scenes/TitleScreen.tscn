@@ -1,6 +1,24 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/TitleScreenController.cs" id="1_title"]
+
+[sub_resource type="StyleBoxFlat" id="MenuBackground"]
+content_margin_left = 14
+content_margin_top = 14
+content_margin_right = 14
+content_margin_bottom = 14
+bg_color = Color(0.078, 0.044, 0.157, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.89, 0.73, 0.41, 0.78)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+shadow_size = 10
+shadow_color = Color(0.04, 0.02, 0.09, 0.42)
 
 [node name="TitleScreen" type="Control"]
 layout_mode = 3
@@ -11,106 +29,115 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_title")
 
-[node name="Backdrop" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-color = Color(0.08, 0.09, 0.14, 1)
+[node name="Poster" type="Node2D" parent="."]
 
-[node name="Center" type="CenterContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="Menu" type="PanelContainer" parent="."]
+custom_minimum_size = Vector2(390, 0)
+layout_mode = 0
+theme_override_styles/panel = SubResource("MenuBackground")
 
-[node name="VBox" type="VBoxContainer" parent="Center"]
-custom_minimum_size = Vector2(520, 0)
+[node name="Options" type="VBoxContainer" parent="Menu"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 9
 
-[node name="TitleLabel" type="Label" parent="Center/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 38
-text = "SERTZ — 무명의 고대검"
-horizontal_alignment = 1
-
-[node name="SubtitleLabel" type="Label" parent="Center/VBox"]
-layout_mode = 2
-text = "Godot 4.8 .NET 정본 리메이크 · 라일락 월드 · 그랜드 플레닛 · 스노리카"
-horizontal_alignment = 1
-
-[node name="RecordLabel" type="Label" parent="Center/VBox"]
-layout_mode = 2
-text = "최고 웨이브 0 · 발견 유물 0종"
-horizontal_alignment = 1
-
-[node name="StartButton" type="Button" parent="Center/VBox"]
-custom_minimum_size = Vector2(0, 48)
-layout_mode = 2
-text = "▶ 새 모험 시작 (하루 · 전사→버서커)"
-
-[node name="ContinueButton" type="Button" parent="Center/VBox"]
-custom_minimum_size = Vector2(0, 44)
+[node name="ContinueButton" type="Button" parent="Menu/Options"]
+custom_minimum_size = Vector2(0, 58)
 layout_mode = 2
 text = "이어하기"
+clip_text = true
 
-[node name="AccessibilityPanel" type="PanelContainer" parent="Center/VBox"]
+[node name="RecordLabel" type="Label" parent="Menu/Options"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.86, 0.65, 1)
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+clip_text = true
+
+[node name="StartButton" type="Button" parent="Menu/Options"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+text = "새 모험 시작"
+
+[node name="ArenaButton" type="Button" parent="Menu/Options"]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+text = "전투 수련"
+tooltip_text = "이야기와 별도로 네 차례의 수련 전투에 도전합니다."
+
+[node name="Footer" type="HBoxContainer" parent="Menu/Options"]
+layout_mode = 2
+theme_override_constants/separation = 9
+
+[node name="Settings" type="Button" parent="Menu/Options/Footer"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "조작과 설정"
+
+[node name="Quit" type="Button" parent="Menu/Options/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "종료"
+
+[node name="Settings" type="AcceptDialog" parent="."]
+title = "조작과 설정"
+ok_button_text = "닫기"
+visible = false
+exclusive = true
+transient = true
+
+[node name="Details" type="VBoxContainer" parent="Settings"]
+custom_minimum_size = Vector2(504, 0)
+theme_override_constants/separation = 14
+
+[node name="Controls" type="Label" parent="Settings/Details"]
+layout_mode = 2
+theme_override_constants/line_spacing = 8
+text = "WASD 이동     G 대화 · 조사 · 차원문     H 마을 귀환\nJ 또는 클릭 3단 공격     Space 회피     V 각성\nQ / E / R / F 스킬     C 물약\nM 이동 부적     K 전직     B 정비"
+
+[node name="Divider" type="HSeparator" parent="Settings/Details"]
 layout_mode = 2
 
-[node name="Margin" type="MarginContainer" parent="Center/VBox/AccessibilityPanel"]
+[node name="Grid" type="GridContainer" parent="Settings/Details"]
 layout_mode = 2
-theme_override_constants/margin_left = 14
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 12
-
-[node name="Grid" type="GridContainer" parent="Center/VBox/AccessibilityPanel/Margin"]
-layout_mode = 2
+theme_override_constants/v_separation = 8
 columns = 2
 
-[node name="ShakeLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+[node name="ShakeLabel" type="Label" parent="Settings/Details/Grid"]
 layout_mode = 2
-text = "화면 흔들림 강도 (%)"
+custom_minimum_size = Vector2(208, 0)
+text = "화면 흔들림"
 
-[node name="ShakeSlider" type="HSlider" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
-custom_minimum_size = Vector2(220, 0)
+[node name="ShakeSlider" type="HSlider" parent="Settings/Details/Grid"]
+custom_minimum_size = Vector2(236, 38)
 layout_mode = 2
-max_value = 100.0
 step = 5.0
 value = 100.0
 
-[node name="FlashLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+[node name="FlashLabel" type="Label" parent="Settings/Details/Grid"]
 layout_mode = 2
-text = "피격·시너지 섬광 강도 (%)"
+text = "피격 · 시너지 섬광"
 
-[node name="FlashSlider" type="HSlider" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
-custom_minimum_size = Vector2(220, 0)
+[node name="FlashSlider" type="HSlider" parent="Settings/Details/Grid"]
+custom_minimum_size = Vector2(236, 38)
 layout_mode = 2
-max_value = 100.0
 step = 5.0
 value = 100.0
 
-[node name="HitstopLabel" type="Label" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+[node name="HitstopLabel" type="Label" parent="Settings/Details/Grid"]
 layout_mode = 2
-text = "타격 히트스톱 연출"
+text = "타격 순간 멈춤"
 
-[node name="HitstopToggle" type="CheckButton" parent="Center/VBox/AccessibilityPanel/Margin/Grid"]
+[node name="HitstopToggle" type="CheckButton" parent="Settings/Details/Grid"]
 layout_mode = 2
 button_pressed = true
 text = "사용"
 
-[node name="ControlsHint" type="Label" parent="Center/VBox"]
-layout_mode = 2
-text = "조작: WASD 이동 · J/클릭 3단 콤보 · Space 회피 · Q/E/R/F 스킬 · V 각성 · G 포털 · M 이동부적 · K 전직 · B 정비 · C 물약"
-horizontal_alignment = 1
-autowrap_mode = 2
-
-[node name="QuitButton" type="Button" parent="Center/VBox"]
-custom_minimum_size = Vector2(0, 40)
-layout_mode = 2
-text = "종료"
+[node name="Overwrite" type="ConfirmationDialog" parent="."]
+title = "새 모험"
+visible = false
+exclusive = true
+transient = true
+dialog_text = "이 기기에 저장된 이야기 진행 기록을 덮어씁니다.\n처음부터 다시 시작할까요?"
+ok_button_text = "새로 시작"
+cancel_button_text = "돌아가기"

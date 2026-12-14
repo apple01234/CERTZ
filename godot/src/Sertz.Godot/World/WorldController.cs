@@ -2,6 +2,7 @@ using Godot;
 using Sertz.Core.Ai;
 using Sertz.Core.Narrative;
 using Sertz.Core.Relics;
+using Sertz.Core.Progression;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 using Sertz.Godot.Entities;
@@ -53,6 +54,11 @@ public partial class WorldController : Node2D
         _flashOverlay = GetNode<ColorRect>("OverlayLayer/FlashOverlay");
         _entityContainer = GetNode<Node2D>("Entities");
 
+        _dialogue.VisibilityChanged += () =>
+        {
+            _hud.Visible = !_dialogue.Visible;
+            if (_room != null && _dialogue.Visible) _room.Marker.Hide();
+        };
         _worldMenu = new WorldMenuOverlay();
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_worldMenu);
 
@@ -104,11 +110,12 @@ public partial class WorldController : Node2D
         }
 
         _hud.UpdateSkillCooldowns(_player.Swordsmanship);
+        if (_room != null && !_transitioning) Guide((float)delta);
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (GetTree().Paused || GameState.Instance?.RunMode != GameRunMode.StoryCampaign) return;
+        if (_transitioning || GetTree().Paused || GameState.Instance?.RunMode != GameRunMode.StoryCampaign) return;
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
 
         switch (key.Keycode)
@@ -143,7 +150,7 @@ public partial class WorldController : Node2D
     // ------------------------------------------------------------------
     // 정본 스토리 캠페인 모드 (116구역)
     // ------------------------------------------------------------------
-    private void LoadCampaignStage(string stageId, bool allowPrologueOpening = false)
+    private void LoadCampaignStage(string stageId, bool allowPrologueOpening = false, bool returning = false)
     {
         var gs = GameState.Instance;
         var catalog = gs?.Catalog;
@@ -162,7 +169,7 @@ public partial class WorldController : Node2D
         _player.GlobalPosition = Vector2.Zero;
 
         gs.Progression.EnterStage(stage.Id);
-        ApplyStageTerrain(stage.Terrain, stage.BgColor);
+        PrepareRoom(gs, stage, returning);
 
         string header = StoryProgressionEngine.FormatStageBadge(stage);
         gs.AdvanceWave(Math.Max(1, stage.ChapterNumber), header);
@@ -182,12 +189,7 @@ public partial class WorldController : Node2D
                     opening.Choices,
                     opening.Prompt,
                     opening.ChoiceAfter,
-                    choiceId =>
-                    {
-                        gs.Progression.RecordChoice(opening.ChoiceKey, choiceId);
-                        gs.Progression.MarkPrologueCompleted();
-                        gs.SaveCampaignProgress();
-                    },
+                    choiceId => gs.Progression.RecordChoice(opening.ChoiceKey, choiceId),
                     () =>
                     {
                         gs.Progression.MarkPrologueCompleted();
@@ -216,6 +218,21 @@ public partial class WorldController : Node2D
     {
         var gs = GameState.Instance;
         if (gs is null || gs.Catalog is null) return;
+
+        if (_room != null)
+        {
+            gs.Progression.EvaluatePassiveQuests(gs.Catalog, stage.Id);
+            gs.NotifyProgressionChanged();
+            gs.SaveCampaignProgress();
+            if (stage.Id is StoryProgressionEngine.LilacStartId or CharacterProgression.TrainingGround
+                || stage.EnemyRoles.Count == 0 && !stage.IsBoss
+                || stage.IsBoss && gs.Progression.AreCombatQuestsCleared(gs.Catalog, stage.Id))
+            {
+                if (LessonId(gs.Progression) == "mission") SpawnRat();
+                RefreshCampaignHud();
+                return;
+            }
+        }
 
         if (stage.IsVillage)
         {
@@ -263,7 +280,15 @@ public partial class WorldController : Node2D
         for (int i = 0; i < roles.Count; i++)
         {
             var archetype = ParseArchetype(roles[i]);
-            SpawnEnemy(archetype, offsets[i % offsets.Length], level, isBossSummon: false);
+            var offset = offsets[i % offsets.Length];
+            if (_room != null)
+            {
+                var position = _room.SafePoint(_room.Focus + offset * .55f);
+                if (position.DistanceTo(_player.Position) < 140)
+                    position = _room.SafePoint(_room.Exit + offset * .4f);
+                offset = position - _player.Position;
+            }
+            SpawnEnemy(archetype, offset, level, isBossSummon: false);
         }
     }
 
@@ -277,7 +302,7 @@ public partial class WorldController : Node2D
             if (stage.BossKey == "dio")
             {
                 var dio = _bossDioScene.Instantiate<BossDio2D>();
-                dio.GlobalPosition = _player.GlobalPosition + new Vector2(360, 0);
+                dio.GlobalPosition = _room?.Focus ?? _player.GlobalPosition + new Vector2(360, 0);
                 dio.BossStatsChanged += _hud.UpdateBossStats;
                 dio.Phase2Entered += () =>
                 {
@@ -430,13 +455,15 @@ public partial class WorldController : Node2D
             cleared
         );
 
+        if (_room != null) questSummary = RoomObjective(gs, cleared);
         _hud.UpdateCampaignHud(questSummary, preview, showCampaignControls: true);
     }
 
     private void OnForwardPortalPressed()
     {
         var gs = GameState.Instance;
-        if (gs is null || gs.Catalog is null || _currentStage is null || _inTrainingExpedition) return;
+        if (gs is null || gs.Catalog is null || _currentStage is null || _inTrainingExpedition || _transitioning) return;
+        if (_room != null && !AtExit(gs, _currentStage)) return;
 
         bool cleared = gs.Progression.AreCombatQuestsCleared(gs.Catalog, _currentStage.Id);
         var preview = StoryProgressionEngine.GetForwardPortalPreview(
@@ -452,8 +479,9 @@ public partial class WorldController : Node2D
         }
 
         gs.Progression.RecordDialogueCompleted(gs.Catalog, _currentStage.Id);
+        gs.NotifyProgressionChanged();
         gs.SaveCampaignProgress();
-        LoadCampaignStage(preview.DestinationId);
+        CrossGate(preview.DestinationId, false);
     }
 
     private void OnReturnToNearestVillage()
@@ -585,6 +613,11 @@ public partial class WorldController : Node2D
         var actor = _enemyScene.Instantiate<EnemyActor2D>();
         actor.Configure(archetype, level, isBossSummon);
         actor.GlobalPosition = _player.GlobalPosition + offsetFromPlayer;
+        if (_room != null)
+        {
+            actor.GlobalPosition = _room.SafePoint(actor.GlobalPosition);
+            actor.ThoughtSkin = _currentStage?.ChapterNumber == 2;
+        }
         actor.Defeated += OnEnemyDefeated;
         _entityContainer.AddChild(actor);
         if (!isBossSummon) _aliveEnemies++;
@@ -628,7 +661,8 @@ public partial class WorldController : Node2D
                 if (_aliveEnemies == 0)
                 {
                     _player.HealBetweenWaves(0.35);
-                    if (gs.Progression.AreCombatQuestsCleared(gs.Catalog, _currentStage.Id))
+                    if (gs.Progression.AreCombatQuestsCleared(gs.Catalog, _currentStage.Id)
+                        || gs.Progression.CanDrawSword(gs.Catalog))
                     {
                         gs.SaveCampaignProgress();
                         RefreshCampaignHud();
@@ -741,6 +775,7 @@ public partial class WorldController : Node2D
     {
         _activeStoryBoss = null;
         _aliveEnemies = 0;
+        ResetRoom();
         foreach (Node child in _entityContainer.GetChildren())
         {
             if (child != _player)

@@ -9,7 +9,7 @@ namespace Sertz.Godot.Ui;
 /// 게임 전용 최소 정보 전투 HUD + 정본 캠페인 액션 바:
 /// - 좌측 상단: HP·보호막·검기/공명·직업/레벨·골드
 /// - 중앙 상단: 현재 정본 구역명·퀘스트 요약·보스 바
-/// - 우측 상단: 보유 유물 + 이동 부적(M)/전직·정비(J)/HP물약(1)/마을 복귀(H)/다음 구역 포털(G)
+/// - 우측 상단: 보유 유물 + 이동 부적(M)/전직(K)/정비(B)/HP물약(C)/마을 복귀(H)/다음 구역 포털(G)
 /// - 하단 중앙: 현재 직업 4스킬 쿨타임
 /// </summary>
 public partial class CombatHudController : Control
@@ -47,6 +47,7 @@ public partial class CombatHudController : Control
     // 정본 캠페인용 동적 UI (씬 깨짐 없이 자동 부착)
     private Label _questSummaryLabel = null!;
     private Button _portalButton = null!;
+    private string _portalLabel = "", _interaction = "";
     private Button _potionButton = null!;
     private HBoxContainer _campaignActionRow = null!;
 
@@ -58,7 +59,7 @@ public partial class CombatHudController : Control
         _resonanceBar = GetNode<ProgressBar>("TopLeft/VBox/ResonanceBar");
         _jobLabel = GetNode<Label>("TopLeft/VBox/JobLabel");
         _waveLabel = GetNode<Label>("TopCenter/WaveLabel");
-        _relicSummaryLabel = GetNode<Label>("TopRight/RelicSummaryLabel");
+        _relicSummaryLabel = GetNode<Label>("TopRight/VBox/RelicSummaryLabel");
 
         _skill1Label = GetNode<Label>("BottomCenter/Skills/Skill1");
         _skill2Label = GetNode<Label>("BottomCenter/Skills/Skill2");
@@ -81,7 +82,7 @@ public partial class CombatHudController : Control
 
         if (GameState.Instance is not null)
         {
-            GameState.Instance.WaveChanged += (_, title) => _waveLabel.Text = title;
+            GameState.Instance.WaveChanged += SetWave;
             GameState.Instance.SynergyTriggered += OnSynergyTriggered;
             GameState.Instance.RelicProfileUpdated += RefreshRelicSummary;
             GameState.Instance.ProgressionUpdated += RefreshCampaignBar;
@@ -91,52 +92,69 @@ public partial class CombatHudController : Control
         RefreshCampaignBar();
     }
 
+    private void SetWave(int number, string title) => _waveLabel.Text = title;
+
+    public override void _ExitTree()
+    {
+        if (GameState.Instance is not { } gs) return;
+        gs.WaveChanged -= SetWave;
+        gs.SynergyTriggered -= OnSynergyTriggered;
+        gs.RelicProfileUpdated -= RefreshRelicSummary;
+        gs.ProgressionUpdated -= RefreshCampaignBar;
+    }
+
     private void BuildCampaignBar()
     {
         var topCenter = GetNode<VBoxContainer>("TopCenter");
         _questSummaryLabel = new Label
         {
             HorizontalAlignment = HorizontalAlignment.Center,
-            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MaxLinesVisible = 2,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
+        _questSummaryLabel.AddThemeConstantOverride("outline_size", 5);
+        _questSummaryLabel.AddThemeColorOverride("font_outline_color", new Color("151321"));
         topCenter.AddChild(_questSummaryLabel);
         topCenter.MoveChild(_questSummaryLabel, 1);
 
         _portalButton = new Button
         {
-            Text = "→ 다음 구역",
+            FocusMode = FocusModeEnum.None,
+            ClipText = true,
             Visible = false,
-            CustomMinimumSize = new Vector2(260, 34),
+            CustomMinimumSize = new Vector2(360, 46),
             SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
         };
         _portalButton.Pressed += () => ForwardPortalButtonPressed?.Invoke();
         topCenter.AddChild(_portalButton);
         topCenter.MoveChild(_portalButton, 2);
 
-        var topRight = GetNode<VBoxContainer>("TopRight");
+        var topRight = GetNode<VBoxContainer>("TopRight/VBox");
         _campaignActionRow = new HBoxContainer();
         _campaignActionRow.AddThemeConstantOverride("separation", 6);
         topRight.AddChild(_campaignActionRow);
 
-        var warpBtn = new Button { Text = "이동(M)" };
-        warpBtn.Pressed += () => WarpButtonPressed?.Invoke();
-        _campaignActionRow.AddChild(warpBtn);
+        Button ActionButton(string label, Action pressed)
+        {
+            var button = new Button
+            {
+                Text = label,
+                FocusMode = FocusModeEnum.None,
+                CustomMinimumSize = new Vector2(0, 48),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
+            button.AddThemeFontSizeOverride("font_size", 15);
+            button.Pressed += pressed;
+            _campaignActionRow.AddChild(button);
+            return button;
+        }
 
-        var jobBtn = new Button { Text = "전직(K)" };
-        jobBtn.Pressed += () => JobMenuButtonPressed?.Invoke();
-        _campaignActionRow.AddChild(jobBtn);
-
-        var gearBtn = new Button { Text = "정비(B)" };
-        gearBtn.Pressed += () => GearMenuButtonPressed?.Invoke();
-        _campaignActionRow.AddChild(gearBtn);
-
-        _potionButton = new Button { Text = "물약(C)" };
-        _potionButton.Pressed += () => PotionButtonPressed?.Invoke();
-        _campaignActionRow.AddChild(_potionButton);
-
-        var villageBtn = new Button { Text = "마을(H)" };
-        villageBtn.Pressed += () => VillageReturnButtonPressed?.Invoke();
-        _campaignActionRow.AddChild(villageBtn);
+        ActionButton("이동 M", () => WarpButtonPressed?.Invoke());
+        ActionButton("전직 K", () => JobMenuButtonPressed?.Invoke());
+        ActionButton("정비 B", () => GearMenuButtonPressed?.Invoke());
+        _potionButton = ActionButton("물약 C", () => PotionButtonPressed?.Invoke());
+        ActionButton("마을 H", () => VillageReturnButtonPressed?.Invoke());
     }
 
     public override void _Process(double delta)
@@ -196,11 +214,27 @@ public partial class CombatHudController : Control
         _questSummaryLabel.Visible = showCampaignControls && !string.IsNullOrEmpty(questSummary);
         _questSummaryLabel.Text = questSummary;
 
-        _portalButton.Visible = showCampaignControls && !string.IsNullOrEmpty(portalPreview.DestinationId);
-        _portalButton.Text = portalPreview.IsLocked ? portalPreview.Label : $"[G] {portalPreview.Label}";
-        _portalButton.Disabled = portalPreview.IsLocked;
-
+        _portalLabel = string.IsNullOrEmpty(portalPreview.DestinationId)
+            ? ""
+            : portalPreview.Label.Replace(" (구역 목표 완료 필요)", "");
+        _portalButton.TooltipText = portalPreview.IsLocked ? portalPreview.LockReason : portalPreview.Label;
+        RefreshInteraction();
         RefreshCampaignBar();
+    }
+
+    public void SetInteraction(string label)
+    {
+        if (label == _interaction) return;
+        _interaction = label;
+        RefreshInteraction();
+    }
+
+    private void RefreshInteraction()
+    {
+        // The same button talks to characters even while the route is locked.
+        string label = _interaction.Length == 0 ? _portalLabel : _interaction;
+        _portalButton.Visible = _campaignActionRow.Visible && label.Length != 0;
+        _portalButton.Text = $"[G]  {label}";
     }
 
     public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen)
@@ -234,20 +268,20 @@ public partial class CombatHudController : Control
         var relics = GameState.Instance?.EquippedRelics;
         if (relics is null || relics.Count == 0)
         {
-            _relicSummaryLabel.Text = "유물: 없음 (구역 완료 시 3지선다 선택)";
+            _relicSummaryLabel.Text = "유물  ·  구역을 마치면 하나를 선택하세요";
             return;
         }
 
         var profile = GameState.Instance!.BuildProfile;
         string names = string.Join(" · ", relics.Select(r => r.Name));
-        _relicSummaryLabel.Text = $"유물({relics.Count}) ×{profile.MultiplicativeDamage:0.00} : {names}";
+        _relicSummaryLabel.Text = $"유물 {relics.Count}  ×{profile.MultiplicativeDamage:0.00}  ·  {names}";
     }
 
     private void RefreshCampaignBar()
     {
         if (_potionButton is null) return;
         int hpPots = GameState.Instance?.Progression.HpPotions ?? 0;
-        _potionButton.Text = $"물약({hpPots})";
+        _potionButton.Text = $"물약 C ×{hpPots}";
         _potionButton.Disabled = hpPots <= 0;
     }
 
