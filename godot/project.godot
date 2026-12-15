@@ -37,6 +37,9 @@ ControllerIcons="*res://addons/controller_icons/ControllerIcons.gd"
 DialogueManager="*res://addons/dialogue_manager/dialogue_manager.gd"
 LitManager="*res://addons/lit/runtime/lit_manager.gd"
 PhantomCameraManager="*res://addons/phantom_camera/scripts/managers/phantom_camera_manager.gd"
+SertzDebugConsole="*res://src/Sertz.Godot/Autoload/SertzDebugConsole.gd"
+SoundManager="*res://addons/sound_manager/sound_manager.gd"
+LimboConsole="*res://addons/limbo_console/limbo_console.gd"
 
 [display]
 
@@ -52,7 +55,7 @@ project/assembly_name="Sertz.Godot"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/AsepriteWizard/plugin.cfg", "res://addons/GD-Sync/plugin.cfg", "res://addons/at-icons/plugin.cfg", "res://addons/better-terrain/plugin.cfg", "res://addons/controller_icons/plugin.cfg", "res://addons/dialogue_manager/plugin.cfg", "res://addons/godot_mcp/plugin.cfg", "res://addons/lens_effects/plugin.cfg", "res://addons/lit/plugin.cfg", "res://addons/phantom_camera/plugin.cfg", "res://addons/rmsmartshape/plugin.cfg", "res://addons/rubonnek.inventory_manager/plugin.cfg", "res://addons/script_splitter/plugin.cfg")
+enabled=PackedStringArray("res://addons/AsepriteWizard/plugin.cfg", "res://addons/GD-Sync/plugin.cfg", "res://addons/at-icons/plugin.cfg", "res://addons/better-terrain/plugin.cfg", "res://addons/controller_icons/plugin.cfg", "res://addons/dialogue_manager/plugin.cfg", "res://addons/godot_mcp/plugin.cfg", "res://addons/lens_effects/plugin.cfg", "res://addons/lit/plugin.cfg", "res://addons/phantom_camera/plugin.cfg", "res://addons/rmsmartshape/plugin.cfg", "res://addons/rubonnek.inventory_manager/plugin.cfg", "res://addons/script_splitter/plugin.cfg", "res://addons/beehave/plugin.cfg", "res://addons/godot_state_charts/plugin.cfg", "res://addons/sound_manager/plugin.cfg", "res://addons/gdUnit4/plugin.cfg", "res://addons/limbo_console/plugin.cfg", "res://addons/antialiased_line2d/plugin.cfg")
 
 [gui]
 
