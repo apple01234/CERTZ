@@ -1,0 +1,16 @@
+{
+  "_comment": "SERTZ — 기억의 서약 C++ 자체 엔진 설정 (엔진 튜닝 + 스프라이트 아틀라스 애니메이션 + 타일맵/충돌 편집, F2 에디터에서 저장 가능)",
+  "moveSpeedPct": 100,
+  "damagePct": 100,
+  "animSpeedPct": 100,
+  "spriteScalePct": 100,
+  "cameraSmoothPct": 100,
+  "shakeScalePct": 100,
+  "bossHpPct": 100,
+  "cooldownPct": 100,
+  "dashGhosts": 1,
+  "atlasDebug": 0,
+  "animClips": {},
+  "tileMods": {},
+  "cellMods": {}
+}

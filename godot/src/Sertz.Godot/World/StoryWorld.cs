@@ -296,13 +296,35 @@ public partial class StoryWorld : Node2D
             }));
             return;
         }
-        var region = Regions[prop.Key];
-        var sprite = new Sprite2D
+        string? propAsset = ResolveDedicatedPropAsset(prop.Key, point);
+        Sprite2D sprite;
+        Vector2 texSize;
+        if (propAsset is not null && ResourceLoader.Exists(propAsset))
         {
-            Texture = GD.Load<Texture2D>(Art + (prop.Key == "oak" ? "objects.png" : "Overworld.png")),
-            RegionEnabled = true, RegionRect = region, SelfModulate = tint,
-            Offset = Vector2.Up * region.Size.Y / 2, Position = point, Scale = Vector2.One * prop.Width / region.Size.X
-        };
+            var tex = GD.Load<Texture2D>(propAsset);
+            texSize = tex.GetSize();
+            sprite = new Sprite2D
+            {
+                Texture = tex,
+                TextureFilter = TextureFilterEnum.Nearest,
+                SelfModulate = tint,
+                Offset = Vector2.Up * texSize.Y / 2f,
+                Position = point,
+                Scale = Vector2.One * (prop.Width / Math.Max(1f, texSize.X)),
+            };
+        }
+        else
+        {
+            var region = Regions[prop.Key];
+            texSize = region.Size;
+            sprite = new Sprite2D
+            {
+                Texture = GD.Load<Texture2D>(Art + (prop.Key == "oak" ? "objects.png" : "Overworld.png")),
+                TextureFilter = TextureFilterEnum.Nearest,
+                RegionEnabled = true, RegionRect = region, SelfModulate = tint,
+                Offset = Vector2.Up * region.Size.Y / 2, Position = point, Scale = Vector2.One * prop.Width / region.Size.X
+            };
+        }
         if (prop.Key is "house" or "tree" or "oak" or "tower")
         {
             AddChild(new Sprite2D
@@ -313,9 +335,9 @@ public partial class StoryWorld : Node2D
             });
         }
         AddChild(sprite);
-        var footprint = new Rect2(point + (sprite.Offset - region.Size / 2) * sprite.Scale, region.Size * sprite.Scale);
+        var footprint = new Rect2(point + (sprite.Offset - texSize / 2) * sprite.Scale, texSize * sprite.Scale);
         if (prop.Width >= 85 && _floor.Exists(cell => cell.Grow(Clearance).Intersects(footprint)))
-            FadeRoof(sprite);
+            FadeRoof(sprite, texSize);
     }
 
     private Sprite2D Icon(string name, int width)
@@ -355,13 +377,73 @@ public partial class StoryWorld : Node2D
     }
 
     // Village roofs extend past the blocked cells and over the northern alley.
-    private static void FadeRoof(Sprite2D sprite)
+    private static string? ResolveDedicatedPropAsset(string key, Vector2 point)
+    {
+        int hash = Math.Abs((int)MathF.Round(point.X * 13f + point.Y * 7f));
+        string[]? pool = key switch
+        {
+            "house" => [
+                "res://Props/Houses/Sprites/house_01.png",
+                "res://Props/Houses/Sprites/house_02.png",
+                "res://assets/phaser_objects/town/obj_town_shop_black.png",
+                "res://Props/Houses/Sprites/house_03.png",
+            ],
+            "stall" => [
+                "res://assets/phaser_objects/town/obj_town_stall_stripe.png",
+                "res://assets/phaser_objects/town/obj_town_shop_black.png",
+            ],
+            "tree" => [
+                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
+                "res://assets/phaser_objects/forest/obj_forest_tree_pink.png",
+                "res://Props/Trees/Sprites/tree_01.png",
+                "res://Props/Trees/Sprites/tree_02.png",
+            ],
+            "oak" => [
+                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
+                "res://assets/phaser_objects/forest/obj_forest_bush_tall.png",
+                "res://Props/Trees/Sprites/tree_04.png",
+            ],
+            "crate" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_chest.png",
+                "res://Props/Crates/Sprites/crate_01.png",
+                "res://Props/Crates/Sprites/crate_02.png",
+            ],
+            "barrel" => [
+                "res://assets/phaser_objects/town/obj_town_barrel.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_barrel.png",
+                "res://Props/Barrels/Sprites/barrel_01.png",
+            ],
+            "rocks" => [
+                "res://assets/phaser_objects/forest/obj_forest_rock.png",
+                "res://assets/phaser_objects/forest/obj_forest_rock_monument.png",
+                "res://Props/Rocks/Sprites/rock_01.png",
+            ],
+            "planter" => [
+                "res://assets/phaser_objects/town/obj_town_planter.png",
+                "res://assets/phaser_objects/town/obj_town_bench.png",
+                "res://Props/Potted plants/Sprites/potted_plant_01.png",
+            ],
+            "produce" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_jar.png",
+                "res://assets/phaser_objects/town/obj_town_barrel.png",
+                "res://Props/Pots/Sprites/pot_01.png",
+            ],
+            "statue" => [
+                "res://assets/phaser_objects/forest/obj_forest_rock_monument.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_throne.png",
+            ],
+            _ => null,
+        };
+        return pool is null ? null : pool[hash % pool.Length];
+    }
+
+    private static void FadeRoof(Sprite2D sprite, Vector2 texSize)
     {
         var roof = new Area2D
         {
             CollisionLayer = 0, CollisionMask = 2 | 4, Monitorable = false, Position = sprite.Offset
         };
-        roof.AddChild(new CollisionShape2D { Shape = new RectangleShape2D { Size = sprite.RegionRect.Size } });
+        roof.AddChild(new CollisionShape2D { Shape = new RectangleShape2D { Size = texSize } });
         int occupants = 0;
         var initial = sprite.SelfModulate;
         roof.BodyEntered += _ =>

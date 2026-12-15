@@ -49,6 +49,9 @@ public partial class CombatHudController : Control
     private Label _synergyTitleLabel = null!;
     private Label _synergySubLabel = null!;
     private float _bannerTimer;
+    private Label? _comboLabel;
+    private int _comboCount;
+    private float _comboDecayTimer;
 
     private Label _questSummaryLabel = null!;
     private Button _portalButton = null!;
@@ -87,6 +90,7 @@ public partial class CombatHudController : Control
 
         UpgradeFantasyHudChrome();
         BuildCampaignBar();
+        BuildComboCounter();
         RefreshControllerIcons();
 
         var ci = ControllerIconHelper.GetAutoload(this);
@@ -217,10 +221,10 @@ public partial class CombatHudController : Control
 
         (Label Label, string Action, Color Accent, string ArtPath)[] defs =
         [
-            (_skill1Label, "skill_1", new Color("ff6b4a"), "res://assets/ui/skill_crimson.jpg"),
-            (_skill2Label, "skill_2", new Color("5ad2ff"), "res://assets/ui/skill_starlight.jpg"),
-            (_skill3Label, "skill_3", new Color("c77dff"), "res://assets/ui/skill_resonance.jpg"),
-            (_skill4Label, "skill_4", new Color("ffd166"), "res://assets/ui/skill_issen.jpg"),
+            (_skill1Label, "skill_1", new Color("ff6b4a"), "res://assets/ui/phaser_skill_crimson.webp"),
+            (_skill2Label, "skill_2", new Color("5ad2ff"), "res://assets/ui/phaser_skill_starlight.webp"),
+            (_skill3Label, "skill_3", new Color("c77dff"), "res://assets/ui/phaser_skill_resonance.webp"),
+            (_skill4Label, "skill_4", new Color("ffd166"), "res://assets/ui/phaser_skill_issen.webp"),
         ];
 
         foreach (var (lbl, action, accent, artPath) in defs)
@@ -244,6 +248,7 @@ public partial class CombatHudController : Control
             };
             var artRect = new TextureRect
             {
+                TextureFilter = TextureFilterEnum.Nearest,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
                 MouseFilter = MouseFilterEnum.Ignore,
@@ -368,6 +373,15 @@ public partial class CombatHudController : Control
 
     public override void _Process(double delta)
     {
+        if (_comboDecayTimer > 0f)
+        {
+            _comboDecayTimer -= (float)delta;
+            if (_comboDecayTimer <= 0f && _comboLabel is not null)
+            {
+                _comboCount = 0;
+                _comboLabel.Visible = false;
+            }
+        }
         if (_bannerTimer > 0f)
         {
             _bannerTimer -= (float)delta;
@@ -539,5 +553,39 @@ public partial class CombatHudController : Control
         btn.AddThemeStyleboxOverride("focus", hover);
         btn.AddThemeColorOverride("font_color", new Color("f4f6ff"));
         btn.AddThemeColorOverride("font_hover_color", new Color("ffe48a"));
+    }
+
+    private void BuildComboCounter()
+    {
+        _comboLabel = new Label
+        {
+            Visible = false,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _comboLabel.SetAnchorsPreset(LayoutPreset.TopRight);
+        _comboLabel.OffsetLeft = -260;
+        _comboLabel.OffsetTop = 128;
+        _comboLabel.OffsetRight = -24;
+        _comboLabel.OffsetBottom = 180;
+        _comboLabel.AddThemeFontSizeOverride("font_size", 32);
+        _comboLabel.AddThemeColorOverride("font_color", new Color("ffe168"));
+        _comboLabel.AddThemeColorOverride("font_outline_color", new Color("1a0a1e"));
+        _comboLabel.AddThemeConstantOverride("outline_size", 7);
+        AddChild(_comboLabel);
+    }
+
+    public void RegisterComboHit(bool isCritical)
+    {
+        if (_comboLabel is null) return;
+        _comboCount++;
+        _comboDecayTimer = 3.5f;
+        _comboLabel.Visible = true;
+        _comboLabel.Text = _comboCount >= 25 ? $"{_comboCount} HITS! ★" : $"{_comboCount} HITS!";
+        Color col = _comboCount >= 25 ? new Color("ff5c7c") : (_comboCount >= 10 || isCritical ? new Color("ffd166") : new Color("fff7e0"));
+        _comboLabel.AddThemeColorOverride("font_color", col);
+        _comboLabel.Scale = new Vector2(1.26f, 1.26f);
+        var tw = _comboLabel.CreateTween();
+        tw.TweenProperty(_comboLabel, "scale", Vector2.One, 0.14f);
     }
 }

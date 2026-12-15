@@ -18,6 +18,10 @@ namespace Sertz.Godot.World;
 /// </summary>
 public partial class WorldController : Node2D
 {
+    private readonly EndgameChallengeEngine _endgame = new();
+    private bool _inInfiniteTower;
+    private bool _inBossRush;
+    private Label? _perfOverlay;
     private PackedScene _enemyScene = null!;
     private PackedScene _bossDioScene = null!;
 
@@ -45,6 +49,8 @@ public partial class WorldController : Node2D
     private int _aliveEnemies;
     private int _draftIndex;
     private float _flashAlpha;
+    private ulong _hitstopEndUsec;
+    private Node2D? _stageDecor;
     private bool _runEnded;
     private bool _inTrainingExpedition;
     private TrainingRegionDefinition? _activeTraining;
@@ -121,6 +127,7 @@ public partial class WorldController : Node2D
         _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", "검기 +25 · 공명 +20 · 반격 강화");
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
+        _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
 
         _relicDraft.RelicChosen += OnRelicChosen;
 
@@ -159,8 +166,19 @@ public partial class WorldController : Node2D
         }
     }
 
+    public override void _ExitTree()
+    {
+        Engine.TimeScale = 1.0;
+    }
+
     public override void _Process(double delta)
     {
+        if (_hitstopEndUsec > 0 && Time.GetTicksUsec() >= _hitstopEndUsec)
+        {
+            _hitstopEndUsec = 0;
+            Engine.TimeScale = 1.0;
+        }
+
         if (_flashAlpha > 0.001f)
         {
             _flashAlpha = Mathf.Max(0f, _flashAlpha - (float)delta * 3.5f);
@@ -168,6 +186,14 @@ public partial class WorldController : Node2D
         }
 
         if (_mercyCooldown > 0f) _mercyCooldown = Mathf.Max(0f, _mercyCooldown - (float)delta);
+        if (_perfOverlay is not null && _perfOverlay.Visible)
+        {
+            double fps = Engine.GetFramesPerSecond();
+            double ms = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+            int nodes = (int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+            int relics = GameState.Instance?.BuildProfile?.Equipped.Count ?? 0;
+            _perfOverlay.Text = $"FPS {fps:F0} ({ms:F1}ms) | Nodes {nodes} | 티어:[{_endgame.CurrentTier.Name}] | 탑:{_endgame.TowerFloor}층(최고{_endgame.TowerBestFloor}) | 유물:{relics} | [F6]탑 [F7]보스러시 [F8]티어 [F9]숨김";
+        }
         _hud.UpdateSkillCooldowns(_player.Swordsmanship);
         if (_room != null && !_transitioning) Guide((float)delta);
         if (_currentStage is not null)
@@ -226,6 +252,28 @@ public partial class WorldController : Node2D
                 break;
             case Key.P:
                 _mmoSocial.Open(0);
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F6:
+                StartInfiniteTowerFloor();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F7:
+                StartBossRushEncounter();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F8:
+                var nextTier = _endgame.CycleWorldTier();
+                _hud.ShowSynergyBanner($"월드 티어: [{nextTier.Name}]", $"적 체력 ×{nextTier.HpMultiplier:F1} · 보상 ×{nextTier.RewardMultiplier:F1}");
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F9:
+                TogglePerfOverlay();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F10:
+                string accName = _player.CycleAccessory();
+                _hud.ShowSynergyBanner($"외형 장착: {accName}", "[F10] 키로 망토 · 날개 · 왕관 · 헤일로 전환");
                 GetViewport().SetInputAsHandled();
                 break;
             case Key.Enter:
@@ -666,13 +714,121 @@ public partial class WorldController : Node2D
 
     private void ApplyStageTerrain(string terrainKey, string bgHex)
     {
-        string path = $"res://assets/tiles/terrain_{terrainKey}.png";
-        if (ResourceLoader.Exists(path))
+        string phaserGround = terrainKey switch
         {
-            _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(path);
+            "forest" => "res://assets/tiles/ground_forest.png",
+            "grass" => "res://assets/tiles/ground_meadow.png",
+            "earth" or "wood" => "res://assets/tiles/ground_dirt.png",
+            "castle" or "machine" => "res://assets/tiles/ground_slate.png",
+            "ruin" or "rock" => "res://assets/tiles/ground_cavern.png",
+            "astral" or "water" => "res://assets/tiles/ground_violet.png",
+            "snow" => "res://assets/tiles/ground_snow.png",
+            "sand" => "res://assets/tiles/ground_sand.png",
+            "volcano" => "res://assets/tiles/ground_lava.png",
+            _ => "res://assets/tiles/ground_ash.png",
+        };
+        string fallbackPath = $"res://assets/tiles/terrain_{terrainKey}.png";
+        string chosen = ResourceLoader.Exists(phaserGround) ? phaserGround : fallbackPath;
+        if (ResourceLoader.Exists(chosen))
+        {
+            _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(chosen);
         }
+        _arenaFloor.TextureFilter = TextureFilterEnum.Nearest;
         _arenaFloor.Modulate = new Color(0.88f, 0.88f, 0.92f);
         RenderingServer.SetDefaultClearColor(Color.FromHtml(bgHex));
+        PopulateArenaProps(terrainKey);
+    }
+
+    private void ClearStageDecor()
+    {
+        if (_stageDecor is not null && GodotObject.IsInstanceValid(_stageDecor))
+        {
+            _stageDecor.QueueFree();
+        }
+        _stageDecor = null;
+    }
+
+    private void PopulateArenaProps(string terrainKey)
+    {
+        ClearStageDecor();
+        _stageDecor = new Node2D { Name = "StageDecor", YSortEnabled = true, TextureFilter = TextureFilterEnum.Nearest };
+        _entityContainer.AddChild(_stageDecor);
+
+        string[] primary = terrainKey switch
+        {
+            "forest" or "grass" or "earth" => [
+                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
+                "res://assets/phaser_objects/forest/obj_forest_tree_pink.png",
+                "res://assets/phaser_objects/forest/obj_forest_rock_monument.png",
+                "res://assets/phaser_objects/forest/obj_forest_bush_tall.png",
+                "res://Props/Houses/Sprites/house_01.png",
+            ],
+            "castle" or "ruin" or "astral" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_throne.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_bookshelf.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_pentagram.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_chest.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_torch.png",
+            ],
+            "sand" or "volcano" or "rock" or "machine" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_anvil.png",
+                "res://assets/phaser_objects/forest/obj_forest_tree_dried.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_grave.png",
+                "res://assets/phaser_objects/forest/obj_forest_rock.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_torch.png",
+            ],
+            _ => [
+                "res://assets/phaser_objects/town/obj_town_shop_black.png",
+                "res://assets/phaser_objects/town/obj_town_stall_stripe.png",
+                "res://assets/phaser_objects/town/obj_town_bench.png",
+                "res://assets/phaser_objects/town/obj_town_planter.png",
+                "res://Props/Trees/Sprites/tree_03.png",
+            ],
+        };
+
+        string[] accents = [
+            "res://assets/phaser_objects/town/obj_town_barrel.png",
+            "res://assets/phaser_objects/dungeon/obj_dungeon_jar.png",
+            "res://assets/phaser_objects/forest/obj_forest_bush.png",
+            "res://assets/phaser_objects/dungeon/obj_dungeon_candle.png",
+            "res://assets/phaser_objects/forest/obj_forest_sign.png",
+        ];
+
+        int seed = Math.Abs(terrainKey.GetHashCode());
+        for (int i = 0; i < 18; i++)
+        {
+            float angle = (MathF.Tau / 18f) * i + ((seed + i * 19) % 7 - 3) * 0.04f;
+            float radius = 500f + ((seed + i * 37) % 240);
+            Vector2 pos = new Vector2(MathF.Cos(angle) * radius * 1.25f, MathF.Sin(angle) * radius * 0.85f);
+
+            bool isLamp = i % 6 == 0;
+            string assetPath = isLamp
+                ? "res://Props/Lamps/Sprites/lamp_01.png"
+                : (i % 3 == 0 ? accents[(seed + i) % accents.Length] : primary[(seed + i) % primary.Length]);
+
+            if (!ResourceLoader.Exists(assetPath)) continue;
+            var tex = ResourceLoader.Load<Texture2D>(assetPath);
+            if (tex is null) continue;
+
+            float targetW = assetPath.Contains("Houses") || assetPath.Contains("shop") || assetPath.Contains("stall") ? 136f
+                : (assetPath.Contains("tree") || assetPath.Contains("Trees") || assetPath.Contains("throne") || assetPath.Contains("monument") ? 96f : 56f);
+            float scale = Math.Clamp(targetW / Math.Max(16f, tex.GetWidth()), 1.0f, 3.0f);
+            var sp = new Sprite2D
+            {
+                Texture = tex,
+                TextureFilter = TextureFilterEnum.Nearest,
+                Position = pos,
+                Offset = new Vector2(0f, -tex.GetHeight() * 0.45f),
+                Scale = Vector2.One * scale,
+            };
+            _stageDecor.AddChild(sp);
+            StoryWorld.AddShadow(sp, new Vector2(0.55f, 0.32f));
+
+            if (isLamp)
+            {
+                LitLightingHelper.AttachPointLight(sp, new Vector2(0f, -tex.GetHeight() * 0.7f), new Color("ffd27d"), 240f, 0.85f, 1.2f, $"ArenaLamp{i}");
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -681,6 +837,7 @@ public partial class WorldController : Node2D
     private void StartTrainingArenaMode()
     {
         GameState.Instance?.StartNewRun();
+        ApplyStageTerrain("castle", "#141824");
         AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_forest_1.ogg");
         RefreshCampaignHud();
         _dialogue.PlaySequence(CanonLore.OpeningCutscene, () => StartArenaWave(1));
@@ -799,6 +956,37 @@ public partial class WorldController : Node2D
 
         if (gs is not null && gs.RunMode == GameRunMode.StoryCampaign && gs.Catalog is not null)
         {
+            if (_inInfiniteTower)
+            {
+                if (_aliveEnemies == 0)
+                {
+                    var plan = _endgame.BuildTowerFloor(gs.Catalog);
+                    gs.Progression.GrantRewards(gs.Catalog, plan.ExpReward, plan.GoldReward);
+                    int cleared = _endgame.TowerFloor;
+                    _endgame.CompleteTowerFloor();
+                    _player.HealBetweenWaves(0.5);
+                    gs.SaveCampaignProgress();
+                    _hud.ShowSynergyBanner($"무한의 서약 탑 {cleared}층 돌파!", $"보상 +{plan.GoldReward}G · 유물 선택 후 {_endgame.TowerFloor}층으로 진행 ([F6])");
+                    OpenRelicDraft();
+                }
+                return;
+            }
+
+            if (_inBossRush)
+            {
+                if (_aliveEnemies == 0)
+                {
+                    bool allCleared = _endgame.CompleteBossRushStage(gs.Catalog);
+                    _player.HealBetweenWaves(0.65);
+                    gs.SaveCampaignProgress();
+                    _hud.ShowSynergyBanner(
+                        allCleared ? "14보스 러시 완전 제패!" : $"보스 러시 {_endgame.BossRushIndex}/14 돌파!",
+                        allCleared ? "전설의 서약 달성! 유물을 선택하세요." : "유물 선택 후 [F7]로 다음 보스에 도전하세요.");
+                    OpenRelicDraft();
+                }
+                return;
+            }
+
             if (_inTrainingExpedition)
             {
                 if (_aliveEnemies == 0)
@@ -927,17 +1115,22 @@ public partial class WorldController : Node2D
         }
     }
 
-    private async void TriggerHitstop(int durationMs)
+    private void TriggerHitstop(int durationMs)
     {
-        Engine.TimeScale = 0.08;
-        await ToSignal(GetTree().CreateTimer(durationMs / 1000.0, processAlways: true, processInPhysics: false, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
-        Engine.TimeScale = 1.0;
+        int clampedMs = Math.Clamp(durationMs, 15, 95);
+        ulong targetEnd = Time.GetTicksUsec() + (ulong)clampedMs * 1000UL;
+        if (targetEnd > _hitstopEndUsec)
+        {
+            _hitstopEndUsec = targetEnd;
+        }
+        Engine.TimeScale = 0.12;
     }
 
     private void ClearActiveMonsters()
     {
         _activeStoryBoss = null;
         _aliveEnemies = 0;
+        ClearStageDecor();
         ResetRoom();
         foreach (Node child in _entityContainer.GetChildren())
         {
@@ -1021,5 +1214,67 @@ public partial class WorldController : Node2D
                 _localMmoAvatars.Add(adv);
             }
         }
+    }
+
+    private void TogglePerfOverlay()
+    {
+        if (_perfOverlay is null)
+        {
+            var layer = new CanvasLayer { Layer = 40 };
+            _perfOverlay = new Label
+            {
+                Position = new Vector2(14, 6),
+                Size = new Vector2(1240, 24),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            _perfOverlay.AddThemeFontSizeOverride("font_size", 13);
+            _perfOverlay.AddThemeConstantOverride("outline_size", 4);
+            _perfOverlay.AddThemeColorOverride("font_color", new Color("7dff9c"));
+            layer.AddChild(_perfOverlay);
+            AddChild(layer);
+            return;
+        }
+        _perfOverlay.Visible = !_perfOverlay.Visible;
+    }
+
+    private void StartInfiniteTowerFloor()
+    {
+        var gs = GameState.Instance;
+        if (gs?.Catalog is null) return;
+        _inInfiniteTower = true;
+        _inBossRush = false;
+        _inTrainingExpedition = false;
+        ClearActiveMonsters();
+
+        var plan = _endgame.BuildTowerFloor(gs.Catalog);
+        int tierLv = (int)Math.Round(plan.RecommendedLevel * _endgame.CurrentTier.HpMultiplier);
+        for (int i = 0; i < plan.Enemies.Count; i++)
+        {
+            float angle = (i / (float)Math.Max(1, plan.Enemies.Count)) * Mathf.Tau;
+            Vector2 offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 210f;
+            SpawnEnemy(plan.Enemies[i], offset, tierLv, isBossSummon: false);
+        }
+        _hud.ShowSynergyBanner(
+            $"무한의 서약 탑 {plan.Floor}층 [{_endgame.CurrentTier.Name}]",
+            plan.IsBossFloor ? "보스 층! 5종 시너지 폭발로 돌파하세요." : "모든 적을 처치하면 유물 드래프트가 열립니다.");
+    }
+
+    private void StartBossRushEncounter()
+    {
+        var gs = GameState.Instance;
+        if (gs?.Catalog is null) return;
+        _inBossRush = true;
+        _inInfiniteTower = false;
+        _inTrainingExpedition = false;
+        ClearActiveMonsters();
+
+        var target = _endgame.GetCurrentBossRushTarget(gs.Catalog);
+        int tierLv = (int)Math.Round((12 + _endgame.BossRushIndex * 6) * _endgame.CurrentTier.HpMultiplier);
+        SpawnEnemy(EnemyArchetype.CursedWarden, new Vector2(220, 0), tierLv, isBossSummon: false);
+        SpawnEnemy(EnemyArchetype.Dokkaebi, new Vector2(180, -110), tierLv, isBossSummon: false);
+        SpawnEnemy(EnemyArchetype.Thought, new Vector2(180, 110), tierLv, isBossSummon: false);
+        _hud.ShowSynergyBanner(
+            $"14보스 러시 [{_endgame.BossRushIndex + 1}/14] {target?.Name ?? "수호자"}",
+            $"월드 티어 [{_endgame.CurrentTier.Name}] · 격파 시 유물 드래프트 보상!");
     }
 }

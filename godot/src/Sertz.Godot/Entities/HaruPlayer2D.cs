@@ -32,6 +32,7 @@ public partial class HaruPlayer2D : CharacterBody2D
     [Signal] public delegate void PerfectDodgedEventHandler();
     [Signal] public delegate void ImpactRequestedEventHandler(int hitstopMs, double cameraTrauma, double flashAlpha);
     [Signal] public delegate void PlayerDefeatedEventHandler();
+    [Signal] public delegate void HitLandedEventHandler(int damage, bool isCritical);
 
     [Export] public float BaseMoveSpeed { get; set; } = 245f;
     [Export] public float DashSpeed { get; set; } = 690f;
@@ -52,15 +53,34 @@ public partial class HaruPlayer2D : CharacterBody2D
     private bool _hitAppliedThisSwing;
     private float _animTimer;
     private int _animFrame;
+    private float _smoothClock;
+    private float _ghostCooldown;
     private Label? _nameplate;
     private Label? _speechBubble;
     private float _speechTimer;
+    private Sprite2D? _auraRing;
+    private Sprite2D? _accessorySprite;
+    private int _accessoryIndex;
+    private static readonly (string Name, string Path, Vector2 Offset, float Scale, bool Behind)[] Accessories =
+    [
+        ("외형 없음", "", Vector2.Zero, 1f, false),
+        ("진홍 망토", "res://assets/phaser_fx/acc_cape_crimson.webp", new Vector2(0, -28), 1.85f, true),
+        ("왕실 망토", "res://assets/phaser_fx/acc_cape_royal.webp", new Vector2(0, -28), 1.85f, true),
+        ("요정 날개", "res://assets/phaser_fx/acc_wings_fairy.webp", new Vector2(0, -34), 2.0f, true),
+        ("마족 날개", "res://assets/phaser_fx/acc_wings_devil.webp", new Vector2(0, -34), 2.0f, true),
+        ("황금 왕관", "res://assets/phaser_fx/acc_crown.webp", new Vector2(0, -72), 2.4f, false),
+        ("성스러운 헤일로", "res://assets/phaser_fx/acc_halo.webp", new Vector2(0, -76), 2.5f, false),
+    ];
 
     public override void _Ready()
     {
         AddToGroup("player");
         MotionMode = MotionModeEnum.Floating;
-        GetNode<CollisionShape2D>("CollisionShape2D").Position = Vector2.Zero;
+        SafeMargin = 0.08f;
+        var footCol = GetNode<CollisionShape2D>("CollisionShape2D");
+        footCol.Position = Vector2.Zero;
+        if (footCol.Shape is CircleShape2D footCircle && footCircle.Radius > 14f)
+            footCircle.Radius = 14f;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
         _sprite.Offset = new Vector2(0, -36);
@@ -73,6 +93,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             GameState.Instance.RelicProfileUpdated += OnRelicProfileUpdated;
         }
 
+        BuildAuraAndAccessory();
         BuildMmoNameplate();
         OnRelicProfileUpdated();
         CurrentHp = MaxHp;
@@ -224,7 +245,18 @@ public partial class HaruPlayer2D : CharacterBody2D
 
     private void PollInputs()
     {
-        if (Input.IsActionJustPressed("attack")) Combat.QueueInput(CombatActionType.Attack);
+        if (Input.IsActionJustPressed("attack"))
+        {
+            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            {
+                Vector2 toMouse = GetGlobalMousePosition() - GlobalPosition;
+                if (toMouse.LengthSquared() > 144f)
+                {
+                    Facing = toMouse.Normalized();
+                }
+            }
+            Combat.QueueInput(CombatActionType.Attack);
+        }
         if (Input.IsActionJustPressed("dash")) Combat.QueueInput(CombatActionType.Dash);
         if (Input.IsActionJustPressed("skill_1")) Combat.QueueInput(CombatActionType.Skill1);
         if (Input.IsActionJustPressed("skill_2")) Combat.QueueInput(CombatActionType.Skill2);
@@ -233,17 +265,31 @@ public partial class HaruPlayer2D : CharacterBody2D
 
         if (Input.IsActionJustPressed("awaken") && Swordsmanship.TryAwakenBerserker())
         {
-            AudioManager.Instance?.PlaySfx("res://assets/audio/skl_rage1.ogg", -2f);
-            EmitImpact(55, 0.38, 0.45, 0);
+            TriggerOriginAwakeningShockwave();
         }
     }
 
     private void PerformComboHitCheck(ComboHitSpec spec)
     {
         var profile = GameState.Instance?.BuildProfile;
-        StrikeEffect("sword-slash", GlobalPosition + Facing * 47 + Vector2.Up * 20, 136, 104, 24, 104, .19);
-        var targets = GetOverlappingTargets(92f);
-        if (targets.Count == 0) return;
+        if (spec.Step == 3)
+        {
+            MoveAndCollide(Facing * 28f);
+            StrikeEffect("double-slash", GlobalPosition + Facing * 54 + Vector2.Up * 20, 164, 108, 25, 178, .24, false);
+        }
+        else
+        {
+            StrikeEffect("sword-slash", GlobalPosition + Facing * 49 + Vector2.Up * 20, 136, 104, 24, spec.Step == 2 ? 128 : 116, .18, spec.Step == 2);
+        }
+        var targets = GetOverlappingTargets(spec.Step == 3 ? 108f : 94f);
+        if (targets.Count == 0)
+        {
+            bool issen = skillId == HaruSkillId.Issen;
+            if (issen) MoveAndCollide(Facing * 120f);
+            AudioManager.Instance?.PlaySfx(issen ? "res://assets/audio/skl_iainuki1.ogg" : "res://assets/audio/skl_dark1.ogg", -4f);
+            StrikeEffect("double-slash", GlobalPosition + Facing * 56 + Vector2.Up * 22, 164, 108, 25, issen ? 200 : 175, .26, false);
+            return;
+        }
 
         foreach (var target in targets)
         {
@@ -279,6 +325,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * (float)spec.KnockbackForce;
             HitEffect(target, resolved.IsCritical);
             target.ApplyCombatHit(resolved.FinalDamage, kb, statuses, null, resolved.IsCritical);
+            EmitSignal(SignalName.HitLanded, resolved.FinalDamage, resolved.IsCritical);
         }
 
         Swordsmanship.AddResources(spec.SwordAuraGain, 4.0 * targets.Count);
@@ -342,6 +389,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
             HitEffect(target, syn != null || outcome?.Damage?.IsCritical == true);
             target.ApplyCombatHit(dmg, kb, statuses, syn, outcome?.Damage?.IsCritical ?? false);
+            EmitSignal(SignalName.HitLanded, dmg + (syn?.BonusDamage ?? 0), (outcome?.Damage?.IsCritical ?? false) || syn is not null);
 
             if (syn is not null)
             {
@@ -358,12 +406,45 @@ public partial class HaruPlayer2D : CharacterBody2D
     private void HitEffect(IDamageableActor target, bool critical)
     {
         var point = target.ActorPosition + Vector2.Up * 25;
-        if (critical) StrikeEffect("crit-hit", point, 216, 136, 28, 100, .23);
-        else StrikeEffect("hit-spark", point, 136, 80, 16, 50, .15);
+        if (critical)
+        {
+            StrikeEffect("crit-hit", point, 216, 136, 28, 118, .23, false);
+            SpawnHitSparks(point, new Color("ffe168"), 14, 240f);
+        }
+        else
+        {
+            StrikeEffect("hit-spark", point, 136, 80, 16, 62, .15, false);
+            SpawnHitSparks(point, new Color("fff6e0"), 8, 175f);
+        }
+    }
+
+    private void SpawnHitSparks(Vector2 at, Color color, int count, float speed)
+    {
+        if (GetParent() is not Node parent) return;
+        var sparks = new CpuParticles2D
+        {
+            Position = at,
+            Emitting = true,
+            OneShot = true,
+            Explosiveness = 0.95f,
+            Amount = count,
+            Lifetime = 0.24f,
+            Direction = Facing,
+            Spread = 115f,
+            InitialVelocityMin = speed * 0.45f,
+            InitialVelocityMax = speed,
+            Gravity = new Vector2(0f, 180f),
+            ScaleAmountMin = 2.5f,
+            ScaleAmountMax = 5.0f,
+            Color = color,
+            ZIndex = 6,
+        };
+        parent.AddChild(sparks);
+        GetTree().CreateTimer(0.45f).Timeout += () => { if (GodotObject.IsInstanceValid(sparks)) sparks.QueueFree(); };
     }
 
     // PixelFX sheets have unused cells at the end. Animate only their authored frames.
-    private void StrikeEffect(string key, Vector2 at, int width, int height, int count, int size, double duration)
+    private void StrikeEffect(string key, Vector2 at, int width, int height, int count, int size, double duration, bool flipV = false)
     {
         var intensity = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1);
         if (intensity <= 0) return;
@@ -371,7 +452,7 @@ public partial class HaruPlayer2D : CharacterBody2D
         var effect = new Sprite2D
         {
             Texture = texture, Hframes = texture.GetWidth() / width, Vframes = texture.GetHeight() / height,
-            Position = at, Rotation = Facing.Angle(), Scale = Vector2.One * size / width,
+            Position = at, Rotation = Facing.Angle(), FlipV = flipV, Scale = Vector2.One * size / width,
             Modulate = new Color(1, 1, 1, intensity), ZIndex = 4
         };
         GetParent().AddChild(effect);
@@ -437,7 +518,8 @@ public partial class HaruPlayer2D : CharacterBody2D
         bool staggered = Combat.Phase == CombatPhase.Staggered;
         bool dashing = Combat.Phase == CombatPhase.Dashing;
 
-        float frameInterval = moving ? 0.11f : 0.42f;
+        _smoothClock += delta;
+        float frameInterval = moving ? 0.085f : 0.28f;
         _animTimer += delta;
         if (_animTimer >= frameInterval)
         {
@@ -458,38 +540,90 @@ public partial class HaruPlayer2D : CharacterBody2D
         else if (attacking)
         {
             row = 3;
-            col = 3;
+            col = Combat.Phase == CombatPhase.AttackStartup ? 1 : 3;
         }
 
         _sprite.FlipH = (row == 1 || row == 3) && Facing.X < 0;
         _sprite.FrameCoords = new Vector2I(col, row);
 
-        // 미세 보행 바운스·공격 스쿼시/스트레치 (발 기준 피벗 유지)
+        // 60 FPS 연속 보행 바운스·호흡·공격 예비/돌진·대시 잔상 (선명한 픽셀 유지)
+        Vector2 targetScale = Vector2.One;
+        Vector2 targetPos = Vector2.Zero;
+        float targetRot = 0f;
+
         if (attacking)
         {
-            _sprite.Scale = new Vector2(1.08f, 0.94f);
-            _sprite.Position = new Vector2(Facing.X * 5f, 0f);
+            bool startup = Combat.Phase == CombatPhase.AttackStartup;
+            targetScale = startup ? new Vector2(0.92f, 1.07f) : new Vector2(1.12f, 0.90f);
+            targetPos = startup ? -Facing * 3f : Facing * 7f;
+            targetRot = (Facing.X < 0 ? -1f : 1f) * (startup ? -0.07f : 0.09f);
         }
         else if (dashing)
         {
-            _sprite.Scale = new Vector2(1.12f, 0.90f);
-            _sprite.Position = Vector2.Zero;
+            targetScale = new Vector2(1.16f, 0.86f);
+            targetRot = (Facing.X < 0 ? -1f : 1f) * 0.10f;
+            _ghostCooldown -= delta;
+            if (_ghostCooldown <= 0f && GetParent() is Node2D parentNode)
+            {
+                _ghostCooldown = 0.035f;
+                var ghost = new Sprite2D
+                {
+                    Texture = _sprite.Texture,
+                    Hframes = _sprite.Hframes,
+                    Vframes = _sprite.Vframes,
+                    FrameCoords = _sprite.FrameCoords,
+                    FlipH = _sprite.FlipH,
+                    Offset = _sprite.Offset,
+                    TextureFilter = TextureFilterEnum.Nearest,
+                    GlobalPosition = GlobalPosition,
+                    Modulate = new Color(0.55f, 0.82f, 1.0f, 0.48f),
+                    ZIndex = ZIndex - 1
+                };
+                parentNode.AddChild(ghost);
+                var gtw = ghost.CreateTween();
+                gtw.TweenProperty(ghost, "modulate:a", 0f, 0.18f);
+                gtw.TweenCallback(Callable.From(ghost.QueueFree));
+            }
         }
         else if (moving)
         {
-            float bob = (_animFrame % 2 == 1) ? -2.0f : 0f;
-            _sprite.Scale = Vector2.One;
-            _sprite.Position = new Vector2(0f, bob);
+            float stride = _smoothClock * 15.0f;
+            float bob = -MathF.Abs(MathF.Sin(stride)) * 3.0f;
+            float sq = MathF.Cos(stride * 2.0f) * 0.035f;
+            targetScale = new Vector2(1f - sq, 1f + sq);
+            targetPos = new Vector2(0f, bob);
+            targetRot = MathF.Sin(stride) * 0.035f;
         }
         else
         {
-            _sprite.Scale = Vector2.One;
-            _sprite.Position = Vector2.Zero;
+            float breath = MathF.Sin(_smoothClock * 3.2f) * 0.025f;
+            targetScale = new Vector2(1f - breath * 0.6f, 1f + breath);
         }
 
+        float blend = Mathf.Clamp(delta * 20f, 0f, 1f);
+        _sprite.Scale = _sprite.Scale.Lerp(targetScale, blend);
+        _sprite.Position = _sprite.Position.Lerp(targetPos, blend);
+        _sprite.Rotation = Mathf.Lerp(_sprite.Rotation, targetRot, blend);
+
         _sprite.Modulate = Swordsmanship.IsBerserkerActive
-            ? new Color(1.15f, 0.78f, 0.78f)
+            ? new Color(1.18f, 0.78f, 0.78f)
             : (Combat.IsInvulnerable ? new Color(0.8f, 0.92f, 1.0f, 0.75f) : Colors.White);
+
+        if (_auraRing is not null)
+        {
+            float resRatio = (float)Math.Clamp(Swordsmanship.Resonance / 100.0, 0.0, 1.0);
+            _auraRing.Rotation += delta * (Swordsmanship.IsBerserkerActive ? 2.6f : 0.9f);
+            float pulse = 1.0f + MathF.Sin(_smoothClock * (Swordsmanship.IsBerserkerActive ? 8f : 3f)) * 0.07f;
+            float baseScale = Swordsmanship.IsBerserkerActive ? 0.68f : 0.42f + resRatio * 0.16f;
+            _auraRing.Scale = new Vector2(baseScale * pulse, baseScale * 0.52f * pulse);
+            _auraRing.Modulate = Swordsmanship.IsBerserkerActive
+                ? new Color(1.0f, 0.34f, 0.28f, 0.78f)
+                : new Color(0.55f, 0.85f, 1.0f, 0.12f + resRatio * 0.42f);
+        }
+        if (_accessorySprite is not null && _accessorySprite.Visible)
+        {
+            _accessorySprite.FlipH = _sprite.FlipH;
+        }
     }
 
     private static Vector2 ReadMoveInput()
@@ -594,5 +728,100 @@ public partial class HaruPlayer2D : CharacterBody2D
         if (CurrentHp <= 0 || amount <= 0) return;
         CurrentHp = Math.Min(MaxHp, CurrentHp + amount);
         EmitStats();
+    }
+
+    private void BuildAuraAndAccessory()
+    {
+        if (ResourceLoader.Exists("res://assets/phaser_fx/aura_ring.webp"))
+        {
+            _auraRing = new Sprite2D
+            {
+                Texture = ResourceLoader.Load<Texture2D>("res://assets/phaser_fx/aura_ring.webp"),
+                Position = new Vector2(0, 4),
+                Scale = new Vector2(0.45f, 0.24f),
+                ZIndex = -1,
+                ShowBehindParent = true,
+                Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+                Modulate = new Color(0.55f, 0.85f, 1.0f, 0.16f),
+            };
+            AddChild(_auraRing);
+        }
+
+        _accessorySprite = new Sprite2D
+        {
+            Name = "EquippedAccessory",
+            TextureFilter = TextureFilterEnum.Nearest,
+            Visible = false,
+        };
+        AddChild(_accessorySprite);
+        // Default to iconic Phaser Crimson Cape
+        SetAccessoryIndex(1);
+    }
+
+    public string CycleAccessory()
+    {
+        int next = (_accessoryIndex + 1) % Accessories.Length;
+        return SetAccessoryIndex(next);
+    }
+
+    public string SetAccessoryIndex(int index)
+    {
+        _accessoryIndex = Math.Clamp(index, 0, Accessories.Length - 1);
+        var acc = Accessories[_accessoryIndex];
+        if (_accessorySprite is null) return acc.Name;
+        if (string.IsNullOrEmpty(acc.Path) || !ResourceLoader.Exists(acc.Path))
+        {
+            _accessorySprite.Visible = false;
+            return acc.Name;
+        }
+        _accessorySprite.Texture = ResourceLoader.Load<Texture2D>(acc.Path);
+        _accessorySprite.Position = acc.Offset;
+        _accessorySprite.Scale = Vector2.One * acc.Scale;
+        _accessorySprite.ZIndex = acc.Behind ? -1 : 2;
+        _accessorySprite.ShowBehindParent = acc.Behind;
+        _accessorySprite.Visible = true;
+        return acc.Name;
+    }
+
+    private void TriggerOriginAwakeningShockwave()
+    {
+        AudioManager.Instance?.PlaySfx("res://assets/audio/skl_rage1.ogg", -1f);
+        AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -2f);
+        GameState.Instance?.NotifySynergy("★ 각성 — 무명의 고대검 해방!", "6차 오리진 공명 파동 · 주변 적 출혈+낙인 동시 부여", (int)Math.Round(BaseAtk * 3.2));
+        EmitImpact(75, 0.55, 0.60, 260);
+
+        if (GetParent() is Node parent)
+        {
+            if (ResourceLoader.Exists("res://assets/phaser_fx/aura_circle.webp"))
+            {
+                var wave = new Sprite2D
+                {
+                    Texture = ResourceLoader.Load<Texture2D>("res://assets/phaser_fx/aura_circle.webp"),
+                    GlobalPosition = GlobalPosition + Vector2.Up * 16f,
+                    Scale = Vector2.One * 0.2f,
+                    ZIndex = 6,
+                    Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+                    Modulate = new Color(1.0f, 0.45f, 0.30f, 0.92f),
+                };
+                parent.AddChild(wave);
+                var tw = wave.CreateTween();
+                tw.SetParallel(true);
+                tw.TweenProperty(wave, "scale", Vector2.One * 2.4f, 0.42f);
+                tw.TweenProperty(wave, "modulate:a", 0f, 0.42f);
+                tw.Chain().TweenCallback(Callable.From(wave.QueueFree));
+            }
+            SpawnHitSparks(GlobalPosition + Vector2.Up * 16f, new Color("ff7b54"), 24, 320f);
+        }
+
+        int originDmg = Math.Max(45, (int)Math.Round(BaseAtk * 3.2 * Swordsmanship.CurrentRageMultiplier));
+        foreach (var target in GetOverlappingTargets(260f))
+        {
+            var st = StatusEffects.ApplyStatus(target.CurrentStatuses, StatusKey.Bleed, 2);
+            st = StatusEffects.ApplyStatus(st, StatusKey.Brand, 1);
+            Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * 320f;
+            HitEffect(target, true);
+            target.ApplyCombatHit(originDmg, kb, st, null, true);
+            EmitSignal(SignalName.HitLanded, originDmg, true);
+        }
     }
 }

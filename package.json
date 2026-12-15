@@ -6,6 +6,7 @@
     "predev": "node engine/build.mjs --ensure",
     "engine:check": "node engine/build.mjs --test",
     "engine:wasm": "node engine/build.mjs",
+    "engine:exe": "node engine/build.mjs --exe",
     "dev": "node server.js 2>&1 | tee dev.log",
     "dev:next": "next dev -p 3000 2>&1 | tee dev.log",
     "//build": "v1.0.16 — prisma generate 선행 필수: next.config의 ignoreBuildErrors 제거로 Prisma Client 부재가 곧 타입 오류가 된다",

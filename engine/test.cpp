@@ -36,7 +36,7 @@ Vec direction(Vec end){
  parents[start]=start;
  for(int i=0;i<size;i++)for(int j=0;j<4;j++){
   int b=adjacent(q[i],j);
-  if(open(b)&&parents[b]<0){q[size++]=b;parents[b]=q[i];}
+  if(b>=0&&open(b)&&parents[b]<0){q[size++]=b;parents[b]=q[i];}
  }
  assert(parents[goal]>=0);
  int k=goal;while(parents[k]!=start)k=parents[k];
@@ -129,6 +129,59 @@ void tightCorner(){
  }
  assert(f.near.kind==Flower);
 }
+void engineEnhancements(){
+ begin(1);dismiss();
+ // 1. Grid boundary wrap-around guard in adjacent()
+ const auto& m=map();
+ assert(adjacent(0,0)==-1&&adjacent(0,2)==-1);
+ assert(adjacent(m.w-1,1)==-1);
+ assert(adjacent(m.w*(m.h-1),3)==-1);
+ assert(adjacent(-1,0)==-1&&adjacent(m.w*m.h,1)==-1);
+ // 2. Damped camera follow, trauma shake, and setMotion(0) suppression
+ Vec cam0=f.cam;
+ for(int i=0;i<15;i++)tick(1,0,0);
+ assert(f.cam.x>cam0.x&&(f.cam-f.p).len()<40.f);
+ setMotion(0);addShake(8.f);assert(readStat(64,0)==0);
+ setMotion(1);addShake(6.f);assert(readStat(64,0)>=55);
+ for(int i=0;i<30;i++)tick(0,0,0);
+ assert(readStat(64,0)==0);
+ // 3. Dash afterimage lifecycle
+ tick(1,0,16);
+ int ghosts=0;for(const auto& g:f.ghosts)ghosts+=g.age>0;
+ assert(ghosts>0);
+ for(int i=0;i<24;i++)tick(0,0,0);
+ ghosts=0;for(const auto& g:f.ghosts)ghosts+=g.age>0;
+ assert(ghosts==0);
+ // 4. Enemy knockback physics & separation steering
+ startTransition(2);dismiss();
+ assert(f.mobs[0].hp>0&&f.mobs[1].hp>0);
+ Vec mobStart=f.mobs[0].p;
+ damage(f.mobs[0],5,1);
+ assert(f.mobs[0].vel.lenSq()>0.5f);
+ for(int i=0;i<8;i++)tick(0,0,0);
+ assert(safe(f.mobs[0].p)&&(f.mobs[0].p-mobStart).len()>1.f);
+ f.mobs[0].p=f.mobs[1].p=center(cell(f.p));f.mobs[0].vel=f.mobs[1].vel={};
+ for(int i=0;i<12;i++)tick(0,0,0);
+ assert((f.mobs[0].p-f.mobs[1].p).len()>4.f);
+ // 5. Projectile pool lifecycle
+ spawnBolt(f.p,f.mobs[0].p,6,1);
+ assert(readStat(65,0)>=1);
+ for(int i=0;i<8;i++)tick(0,0,0);
+ assert(readStat(65,0)==0);
+ // 6. Boss phase transitions (1 -> 2 -> 3) with shield & shake
+ int bossRoom=-1;
+ for(int i=0;i<N;i++)if(rooms[i].boss>=0){bossRoom=i;break;}
+ assert(bossRoom>=0);
+ startTransition(bossRoom);dismiss();
+ assert(readStat(63,0)==1&&f.mobs[0].bossPhase==0);
+ damage(f.mobs[0],f.mobs[0].full/2);
+ assert(readStat(63,0)==2&&f.mobs[0].bossPhase==1&&f.mobs[0].shield>=35&&readStat(64,0)>0);
+ f.mobs[0].shield=0;
+ damage(f.mobs[0],f.mobs[0].full/3);
+ assert(readStat(63,0)==3&&f.mobs[0].bossPhase==2&&f.mobs[0].shield>=35);
+ draw(960,540);
+ std::puts("Engine enhancements (bounds, camera/shake, ghosts, knockback, separation, bolts, boss phases) passed");
+}
 void traverse(){
  begin(1);dismiss();assert(s.choice==3);assert(!travel(Last));assert(!learn(6));assert(shop(34));
  bool side=false;
@@ -158,7 +211,57 @@ void traverse(){
  std::puts("\n116 rooms, 14 bosses, side story, ending, return and save corruption checks passed");
  collectFlowers();
 }
+
+void atlasAndTuning(){
+ // 1. Sprite Atlas frame & UV sampling checks (expanded 16-frame 1024x64 portal_atlas.png & 8-frame bosses)
+ for(int i=0;i<16;i++){
+  int fr=atlas::sampleFrame(atlas::PortalSpin, i*3, 100);
+  assert(fr==i);
+  int u=0,v=0;
+  atlas::frameUV(atlas::clips[atlas::PortalSpin], fr, u, v);
+  assert(u==i*64 && v==0);
+ }
+ // Faster animation speed (300%) advances 3x faster
+ assert(atlas::sampleFrame(atlas::PortalSpin, 1, 300)==1);
+ assert(atlas::sampleFrame(atlas::BossWindup, 0, 100)==24);
+ assert(atlas::sampleFrame(atlas::BossWindup, 3, 100)==25);
+
+ // 2. User-editable C++ runtime tuning checks
+ resetTuning();
+ assert(getTuning(cfg::KeyMoveSpeed)==100);
+ setTuning(cfg::KeyMoveSpeed, 200);
+ assert(getTuning(cfg::KeyMoveSpeed)==200);
+ setTuning(cfg::KeyMoveSpeed, 999); // clamped to 250
+ assert(getTuning(cfg::KeyMoveSpeed)==250);
+ setTuning(cfg::KeyAnimSpeed, 150);
+ assert(getTuning(cfg::KeyAnimSpeed)==150);
+ setTuning(cfg::KeyAtlasDebug, 1);
+ assert(getTuning(cfg::KeyAtlasDebug)==1);
+ draw(640,360); // ensure debug overlay & atlas draw paths never crash
+ resetTuning();
+ assert(getTuning(cfg::KeyMoveSpeed)==100 && getTuning(cfg::KeyAtlasDebug)==0);
+
+ // 3. Runtime sprite atlas clip editor & tilemap collision override tests
+ setAnimClip(atlas::PortalSpin, 2, 4, 10, 1);
+ assert(getAnimClip(atlas::PortalSpin, 0)==2);
+ assert(getAnimClip(atlas::PortalSpin, 1)==4);
+ assert(getAnimClip(atlas::PortalSpin, 2)==10);
+ assert(atlas::sampleFrame(atlas::PortalSpin, 0, 100)==2);
+ assert(atlas::sampleFrame(atlas::PortalSpin, 10, 100)==3);
+ resetAnimClips();
+ assert(getAnimClip(atlas::PortalSpin, 0)==0 && getAnimClip(atlas::PortalSpin, 1)==16);
+
+ int origCell=getCellWalkable(0, 0);
+ setCellWalkable(0, 0, origCell?0:1);
+ assert(getCellWalkable(0, 0)==(origCell?0:1));
+ resetCellOverrides(0);
+ assert(getCellWalkable(0, 0)==origCell);
+ std::puts("Sprite atlas & user-modifiable C++ engine tuning tests passed");
+}
+
 int main(){
+ engineEnhancements();
+ atlasAndTuning();
  tightCorner();
  migrationAndLoot();
  for(int j=0;j<Jobs;j++){

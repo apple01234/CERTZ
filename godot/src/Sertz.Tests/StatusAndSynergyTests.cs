@@ -66,4 +66,28 @@ public sealed class StatusAndSynergyTests
         Assert.Equal(SynergyReactionType.Overload, overload!.Type);
         Assert.Equal(2, StatusEffects.Aggregate(overload.RemainingStatuses).GetValueOrDefault(StatusKey.Weaken, 0));
     }
+
+    [Fact]
+    public void ShatterFrost_And_OathSupernova_TriggerCorrectly()
+    {
+        IReadOnlyList<ActiveStatus> s = [];
+        s = StatusEffects.ApplyStatus(s, StatusKey.Chill, 2, 4000);
+        s = StatusEffects.ApplyStatus(s, StatusKey.Bleed, 2, 4000);
+
+        var shatter = SynergyReactions.TryTrigger(s, new SynergyContext(100.0, PreserveOneBleedStack: true));
+        Assert.NotNull(shatter);
+        Assert.Equal(SynergyReactionType.ShatterFrost, shatter!.Type);
+        Assert.True(shatter.BonusDamage > 150);
+
+        IReadOnlyList<ActiveStatus> tri = [];
+        tri = StatusEffects.ApplyStatus(tri, StatusKey.Bleed, 2, 4000);
+        tri = StatusEffects.ApplyStatus(tri, StatusKey.Shock, 2, 4000);
+        tri = StatusEffects.ApplyStatus(tri, StatusKey.Mark, 1, 4000);
+
+        var nova = SynergyReactions.TryTrigger(tri, new SynergyContext(100.0, SynergyPowerMultiplier: 1.5));
+        Assert.NotNull(nova);
+        Assert.Equal(SynergyReactionType.OathSupernova, nova!.Type);
+        Assert.True(nova.ChainTargets >= 4);
+        Assert.True(nova.BonusDamage > 350);
+    }
 }

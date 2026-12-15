@@ -123,11 +123,25 @@ public partial class StoryAtmosphere : CanvasLayer
 
     public static string ResolveBgmPath(StageDefinition stage)
     {
-        if (stage.IsBoss) return "res://assets/audio/bgm_ut_boss.ogg";
+        if (stage.IsBoss)
+        {
+            return stage.Terrain switch
+            {
+                "forest" or "grass" => "res://assets/audio/bgm_forest_boss.ogg",
+                "astral" or "ruin" => "res://assets/audio/bgm_abyss_boss.ogg",
+                _ => "res://assets/audio/bgm_kingdom_boss.ogg",
+            };
+        }
         if (stage.IsVillage) return "res://assets/audio/bgm_ut_village.ogg";
         return stage.Terrain switch
         {
-            "snow" or "astral" or "machine" or "castle" or "ruin" => "res://assets/audio/bgm_ut_waterfall.ogg",
+            "forest" or "grass" => "res://assets/audio/bgm_forest_2.ogg",
+            "rock" or "earth" => "res://assets/audio/bgm_cave_1.ogg",
+            "volcano" or "sand" => "res://assets/audio/bgm_emberland_1.ogg",
+            "astral" => "res://assets/audio/bgm_abyss_1.ogg",
+            "ruin" => "res://assets/audio/bgm_duskrealm_1.ogg",
+            "snow" or "water" => "res://assets/audio/bgm_fairyglade_1.ogg",
+            "machine" or "castle" => "res://assets/audio/bgm_forgehall_1.ogg",
             _ => "res://assets/audio/bgm_ut_ruins.ogg",
         };
     }

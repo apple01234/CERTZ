@@ -32,9 +32,11 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private float _animTimer;
     private int _animCol;
     private StoryBossState _lastVisualState = StoryBossState.Chase;
+    private Vector2 _knockbackVel;
+    private bool _dying;
 
     public Vector2 ActorPosition => GlobalPosition;
-    public bool IsAlive => CurrentHp > 0;
+    public bool IsAlive => CurrentHp > 0 && !_dying;
     public bool IsInCounterWindow => Ai?.State == StoryBossState.Recover;
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
     public DefenderStats CurrentDefenderStats => new(
@@ -128,7 +130,8 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
         float moveSpeed = Math.Clamp(Definition.Speed * 1.55f, 110f, 220f);
-        Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult));
+        _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 780f * (float)delta);
+        Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult)) + _knockbackVel;
         MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
@@ -171,9 +174,20 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (!IsAlive) return;
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
-        Velocity = knockback * 0.14f;
-        MoveAndSlide();
-        _flashTimer = 0.10f;
+        _knockbackVel = knockback * 0.25f;
+        _sprite.Scale = new Vector2(0.74f, 0.56f);
+        _flashTimer = 0.09f;
+        if (GetParent() is Node parent)
+        {
+            bool big = isCritical || synergy is not null;
+            FloatingPopup2D.Spawn(
+                parent,
+                GlobalPosition + Vector2.Up * 36f,
+                big ? $"{totalDamage}!" : totalDamage.ToString(),
+                synergy is not null ? new Color("ff9ff3") : (isCritical ? new Color("ffe168") : new Color("ffffff")),
+                big ? 24 : 18
+            );
+        }
         ApplyRawDamage(totalDamage);
     }
 
@@ -219,11 +233,40 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
         EmitBossStats(FormatPatternName(Ai.ActivePattern));
 
-        if (CurrentHp <= 0)
+        if (CurrentHp <= 0 && !_dying)
         {
+            _dying = true;
+            CollisionLayer = 0;
+            CollisionMask = 0;
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_bossdie.ogg", 0f);
             EmitSignal(SignalName.BossDefeated, Definition.Key, Definition.RepelOnly);
-            QueueFree();
+            if (GetParent() is Node parent)
+            {
+                var burst = new CpuParticles2D
+                {
+                    Position = GlobalPosition + Vector2.Up * 40f,
+                    Emitting = true,
+                    OneShot = true,
+                    Explosiveness = 1.0f,
+                    Amount = 26,
+                    Lifetime = 0.5f,
+                    Spread = 180f,
+                    InitialVelocityMin = 90f,
+                    InitialVelocityMax = 260f,
+                    Gravity = new Vector2(0f, 80f),
+                    ScaleAmountMin = 4f,
+                    ScaleAmountMax = 8f,
+                    Color = new Color("ffd166"),
+                    ZIndex = 7,
+                };
+                parent.AddChild(burst);
+                GetTree().CreateTimer(0.7f).Timeout += () => { if (GodotObject.IsInstanceValid(burst)) burst.QueueFree(); };
+            }
+            var tw = CreateTween();
+            tw.SetParallel(true);
+            tw.TweenProperty(this, "scale", Vector2.One * 0.25f, 0.32f);
+            tw.TweenProperty(this, "modulate:a", 0f, 0.32f);
+            tw.Chain().TweenCallback(Callable.From(QueueFree));
         }
     }
 
@@ -232,7 +275,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (_flashTimer > 0f)
         {
             _flashTimer -= dt;
-            _sprite.Modulate = new Color(1.8f, 1.5f, 1.5f);
+            _sprite.Modulate = new Color(2.8f, 2.8f, 2.8f);
         }
         else if (Ai.Phase >= 2)
         {

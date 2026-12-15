@@ -82,6 +82,9 @@ API(readStat) int readStat(int key,int i){
  case 60:return open(i)?towards(i):-1;
  case 61:return !f.training&&i>=0&&i<8?s.loot[s.room][i]:0;
  case 62:return i>0&&i<=Pets&&(s.adopted&(1<<(i-1)))!=0;
+ case 63:return bossId()>=0&&f.mobs[0].hp?phase(f.mobs[0])+1:0;
+ case 64:return int(f.shake*10);
+ case 65:{int n=0;for(const auto& b:f.bolts)n+=b.age>0;return n;}
  default:return 0;
  }
 }

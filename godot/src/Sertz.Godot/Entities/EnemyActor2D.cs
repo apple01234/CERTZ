@@ -30,14 +30,18 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
     private ProgressBar _hpBar = null!;
+    private Label? _statusLabel;
     private float _bleedTickAccum;
     private float _flashTimer;
     private float _animTimer;
+    private float _smoothClock;
     private int _animCol;
     private EnemyState _lastVisualState = EnemyState.Idle;
+    private Vector2 _knockbackVel;
+    private bool _dying;
 
     public Vector2 ActorPosition => GlobalPosition;
-    public bool IsAlive => CurrentHp > 0;
+    public bool IsAlive => CurrentHp > 0 && !_dying;
     public bool IsInCounterWindow => Ai.State == EnemyState.Recover;
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
 
@@ -63,6 +67,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     {
         AddToGroup("enemies");
         MotionMode = MotionModeEnum.Floating;
+        SafeMargin = 0.08f;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
         _sprite.Offset = new Vector2(0, -26);
@@ -100,6 +105,19 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         _hpBar.OffsetBottom = -68;
         _hpBar.MaxValue = MaxHp;
         _hpBar.Value = CurrentHp;
+        _statusLabel = new Label
+        {
+            Position = new Vector2(-90, -96),
+            Size = new Vector2(180, 18),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 5,
+        };
+        _statusLabel.AddThemeFontSizeOverride("font_size", 11);
+        _statusLabel.AddThemeColorOverride("font_color", new Color("ffd166"));
+        _statusLabel.AddThemeColorOverride("font_outline_color", new Color("100c18"));
+        _statusLabel.AddThemeConstantOverride("outline_size", 4);
+        AddChild(_statusLabel);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -127,7 +145,8 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         var decision = Ai.Tick(deltaMs, toPlayer.X, toPlayer.Y, isStunned);
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
-        Velocity = new Vector2((float)(decision.MoveX * speedMult), (float)(decision.MoveY * speedMult));
+        _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 950f * (float)delta);
+        Velocity = new Vector2((float)(decision.MoveX * speedMult), (float)(decision.MoveY * speedMult)) + _knockbackVel;
         MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
@@ -144,6 +163,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             ExecuteArchetypeAttack(player, lockDir);
         }
 
+        UpdateStatusBadge();
         UpdateVisuals((float)delta, toPlayer);
     }
 
@@ -157,9 +177,9 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         if (!IsAlive) return;
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
-        Velocity = knockback * 0.45f;
-        MoveAndSlide();
-        _flashTimer = 0.12f;
+        _knockbackVel = knockback * 0.85f;
+        _sprite.Scale = new Vector2(1.42f, 1.04f);
+        _flashTimer = 0.10f;
         if (GetParent() is Node p)
         {
             FloatingPopup2D.Spawn(
@@ -245,11 +265,19 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     {
         CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
         _hpBar.Value = CurrentHp;
-        if (CurrentHp <= 0)
+        if (CurrentHp <= 0 && !_dying)
         {
+            _dying = true;
+            CollisionLayer = 0;
+            CollisionMask = 0;
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_die.ogg", -5f);
             EmitSignal(SignalName.Defeated, this);
-            QueueFree();
+            SpawnDeathBurst();
+            var tw = CreateTween();
+            tw.SetParallel(true);
+            tw.TweenProperty(this, "scale", Vector2.One * 0.2f, 0.18f);
+            tw.TweenProperty(this, "modulate:a", 0f, 0.18f);
+            tw.Chain().TweenCallback(Callable.From(QueueFree));
         }
     }
 
@@ -283,30 +311,88 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         if (_ratFrames != null) _sprite.Texture = _ratFrames[frame];
         else _sprite.Frame = frame;
 
+        _smoothClock += delta;
+        Vector2 targetScale = new Vector2(1.25f, 1.25f);
+        Vector2 targetPos = Vector2.Zero;
+
         if (Ai.State == EnemyState.ExecuteAttack)
         {
-            _sprite.Scale = new Vector2(1.36f, 1.16f);
-            _sprite.Position = Vector2.Zero;
+            targetScale = new Vector2(1.40f, 1.12f);
+            targetPos = toPlayer.Normalized() * 5f;
+        }
+        else if (Ai.State == EnemyState.Telegraph)
+        {
+            float pulse = MathF.Sin(_smoothClock * 24f) * 0.08f;
+            targetScale = new Vector2(1.18f - pulse, 1.32f + pulse);
         }
         else if (Ai.State is EnemyState.Approach or EnemyState.Retreat)
         {
-            _sprite.Scale = new Vector2(1.25f, 1.25f);
-            _sprite.Position = new Vector2(0f, (_animCol % 2 == 1) ? -2.2f : 0f);
+            float stride = _smoothClock * 13.5f;
+            float bob = -MathF.Abs(MathF.Sin(stride)) * 3.0f;
+            float sq = MathF.Cos(stride * 2.0f) * 0.04f;
+            targetScale = new Vector2(1.25f - sq, 1.25f + sq);
+            targetPos = new Vector2(0f, bob);
         }
         else
         {
-            _sprite.Scale = new Vector2(1.25f, 1.25f);
-            _sprite.Position = Vector2.Zero;
+            float breath = MathF.Sin(_smoothClock * 3.0f) * 0.025f;
+            targetScale = new Vector2(1.25f - breath, 1.25f + breath);
         }
+
+        float blend = Mathf.Clamp(delta * 18f, 0f, 1f);
+        _sprite.Scale = _sprite.Scale.Lerp(targetScale, blend);
+        _sprite.Position = _sprite.Position.Lerp(targetPos, blend);
 
         if (_flashTimer > 0f)
         {
             _flashTimer -= delta;
-            _sprite.Modulate = new Color(1.6f, 0.85f, 0.85f);
+            _sprite.Modulate = new Color(3.2f, 3.2f, 3.2f);
         }
         else
         {
             _sprite.Modulate = Colors.White;
         }
+    }
+
+    private void SpawnDeathBurst()
+    {
+        if (GetParent() is not Node parent) return;
+        var burst = new CpuParticles2D
+        {
+            Position = GlobalPosition + Vector2.Up * 20f,
+            Emitting = true,
+            OneShot = true,
+            Explosiveness = 1.0f,
+            Amount = 14,
+            Lifetime = 0.34f,
+            Spread = 180f,
+            InitialVelocityMin = 70f,
+            InitialVelocityMax = 190f,
+            Gravity = new Vector2(0f, 120f),
+            ScaleAmountMin = 3f,
+            ScaleAmountMax = 6f,
+            Color = new Color("ff8fa3"),
+            ZIndex = 6,
+        };
+        parent.AddChild(burst);
+        GetTree().CreateTimer(0.55f).Timeout += () => { if (GodotObject.IsInstanceValid(burst)) burst.QueueFree(); };
+    }
+
+    private void UpdateStatusBadge()
+    {
+        if (_statusLabel is null) return;
+        if (_statuses.Count == 0)
+        {
+            _statusLabel.Text = "";
+            return;
+        }
+        var agg = StatusEffects.Aggregate(_statuses);
+        var tags = new List<string>(4);
+        if (agg.TryGetValue(StatusKey.Bleed, out int bleed) && bleed > 0) tags.Add($"출혈×{bleed}");
+        if (agg.TryGetValue(StatusKey.Brand, out int brand) && brand > 0) tags.Add($"낙인×{brand}");
+        if (agg.TryGetValue(StatusKey.Shock, out int shock) && shock > 0) tags.Add($"감전×{shock}");
+        if (agg.TryGetValue(StatusKey.Chill, out int chill) && chill > 0) tags.Add($"냉기×{chill}");
+        if (agg.TryGetValue(StatusKey.Stun, out int stun) && stun > 0) tags.Add("기절");
+        _statusLabel.Text = string.Join(" · ", tags);
     }
 }

@@ -11,8 +11,17 @@ constexpr int roads[3][4][8]={
  {{9,0,8,0,0,4,0,0},{5,0,3,0,2,0,0,0},{4,0,1,2,3,0,0,4},{2,0,-1,0,0,1,0,0}}};
 constexpr int root[4][8]={{-3,-6,1,-2,-3,-6,-2,1},{-6,-3,-5,-2,-6,-4,-3,-2},{-3,-1,-6,-2,-3,-5,-2,-6},{1,-2,-3,-6,1,-3,-2,1}};
 constexpr int arps[4][8]={{0,4,9,7,4,7,9,4},{0,7,4,2,9,7,4,2},{7,4,2,4,0,4,9,4},{0,2,4,9,7,9,4,2}};
+// Freestanding parabolic sine approximation on phase x in cycles.
+float fastSin(float x){
+ float t=x-int(x);
+ if(t<0)t+=1.f;
+ float p=t*2.f-1.f;
+ float y=4.f*p*(1.f-absFloat(p));
+ return y*(.775f+.225f*absFloat(y));
+}
 float wave(float x,int instrument){
  float t=x-int(x);
+ if(t<0)t+=1.f;
  float tri=t<.5f?t*4-1:3-t*4;
  if(instrument==1)return ((t<.25f?1.f:-.33f)+tri)*.5f;
  if(instrument==2)return (t<.5f?.5f:-.5f)+tri*.35f;
@@ -26,6 +35,9 @@ float freq(int degree,int transpose){
  return scale[degree-1]*multiple;
 }
 float pcm[10000];
+float echoBuf[512];
+int echoPos=0;
+unsigned drumNoise=8123;
 API(beatLength) int beatLength(int theme){
  constexpr int tempo[]={78,98,84,126,158,71,104,108,68,136};
  return 661500/tempo[clamp(theme,0,9)];
@@ -41,21 +53,38 @@ API(score) float* score(int theme,int beat){
  if(verse&&bar>0&&bar<7&&note)note+=bar%2?2:-2;
  if(fight&&!note)note=base+arps[1][k]+3;
  float tune=freq(note,shift),arp=freq(base+arps[(verse+theme)%4][k],shift),bass=freq(base-7,shift);
- unsigned noise=8123;
+ float lpBass=0.f,lpArp=0.f,lpNoise=0.f;
+ float arpCut=fight?.38f:.24f;
  for(int i=0;i<n;i++){
   float t=i/22050.f,u=float(i)/n,fade=1-u;
   float env=(i<66?i/66.f:1.f)*(i>n-120?(n-i)/120.f:1.f);
-  float v=wave(t*arp,theme==5?0:1)*.115f*fade;
-  if(note){v+=wave(t*tune,fight?2:0)*.285f*(1-.54f*u);v+=wave(t*tune*2.005f,1)*.099f*fade*fade;}
-  if(k%2==0||fight)v+=wave(t*bass*(k%2?2:1),0)*.21f*fade;
-  if(beat>=2&&lead[(beat-2)/8%8][(beat-2)%8])v+=wave(t*freq(lead[(beat-2)/8%8][(beat-2)%8],shift)*2,0)*.055f*fade;
-  if(fight||theme==1||theme==7){
-   noise=noise*1664525u+1013904223u;
-   float hiss=float(noise>>16)/32768-1;
-   if(k%4==0)v+=wave(t*(125-160*t),0)*.28f*fade*fade;
-   else v+=hiss*(k%4==2?.16f:.055f)*fade*fade*fade*fade;
+  float rawArp=wave(t*arp,theme==5?0:1);
+  lpArp+=arpCut*(rawArp-lpArp);
+  float v=lpArp*.125f*fade;
+  if(note){
+   float vib=1.f+.0035f*fastSin(t*5.5f)*u;
+   v+=wave(t*tune*vib,fight?2:0)*.28f*(1-.52f*u);
+   v+=wave(t*tune*2.005f,1)*.088f*fade*fade;
   }
-  pcm[i]=v*env;
+  if(k%2==0||fight){
+   float rawBass=wave(t*bass*(k%2?2:1),0);
+   lpBass+=.18f*(rawBass-lpBass);
+   v+=lpBass*.23f*fade;
+  }
+  if(beat>=2&&lead[(beat-2)/8%8][(beat-2)%8])v+=wave(t*freq(lead[(beat-2)/8%8][(beat-2)%8],shift)*2,0)*.052f*fade;
+  if(fight||theme==1||theme==7){
+   drumNoise=drumNoise*1664525u+1013904223u;
+   float hiss=float(drumNoise>>16)/32768-1;
+   lpNoise+=(k%4==2?.42f:.65f)*(hiss-lpNoise);
+   if(k%4==0)v+=wave(t*(130-165*t),0)*.27f*fade*fade;
+   else v+=lpNoise*(k%4==2?.15f:.052f)*fade*fade*fade*fade;
+  }
+  float wet=echoBuf[echoPos];
+  echoBuf[echoPos]=v*.55f+wet*.28f;
+  echoPos=(echoPos+1)&511;
+  float mixed=(v+wet*(fight?.12f:.18f))*env;
+  // Soft saturation guarantees strict (-1, 1) bounds without harsh digital clipping.
+  pcm[i]=mixed/(1.f+absFloat(mixed)*.45f);
  }
  return pcm;
 }
