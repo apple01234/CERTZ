@@ -6,8 +6,8 @@ namespace Sertz.Godot.World;
 
 /// <summary>
 /// 적/보스 공격 전조(Telegraph) 시각화 노드.
-/// 공격 실행 전에 직선(돌진)·부채꼴(탄막)·원형(영역 장악) 경고를 명확히 그려
-/// 플레이어가 저스트 회피와 반격 타이밍을 학습할 수 있게 한다.
+/// 공격 실행 전에 직선(돌진)·부채꼴(탄막)·원형(영역 장악) 경고를 안티앨리어싱 라인으로 선명하게 그려
+/// 플레이어가 저스트 회피와 반격 타이밍을 명확히 파악할 수 있게 한다.
 /// </summary>
 public partial class TelegraphRing2D : Node2D
 {
@@ -39,25 +39,29 @@ public partial class TelegraphRing2D : Node2D
     public override void _Draw()
     {
         float flashScale = (float)(AccessibilitySettings.Instance?.Current.ClampedFlash ?? 1.0);
-        float alphaBase = Mathf.Lerp(0.28f, 0.72f, flashScale);
+        float alphaBase = Mathf.Lerp(0.28f, 0.78f, flashScale);
 
         if (_isCounterWindow)
         {
-            var gold = new Color(1.0f, 0.84f, 0.25f, alphaBase);
-            DrawArc(Vector2.Zero, 46f, 0f, Mathf.Tau, 32, gold, 3.5f);
+            var goldOuter = new Color(0.85f, 0.70f, 0.42f, alphaBase);
+            var goldInner = new Color(1.0f, 0.88f, 0.35f, alphaBase * 0.45f);
+            DrawArc(Vector2.Zero, 48f, 0f, Mathf.Tau, 48, goldOuter, 3.5f, antialiased: true);
+            DrawArc(Vector2.Zero, 38f, 0f, Mathf.Tau, 40, goldInner, 2.0f, antialiased: true);
             return;
         }
 
         if (_shape == TelegraphShape.None) return;
 
-        var dangerFill = new Color(0.95f, 0.24f, 0.28f, alphaBase * (0.22f + 0.45f * _progress));
-        var dangerEdge = new Color(1.0f, 0.55f, 0.35f, alphaBase);
+        var dangerFill = new Color(0.95f, 0.24f, 0.28f, alphaBase * (0.20f + 0.44f * _progress));
+        var dangerEdge = new Color(1.0f, 0.58f, 0.36f, alphaBase);
+        var dangerCore = new Color(1.0f, 0.85f, 0.62f, alphaBase * 0.85f);
 
         switch (_shape)
         {
             case TelegraphShape.AreaRing:
                 DrawCircle(Vector2.Zero, _radius * _progress, dangerFill);
-                DrawArc(Vector2.Zero, _radius, 0f, Mathf.Tau, 40, dangerEdge, 2.5f);
+                DrawArc(Vector2.Zero, _radius, 0f, Mathf.Tau, 56, dangerEdge, 2.8f, antialiased: true);
+                DrawArc(Vector2.Zero, _radius * _progress, 0f, Mathf.Tau, 48, dangerCore, 1.8f, antialiased: true);
                 break;
 
             case TelegraphShape.DashLine:
@@ -72,14 +76,20 @@ public partial class TelegraphRing2D : Node2D
                     -perp * halfW,
                 ];
                 DrawColoredPolygon(poly, dangerFill);
-                DrawLine(Vector2.Zero, end * _progress, dangerEdge, 4f);
+                DrawPolyline([poly[0], poly[1], poly[2], poly[3], poly[0]], dangerEdge, 2.2f, antialiased: true);
+                DrawLine(Vector2.Zero, end * _progress, dangerCore, 4.0f, antialiased: true);
                 break;
 
             case TelegraphShape.ProjectileFan:
+                const float fanLength = 260f;
+                const float spread = 0.28f;
+                Vector2 leftEdge = _direction.Rotated(-spread) * fanLength;
+                Vector2 rightEdge = _direction.Rotated(spread) * fanLength;
+                DrawColoredPolygon([Vector2.Zero, leftEdge, _direction * fanLength, rightEdge], dangerFill);
                 for (int i = -1; i <= 1; i++)
                 {
-                    Vector2 ray = _direction.Rotated(i * 0.28f) * 260f;
-                    DrawLine(Vector2.Zero, ray * _progress, dangerEdge, 3f);
+                    Vector2 ray = _direction.Rotated(i * spread) * fanLength;
+                    DrawLine(Vector2.Zero, ray * _progress, dangerEdge, 3.0f, antialiased: true);
                 }
                 break;
         }

@@ -9,8 +9,9 @@ func _register_commands() -> void:
 	if console == null or not console.has_method("register_command"):
 		return
 	console.register_command(_cmd_heal, "sertz_heal", "하루 체력·검기·공명을 즉시 완충합니다.")
-	console.register_command(_cmd_status, "sertz_status", "현재 FPS, 노드 수, 활성 플러그인 상태를 출력합니다.")
-	console.register_command(_cmd_plugins, "sertz_plugins", "설치된 GitHub Top 10 플러그인·MCP·AI 스킬 목록을 출력합니다.")
+	console.register_command(_cmd_status, "sertz_status", "현재 FPS, 노드 수, 활성 보스/플레이어 상태를 출력합니다.")
+	console.register_command(_cmd_plugins, "sertz_plugins", "설치된 GitHub 플러그인·MCP·AI 스킬 목록을 출력합니다.")
+	console.register_command(_cmd_boss_info, "sertz_boss_info", "현재 활성 보스의 HP 및 페이즈 상태를 출력합니다.")
 
 func _cmd_heal() -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -23,11 +24,22 @@ func _cmd_heal() -> void:
 func _cmd_status() -> void:
 	var fps := Engine.get_frames_per_second()
 	var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	_log("SERTZ Godot 4.8 | FPS: %d | Nodes: %d" % [fps, nodes])
+	var enemies := get_tree().get_nodes_in_group("enemies").size()
+	_log("SERTZ Godot 4.8 | FPS: %d | Nodes: %d | Enemies: %d" % [fps, nodes, enemies])
 
 func _cmd_plugins() -> void:
 	_log("Plugins: Beehave, GodotStateCharts, SoundManager, GdUnit4, LimboConsole, AntialiasedLine2D")
-	_log("MCP: Coding-Solo/godot-mcp, upstash/context7 | Skills: Game-Dev-Agentic-Skills, godot-game-dev-studio")
+	_log("MCP: Coding-Solo/godot-mcp, upstash/context7, github/github-mcp-server")
+	_log("Skills: Game-Dev-Agentic-Skills, godot-game-dev-studio")
+
+func _cmd_boss_info() -> void:
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if node.has_signal("BossStatsChanged"):
+			var hp = node.get("CurrentHp")
+			var max_hp = node.get("MaxHp")
+			_log("Boss [%s] HP: %s / %s" % [node.name, str(hp), str(max_hp)])
+			return
+	_log("현재 씬에 활성 보스가 없습니다.")
 
 func _log(msg: String) -> void:
 	var console := get_node_or_null("/root/LimboConsole")
