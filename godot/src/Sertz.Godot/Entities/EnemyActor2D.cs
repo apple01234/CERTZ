@@ -29,6 +29,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private Node? _beehaveBridge;
     private ProgressBar _hpBar = null!;
     private Label? _statusLabel;
     private float _bleedTickAccum;
@@ -43,6 +44,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0 && !_dying;
     public bool IsInCounterWindow => Ai.State == EnemyState.Recover;
+    public string ActiveTactic => _beehaveBridge is not null ? _beehaveBridge.Get("active_tactic").AsString() : "PATROL";
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
 
     public DefenderStats CurrentDefenderStats => new(
@@ -122,6 +124,13 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         _statusLabel.AddThemeColorOverride("font_outline_color", new Color("100c18"));
         _statusLabel.AddThemeConstantOverride("outline_size", 4);
         AddChild(_statusLabel);
+        const string btPath = "res://src/Sertz.Godot/Ai/SertzEnemyBehaviorTree.gd";
+        if (ResourceLoader.Exists(btPath) && ResourceLoader.Load<GDScript>(btPath) is { } btScript)
+        {
+            _beehaveBridge = new Node { Name = "BeehaveBridge" };
+            _beehaveBridge.SetScript(btScript);
+            AddChild(_beehaveBridge);
+        }
     }
 
     public override void _PhysicsProcess(double delta)
@@ -147,6 +156,13 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
         bool isStunned = StatusEffects.Aggregate(_statuses).GetValueOrDefault(StatusKey.Stun, 0) > 0;
         var decision = Ai.Tick(deltaMs, toPlayer.X, toPlayer.Y, isStunned);
+        _beehaveBridge?.Call(
+            "sync_blackboard",
+            (float)CurrentHp / Math.Max(1, MaxHp),
+            toPlayer.Length(),
+            isStunned,
+            (int)Archetype
+        );
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
         _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 950f * (float)delta);

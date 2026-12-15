@@ -34,6 +34,7 @@ func test_state_charts_and_beehave_core_scripts_load() -> void:
 		"res://addons/godot_state_charts/transition.gd",
 		"res://addons/beehave/nodes/beehave_tree.gd",
 		"res://src/Sertz.Godot/Autoload/SertzDebugConsole.gd",
+		"res://src/Sertz.Godot/Ai/SertzEnemyBehaviorTree.gd",
 	]
 	for script_path in core_scripts:
 		var script_res := load(script_path)

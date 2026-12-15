@@ -46,9 +46,12 @@ public partial class HaruPlayer2D : CharacterBody2D
     public int CurrentHp { get; private set; } = 220;
     public int Shield { get; private set; }
     public Vector2 Facing { get; private set; } = Vector2.Right;
+    public string ActiveStateChartAction => _stateChart?.ActiveActionState ?? "Idle";
+    public string ActiveStateChartStance => _stateChart?.ActiveStanceState ?? "Swordsman";
 
     private Sprite2D _sprite = null!;
     private Area2D _attackHitbox = null!;
+    private PlayerStateChartBridge? _stateChart;
     private Vector2 _dashDirection = Vector2.Right;
     private bool _hitAppliedThisSwing;
     private float _animTimer;
@@ -97,6 +100,7 @@ public partial class HaruPlayer2D : CharacterBody2D
         BuildMmoNameplate();
         OnRelicProfileUpdated();
         CurrentHp = MaxHp;
+        _stateChart = PlayerStateChartBridge.Attach(this);
         EmitStats();
     }
 
@@ -163,6 +167,16 @@ public partial class HaruPlayer2D : CharacterBody2D
         }
 
         UpdateMovementAndSprite((float)delta);
+        _stateChart?.Sync(
+            Combat.Phase,
+            Velocity.LengthSquared() > 25f,
+            Swordsmanship.IsBerserkerActive,
+            (double)CurrentHp / Math.Max(1, MaxHp),
+            Swordsmanship.SwordAura,
+            Swordsmanship.Resonance,
+            Shield,
+            Combat.CurrentComboSpec?.Step ?? 0
+        );
         EmitStats();
     }
 
@@ -182,6 +196,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
             attacker?.NotifyPerfectDodged();
             AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -3f);
+            _stateChart?.NotifyPerfectDodge();
             EmitSignal(SignalName.PerfectDodged);
             EmitImpact(45, 0.25, 0.35, 0);
             EmitStats();
@@ -209,6 +224,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             if (CurrentHp <= 0)
             {
                 AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_die.ogg", -2f);
+                _stateChart?.NotifyDefeated();
                 EmitSignal(SignalName.PlayerDefeated);
             }
         }
