@@ -64,7 +64,7 @@ export async function prepare(area){
   image(12,root+'art/portal_atlas.png'),
    ...stage.npc.map(({art},i)=>image(20+i,root+'art/'+art+'.png')),
     ...world.pets.map(petArt),image(25,'/assets/item_coin.png'),
-   area===0&&image(37,root+'art/square.webp'),area===0&&image(38,root+'art/basin.webp'),
+   area===0&&image(37,root+'art/square.webp'),
   boss&&image(23,'/assets/story-bosses/'+boss.spriteKey+'.png'),
   area===109&&image(24,root+'night.png')]);
 }
@@ -75,20 +75,23 @@ export function paint(){
  engine.draw(w,h);sketch=false;
 }
 function sprite(id,u,v,w,h,x,y,a,b){
- const decor=id<=2||id===38;
+ // v5.5 광장에는 분수가 그려져 있다. 기존 분수 위치에는 물방울만 그린다.
+ if(id===38){
+  if(!settings.motion)return;
+  const t=engine.readStat(48);ctx.fillStyle='#d8ffff';
+  for(let i=0;i<14;i++){
+   const k=((t+i*13)%55)/55,dx=i%2?-1:1;
+   ctx.fillRect(x+129+dx*(7+(36+i%4*12)*k),y-116+69*k*k-23*Math.sin(k*Math.PI)+i%3*4,2,4);
+  }
+  return;
+ }
+ const decor=id<=2;
  if(sketch&&decor)ink.drawImage(art[id],u,v,w,h,(x+engine.readStat(20)-heroX)/3,(y+engine.readStat(21)-heroY)/3,a/3,b/3);
  if(x>canvas.width||x+Math.abs(a)<0||y>canvas.height||y+b<0)return;
  if(decor&&x<heroX+14&&x+a>heroX-14&&y<heroY&&y+b>heroY-38)ctx.globalAlpha=.38;
  if(id===24){ctx.fillStyle='#321d31';ctx.fillRect(x-8,y-8,a+16,b+20);ctx.fillStyle='#db9b56';ctx.fillRect(x-6,y-6,a+12,b+12);ctx.fillStyle='#70432e';ctx.fillRect(x-3,y-3,a+6,b+6)}
  if(a<0){ctx.save();ctx.translate(x-a,0);ctx.scale(-1,1);ctx.drawImage(art[id],u,v,w,h,0,y,-a,b);ctx.restore()}
  else ctx.drawImage(art[id],u,v,w,h,x,y,a,b);
- if(id===38&&settings.motion){
-  const t=engine.readStat(48);ctx.fillStyle='#d8ffff';
-  for(let i=0;i<14;i++){
-   const k=((t+i*13)%55)/55,dx=i%2?-1:1;
-   ctx.fillRect(x+109+dx*(7+(36+i%4*12)*k),y+47+69*k*k-23*Math.sin(k*Math.PI)+i%3*4,2,4);
-  }
- }
  ctx.globalAlpha=1;
 }
 let heroX=0,heroY=0,tint,grade;
@@ -246,6 +249,9 @@ function shape(type,x,y,a,b,c){
 
 export function levels(prefs){
  muted=prefs.mute;settings=prefs;engine?.setMotion?.(prefs.motion?1:0);
+ for(const voice of [...originVoiceAudio,seqVoiceAudio]){
+  voice.muted=muted;voice.volume=prefs.fx/100;
+ }
  if(ac){gain.gain.value=muted?0:prefs.music/100;fx.gain.value=muted?0:prefs.fx/100}
 }
 export function unlock(){
@@ -435,6 +441,8 @@ function installEngineTuner(){
  if(document.getElementById('sertz-engine-tuner'))return;
  const box=document.createElement('div');
  box.id='sertz-engine-tuner';
+ box.setAttribute('role','region');
+ box.setAttribute('aria-label','C++ 자체 엔진 에디터');
  box.style.cssText='position:fixed;top:12px;right:12px;z-index:9999;width:348px;max-height:88vh;overflow:auto;background:rgba(15,11,26,.95);color:#f2ebff;border:1px solid #8a6ad6;border-radius:10px;padding:12px 14px;font:12px/1.45 sans-serif;box-shadow:0 14px 36px rgba(0,0,0,.65);display:none;';
 
  canvas.addEventListener('pointerdown',e=>{
@@ -447,7 +455,17 @@ function installEngineTuner(){
   hoverSubTile=canvasClientToSubTile(e);
   if(paintingCanvas&&tileTool!=='collide')applyTileBrush(e,false);
  },true);
- window.addEventListener('pointerup',()=>{paintingCanvas=false;});
+ const stopPainting=()=>{paintingCanvas=false;hoverSubTile=null;};
+ for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,stopPainting);
+ const stopEditing=()=>{tileEditOn=false;stopPainting()};
+ const closeEditor=()=>{
+  stopEditing();cancelAnimationFrame(previewRaf);box.style.display='none';
+ };
+ box.addEventListener('keydown',e=>{
+  if(e.key==='F2')return;
+  e.stopPropagation();
+  if(e.key==='Escape')closeEditor();
+ });
 
  const setMsg=t=>{const el=box.querySelector('#tuner-msg');if(el)el.textContent=t;};
 
@@ -501,7 +519,7 @@ function installEngineTuner(){
    const sf=engine.getAnimClip(selectedClip,0), fc=engine.getAnimClip(selectedClip,1), tpf=engine.getAnimClip(selectedClip,2), lp=engine.getAnimClip(selectedClip,6);
    body=`
     <div style="margin-bottom:8px">
-     <select id="atlas-clip-sel" style="width:100%;background:#231a3a;color:#fff;border:1px solid #6b52a8;border-radius:5px;padding:5px">
+     <select id="atlas-clip-sel" aria-label="애니메이션 클립" style="width:100%;background:#231a3a;color:#fff;border:1px solid #6b52a8;border-radius:5px;padding:5px">
       ${CLIP_NAMES.map((n,i)=>`<option value="${i}" ${i===selectedClip?'selected':''}>${n}</option>`).join('')}
      </select>
     </div>
@@ -563,8 +581,11 @@ function installEngineTuner(){
    <div id="tuner-msg" style="margin-top:6px;color:#b7f5c4;font-size:11px;min-height:14px"></div>
   `;
 
-  box.querySelector('#tuner-close').onclick=()=>{box.style.display='none';cancelAnimationFrame(previewRaf);};
-  box.querySelectorAll('button[data-tab]').forEach(b=>b.onclick=()=>{studioTab=b.dataset.tab;render();});
+  box.querySelector('#tuner-close').onclick=closeEditor;
+  box.querySelectorAll('button[data-tab]').forEach(b=>b.onclick=()=>{
+   if(studioTab!==b.dataset.tab)stopEditing();
+   studioTab=b.dataset.tab;render();
+  });
 
   if(studioTab==='tuning'){
    box.querySelectorAll('input[data-tid]').forEach(inp=>{
@@ -626,7 +647,7 @@ function installEngineTuner(){
    const txt=JSON.stringify(exportEngineMod(),null,2);
    const a=document.createElement('a');
    a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));
-   a.download='engine_mod.json';a.click();
+   a.download='engine_mod.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
    setMsg('engine_mod.json 다운로드 완료! (app/oath/에 덮어쓰면 영구 적용)');
   };
   box.querySelector('#tuner-load').onclick=()=>box.querySelector('#tuner-file').click();
@@ -636,6 +657,7 @@ function installEngineTuner(){
    catch{setMsg('JSON 형식이 올바르지 않습니다.');}
   };
   box.querySelector('#tuner-reset').onclick=()=>{
+   stopEditing();tileGridOn=false;
    engine.resetTuning();engine.resetAnimClips();engine.resetCellOverrides(-1);
    for(const k in tileMods)delete tileMods[k];
    for(const k in cellMods)delete cellMods[k];
@@ -647,9 +669,9 @@ function installEngineTuner(){
  window.addEventListener('keydown',e=>{
   if(e.key==='F2'){
    e.preventDefault();
-   box.style.display=box.style.display==='none'?'block':'none';
-   if(box.style.display==='block')render();
-   else cancelAnimationFrame(previewRaf);
+   if(e.repeat)return;
+   if(box.style.display==='none'){box.style.display='block';render()}
+   else closeEditor();
   }
  });
 }

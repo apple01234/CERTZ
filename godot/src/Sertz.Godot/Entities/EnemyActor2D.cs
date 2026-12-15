@@ -389,7 +389,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         var agg = StatusEffects.Aggregate(_statuses);
         var tags = new List<string>(4);
         if (agg.TryGetValue(StatusKey.Bleed, out int bleed) && bleed > 0) tags.Add($"출혈×{bleed}");
-        if (agg.TryGetValue(StatusKey.Brand, out int brand) && brand > 0) tags.Add($"낙인×{brand}");
+        if (agg.TryGetValue(StatusKey.Mark, out int mark) && mark > 0) tags.Add($"낙인×{mark}");
         if (agg.TryGetValue(StatusKey.Shock, out int shock) && shock > 0) tags.Add($"감전×{shock}");
         if (agg.TryGetValue(StatusKey.Chill, out int chill) && chill > 0) tags.Add($"냉기×{chill}");
         if (agg.TryGetValue(StatusKey.Stun, out int stun) && stun > 0) tags.Add("기절");

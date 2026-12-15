@@ -688,9 +688,7 @@ void sprite(int id, int u, int v, int w, int h, int x, int y, int a, int b){
 void terrain(int index, int n, int id, int layer){
  if(index == -1){
   if(native::groundBuf && (native::groundW != n || native::groundH != id)){
-   native::mixer.shutdown();
- native::glCtx.shutdown(native::hwnd);
- delete native::groundG; delete native::groundBuf;
+   delete native::groundG; delete native::groundBuf;
    native::groundG = nullptr; native::groundBuf = nullptr;
   }
   if(!native::groundBuf){

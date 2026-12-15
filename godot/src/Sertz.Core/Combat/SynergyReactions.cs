@@ -1,10 +1,12 @@
 namespace Sertz.Core.Combat;
 
 /// <summary>
-/// 상태이상 간 폭발적 시너지 반응 3종 (Phase 0 감사 보고서 3절):
+/// 상태이상 간 시너지 반응 5종:
+/// 0. 서약 초신성 (OathSupernova): 출혈 + 감전 + 낙인 → 연쇄 폭발 + 기절
 /// 1. 혈액 폭발 (BloodBurst): 출혈 + 낙인 → 축적 스택 비례 폭딜 + 공명 회복
 /// 2. 연쇄 뇌관 (ChainDetonator): 감전 + 낙인 → 주변 최대 3체 연쇄 전격 + 경직
 /// 3. 과부하 (Overload): 냉기 + 감전 → 방어 파쇄 + 쇠약 + 대형 충격파
+/// 4. 빙결 파쇄 (ShatterFrost): 냉기 + 출혈 → 방어 관통
 /// </summary>
 public enum SynergyReactionType
 {
@@ -41,7 +43,7 @@ public static class SynergyReactions
 {
     /// <summary>
     /// 현재 대상의 상태이상 목록에서 발동 가능한 시너지 폭발을 우선순위대로 검사해 적용한다.
-    /// 우선순위: 혈액 폭발 → 연쇄 뇌관 → 과부하.
+    /// 우선순위: 서약 초신성 → 혈액 폭발 → 연쇄 뇌관 → 과부하 → 빙결 파쇄.
     /// </summary>
     public static SynergyTriggerResult? TryTrigger(
         IReadOnlyList<ActiveStatus> currentStatuses,

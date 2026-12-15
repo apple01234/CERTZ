@@ -52,7 +52,7 @@ public sealed class ActionCombatAndHaruTests
     }
 
     [Fact]
-    public void HaruSkillLoop_BleedToMarkToDetonateToIssen_TriggersBloodBurst()
+    public void HaruSkillLoop_DetonateAddsShockAndTriggersSupernovaBeforeIssen()
     {
         var haru = new HaruSwordsmanship();
         IReadOnlyList<ActiveStatus> target = [];
@@ -72,7 +72,13 @@ public sealed class ActionCombatAndHaruTests
         var s3 = haru.TryCastSkill(HaruSkillId.ResonanceDetonate, 45, 0.15, 1.7, target, in def);
         Assert.True(s3.Succeeded);
         Assert.NotNull(s3.Synergy);
-        Assert.Equal(SynergyReactionType.BloodBurst, s3.Synergy!.Type);
+        // 공명 기폭이 감전을 더하므로 출혈과 낙인만 있을 때의 혈액 폭발보다 3중 반응이 우선한다.
+        Assert.Equal(SynergyReactionType.OathSupernova, s3.Synergy!.Type);
+        var remaining = StatusEffects.Aggregate(s3.UpdatedTargetStatuses);
+        Assert.Equal(1, remaining[StatusKey.Stun]);
+        Assert.DoesNotContain(StatusKey.Mark, remaining.Keys);
+        Assert.DoesNotContain(StatusKey.Shock, remaining.Keys);
+        Assert.DoesNotContain(StatusKey.Bleed, remaining.Keys);
 
         // 일섬: 출혈/낙인 대상 확정 치명타
         haru.AddResources(50, 0);

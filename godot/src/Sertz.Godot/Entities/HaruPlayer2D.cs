@@ -282,14 +282,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             StrikeEffect("sword-slash", GlobalPosition + Facing * 49 + Vector2.Up * 20, 136, 104, 24, spec.Step == 2 ? 128 : 116, .18, spec.Step == 2);
         }
         var targets = GetOverlappingTargets(spec.Step == 3 ? 108f : 94f);
-        if (targets.Count == 0)
-        {
-            bool issen = skillId == HaruSkillId.Issen;
-            if (issen) MoveAndCollide(Facing * 120f);
-            AudioManager.Instance?.PlaySfx(issen ? "res://assets/audio/skl_iainuki1.ogg" : "res://assets/audio/skl_dark1.ogg", -4f);
-            StrikeEffect("double-slash", GlobalPosition + Facing * 56 + Vector2.Up * 22, 164, 108, 25, issen ? 200 : 175, .26, false);
-            return;
-        }
+        if (targets.Count == 0) return;
 
         foreach (var target in targets)
         {
@@ -817,7 +810,7 @@ public partial class HaruPlayer2D : CharacterBody2D
         foreach (var target in GetOverlappingTargets(260f))
         {
             var st = StatusEffects.ApplyStatus(target.CurrentStatuses, StatusKey.Bleed, 2);
-            st = StatusEffects.ApplyStatus(st, StatusKey.Brand, 1);
+            st = StatusEffects.ApplyStatus(st, StatusKey.Mark, 1);
             Vector2 kb = (target.ActorPosition - GlobalPosition).Normalized() * 320f;
             HitEffect(target, true);
             target.ApplyCombatHit(originDmg, kb, st, null, true);
