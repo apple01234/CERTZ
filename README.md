@@ -1,6 +1,9 @@
 # CERTZ — 하루는 웨폰마스터가 되었다
 
-라일락과의 만남에서 시작하는 2D 액션 RPG입니다. 첫 화면에서 캐릭터를 만든 뒤 라일락 월드로 진입합니다. React는 로비와 게임 UI를, Phaser는 월드와 전투를 담당합니다. 브라우저에서 플레이하거나 Capacitor와 Electron으로 패키징할 수 있습니다.
+라일락과의 만남에서 시작하는 2D 액션 RPG입니다. **원본 게임은 Phaser 엔진으로 만들었습니다.** 두 버전 모두 브라우저에서 플레이할 수 있습니다.
+
+- **Phaser 원본** — 시작 화면의 **환경 설정 → 기존 웹판 열기** 또는 `/?classic=1`로 엽니다. Phaser가 월드와 전투를, React가 로비와 게임 UI를 담당합니다. 계정·파티·하우징은 이 버전에서 이용합니다.
+- **《기억의 서약》 C++ 싱글플레이판** — 기본 주소 `/`에서 열립니다. 자체 C++ 엔진을 WebAssembly로 실행하며, 조작법과 원본 캐릭터를 가져오는 방법은 [C++판 안내](engine/README.md)에 있습니다.
 
 ## 실행
 
@@ -9,10 +12,10 @@ Node 24 이상을 사용합니다.
 ```sh
 npm ci
 npx prisma generate
-node server.js
+npm run dev
 ```
 
-브라우저에서 `http://localhost:3000`을 엽니다. `server.js`는 Next.js, 계정 호환 API, Socket.IO 서버를 함께 시작합니다. 계정과 클라우드 저장 설정은 [개발자 온보딩](ONBOARDING.md)을 참고하세요. 환경 설정 없이 게스트 플레이와 기기 저장을 확인할 수 있습니다.
+브라우저에서 `http://localhost:3000`을 엽니다. `npm run dev`는 필요한 경우 C++판의 WebAssembly 모듈을 생성한 뒤 `server.js`로 Next.js, 계정 호환 API, Socket.IO 서버를 함께 시작합니다. Phaser 원본의 계정과 클라우드 저장 설정은 [개발자 온보딩](ONBOARDING.md)을 참고하세요. 환경 설정 없이 게스트 플레이와 기기 저장을 확인할 수 있습니다.
 
 Next.js 페이지와 라우트만 확인하려면 `npx next dev -p 3000`을 사용합니다.
 

@@ -1,0 +1,16 @@
+Overworld.png, objects.png — ArMM1998, CC0 1.0
+https://opengameart.org/content/zelda-like-tilesets-and-sprites
+https://creativecommons.org/publicdomain/zero/1.0/
+Original atlas files, unmodified. CERTZ already uses materials from this pack.
+gfx_3.zip SHA-256 c678f5447ab44fa31ba2e498dd845f4f4dda97fd1d89291a442e0a23a446c133
+
+Animated Portal or Wormhole — varkalandar, CC BY 4.0
+https://opengameart.org/content/animated-portal-or-wormhole-several-variants
+https://creativecommons.org/licenses/by/4.0/
+Variant 8, 8 frames. Luminance converted to alpha, WebP. Source in CERTZ public/assets.
+riel.png, storyteller.png, union_guide.png: project cutscene-cast sprites copied by tools/godot/prepare-storyworld.mjs
+Additional cutscene-cast/*.png NPC sprites: copied from public/assets/cutscene-cast/ by tools/godot/generate-all-storyworlds.mjs
+
+SERTZ — 기억의 서약 · 왕국 풍경
+kingdom.webp, square.webp, basin.webp, realms.webp: 제작자가 제공한 참고 이미지와 프로젝트 그림을 바탕으로 구성한 시작 배경, 연합 거점 광장, 분수, 세계 전도.
+inscription.woff2: 나눔명조 일부 글자, SIL Open Font License 1.1 (NanumMyeongjo-OFL.txt).

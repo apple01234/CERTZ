@@ -2,7 +2,7 @@
  * vc275 — 이번에 적용한 변경들의 실제 브라우저 검증.
  *
  * 확인 항목:
- *  1) 게임 부팅 + 실제 진입 (pageerror 0)
+ *  1) C++판 연합 거점 + Phaser 원본 실제 진입 (pageerror 0)
  *  2) GM 버튼: 비관리자에게 숨김 / 관리자에게 가방 왼쪽에 표시
  *  3) 기록전 버튼이 HUD에 있고 패널을 연다
  *  4) 첫 지역에는 보스 그림을 받지 않고, 보스 구역 관문 뒤 windup/release가 등록된다
@@ -15,6 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const base = process.env.E2E_URL ?? 'http://127.0.0.1:4321';
+const classic = new URL('/?classic=1', base).href;
 const out = process.env.E2E_OUT ?? '/dev/shm/certz-v275';
 await mkdir(out, { recursive: true });
 
@@ -46,13 +47,39 @@ async function enter(page) {
 }
 
 try {
+  /* 기본 경로: 실행 파일이 누락되거나 첫 구역의 그림을 읽지 못하면 실패해야 한다. */
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const [wasm] = await Promise.all([
+      page.waitForResponse('**/oath/engine.wasm'),
+      page.goto(base, { waitUntil: 'networkidle', timeout: 120000 }),
+    ]);
+    assert.ok(wasm.ok(), `C++판 실행 파일을 불러오지 못했다: ${wasm.status()}`);
+    await page.getByRole('button', { name: '환경 설정' }).click();
+    const link = page.getByRole('link', { name: /기존 웹판 열기/ });
+    assert.equal(await link.evaluate(a => a.href), classic);
+    await page.getByRole('button', { name: '닫기' }).click();
+    await page.getByRole('button', { name: '새 게임', exact: true }).click();
+    for (const action of ['class:0', 'skip', 'answer:0', 'skip', 'skip']) {
+      await page.locator(`[data-action="${action}"]:visible`).click();
+    }
+    await page.locator('#field').waitFor({ state: 'visible' });
+    results.oath = await page.locator('#hud #place:visible').innerText();
+    assert.match(results.oath, /연합 거점/);
+    await page.screenshot({ path: `${out}/oath.png` });
+    assert.deepEqual(errors, [], 'C++판 시작 중 예외가 없어야 한다');
+    await page.close();
+  }
+
   /* ── 비관리자 ── */
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.goto(classic, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await enter(page);
     /* 기록전 버튼은 "더보기" 안에 있으므로 먼저 펼친다. */
     const opened = await page.evaluate(() => {
@@ -109,7 +136,7 @@ try {
     await page.route('**/api/auth/me*', (r) =>
       r.fulfill({ status: 200, contentType: 'application/json',
         body: JSON.stringify({ user: { id: 'qa-gm', name: 'QA', role: 'admin', provider: 'local' } }) }));
-    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await page.goto(classic, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await enter(page);
     results.admin = await page.evaluate(() => {
       const gm = document.querySelector('[aria-label="GM 패널 열기 (관리자 전용)"]');

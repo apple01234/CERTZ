@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants.js";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 /* vc238 — APK 리다이렉트가 v1.4.54/vc214 에 하드코딩돼 있어, 최신 버전을 받으려는
@@ -69,6 +71,7 @@ const nextConfig: NextConfig = isStaticExport
     }
   : {
       output: "standalone",
+      devIndicators: false,
       reactStrictMode: false,
       env: { NEXT_PUBLIC_APP_VERSION: pkgVersion },
       /* v4.1.6 성능 최적화 — gzip 압축 명시 (기본값 true 의존 제거).
@@ -146,4 +149,10 @@ const nextConfig: NextConfig = isStaticExport
       },
     };
 
-export default nextConfig;
+export default function config(phase: string): NextConfig {
+  // CI의 직접 호출과 build:next도 public 파일을 수집하기 전에 같은 엔진을 준비한다.
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    execFileSync(process.execPath, ["engine/build.mjs", "--ensure"], { stdio: "inherit" });
+  }
+  return nextConfig;
+}
