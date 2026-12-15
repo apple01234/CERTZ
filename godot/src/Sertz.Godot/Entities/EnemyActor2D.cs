@@ -47,12 +47,25 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public string ActiveTactic => _beehaveBridge is not null ? _beehaveBridge.Get("active_tactic").AsString() : "PATROL";
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
 
-    public DefenderStats CurrentDefenderStats => new(
-        FlatDefense: Ai.Spec.FlatDefense,
-        DefensePercent: Ai.Spec.Archetype == EnemyArchetype.CursedWarden && Ai.State == EnemyState.Approach
-            ? Math.Min(0.65, Ai.Spec.DefensePercent + 0.25)
-            : Ai.Spec.DefensePercent
-    );
+    public DefenderStats CurrentDefenderStats
+    {
+        get
+        {
+            double baseDef = Ai.Spec.Archetype == EnemyArchetype.CursedWarden && Ai.State == EnemyState.Approach
+                ? Math.Min(0.65, Ai.Spec.DefensePercent + 0.25)
+                : Ai.Spec.DefensePercent;
+            double tacticBonus = ActiveTactic switch
+            {
+                "GUARD_ZONE" => 0.12,
+                "DESPERATE_PRESS" => -0.05,
+                _ => 0.0,
+            };
+            return new DefenderStats(
+                FlatDefense: Ai.Spec.FlatDefense,
+                DefensePercent: Math.Clamp(baseDef + tacticBonus, 0.0, 0.72)
+            );
+        }
+    }
 
     private double _damageScale = 1;
 
@@ -165,8 +178,27 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         );
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
+        string tactic = ActiveTactic;
+        double tacticSpeedMult = tactic switch
+        {
+            "DESPERATE_PRESS" => 1.18,
+            "AGGRO_CHARGE" => 1.10,
+            "GUARD_ZONE" => 0.85,
+            _ => 1.0,
+        };
+        Vector2 tacticalSteer = Vector2.Zero;
+        if (tactic == "KITE_VOLLEY" && decision.State is EnemyState.Approach or EnemyState.Idle && toPlayer.LengthSquared() > 1f)
+        {
+            Vector2 dir = toPlayer.Normalized();
+            Vector2 perp = new(-dir.Y, dir.X);
+            float strafeSign = (GetInstanceId() % 2 == 0) ? 1f : -1f;
+            tacticalSteer = (-dir * 58f) + (perp * strafeSign * 42f);
+        }
         _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 950f * (float)delta);
-        Velocity = new Vector2((float)(decision.MoveX * speedMult), (float)(decision.MoveY * speedMult)) + _knockbackVel;
+        Velocity = new Vector2(
+            (float)(decision.MoveX * speedMult * tacticSpeedMult),
+            (float)(decision.MoveY * speedMult * tacticSpeedMult)
+        ) + tacticalSteer + _knockbackVel;
         MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
@@ -216,7 +248,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public int EmpathyLevel { get; private set; }
 
     /// <summary>
-    /// 언더테일 감성 교감/자비(ACT · MERCY):
+    /// 공명/교감 시스템:
     /// 2회 교감 또는 HP 45% 이하에서 교감 시 적과 화해하고 전투를 평화롭게 종료한다.
     /// </summary>
     public bool TryResonate()
@@ -256,7 +288,13 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private void ExecuteArchetypeAttack(HaruPlayer2D player, Vector2 lockDir)
     {
         double atkMult = StatusEffects.AttackMultiplierFromStatuses(_statuses);
-        int dmg = TrainingRat ? 1 : Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult * _damageScale));
+        double tacticAtkMult = ActiveTactic switch
+        {
+            "DESPERATE_PRESS" => 1.20,
+            "GUARD_ZONE" => 0.90,
+            _ => 1.0,
+        };
+        int dmg = TrainingRat ? 1 : Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult * tacticAtkMult * _damageScale));
 
         if (Archetype == EnemyArchetype.Dokkaebi)
         {
