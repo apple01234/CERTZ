@@ -1,6 +1,8 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from 'next/navigation';
+import Oath from './Oath';
 
 function ShellLoading() {
   const [expired, setExpired] = useState(false);
@@ -22,6 +24,10 @@ const GameRoot = dynamic(
     loading: ShellLoading,
   },
 );
+function Edition() {
+  return useSearchParams().get('classic') === '1' ? <GameRoot /> : <Oath />;
+}
+
 export default function Home() {
-  return <GameRoot />;
+  return <Suspense fallback={<ShellLoading />}><Edition /></Suspense>;
 }

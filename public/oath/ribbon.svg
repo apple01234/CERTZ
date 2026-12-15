@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 68" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="silk" x2="0" y2="1">
+   <stop stop-color="#455b9c"/><stop offset=".48" stop-color="#2b407d"/><stop offset="1" stop-color="#151944"/>
+  </linearGradient>
+  <linearGradient id="rim" x2="0" y2="1">
+   <stop stop-color="#fff1b8"/><stop offset=".6" stop-color="#f9d9a4"/><stop offset="1" stop-color="#bd854a"/>
+  </linearGradient>
+  <radialGradient id="satin"><stop stop-color="#7c89f8" stop-opacity=".56"/><stop offset="1" stop-color="#7562cf" stop-opacity="0"/></radialGradient>
+  <path id="plate" d="M23 34L36 22Q54 21 59 7H381Q386 21 404 22L417 34 404 46Q386 47 381 61H59Q54 47 36 46Z"/>
+  <g id="point" fill="url(#rim)">
+   <path d="M2 34Q26 33 32 20Q32 30 60 34Q32 38 32 48Q26 35 2 34Z"/>
+   <path d="M37 34Q65 32 70 19Q74 32 99 34Q74 36 70 49Q65 36 37 34Z"/>
+   <path d="M64 34L70 27 76 34 70 41Z" fill="#fffcea"/>
+   <path d="M24 27Q47 19 49 10L81 4 171 7 64 9 49 17 40 23ZM24 41Q47 49 49 58L81 64 171 61 64 59 49 51 40 45Z"/>
+   <path d="M96 34l6-3 6 3-6 3Z"/>
+  </g>
+ </defs>
+ <use href="#plate" stroke="#121430" stroke-width="6"/>
+ <use href="#plate" fill="url(#silk)" stroke="url(#rim)" stroke-width="2.5"/>
+ <use href="#plate" fill="url(#satin)" stroke="#fffad8" stroke-opacity=".45" transform="translate(11 5) scale(.95 .85)"/>
+ <use href="#point"/><use href="#point" transform="translate(440 0) scale(-1 1)"/>
+</svg>

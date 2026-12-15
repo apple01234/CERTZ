@@ -69,6 +69,7 @@ const nextConfig: NextConfig = isStaticExport
     }
   : {
       output: "standalone",
+      devIndicators: false,
       reactStrictMode: false,
       env: { NEXT_PUBLIC_APP_VERSION: pkgVersion },
       /* v4.1.6 성능 최적화 — gzip 압축 명시 (기본값 true 의존 제거).

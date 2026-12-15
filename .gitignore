@@ -222,3 +222,4 @@ memory-oath-title.png
 /tests/_*.tmp.mjs
 /tests/.shots/
 _msg.txt
+/public/oath/engine.wasm
