@@ -44,16 +44,16 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         DefensePercent: Ai?.Phase >= 2 ? 0.20 : 0.14
     );
 
-    public void Configure(BossDefinition def, int playerLevel)
+    public void Configure(BossDefinition def, int playerLevel, Core.Progression.WorldTierSpec? tier = null)
     {
         Definition = def;
         Ai = new StoryBossAi(def);
 
         // 액션 RPG 템포에 맞춘 스케일링 (긴 노가다 체력 스펀지 방지, 전조·회피 중심)
         int scaledHp = Math.Clamp(650 + playerLevel * 55 + def.Hp / 28, 720, 4800);
-        MaxHp = scaledHp;
-        CurrentHp = scaledHp;
-        BaseAtk = Math.Clamp(18.0 + playerLevel * 1.4 + def.Atk * 0.25, 20.0, 95.0);
+        MaxHp = (int)Math.Round(scaledHp * (tier?.HpMultiplier ?? 1));
+        CurrentHp = MaxHp;
+        BaseAtk = Math.Clamp(18.0 + playerLevel * 1.4 + def.Atk * 0.25, 20.0, 95.0) * (tier?.DamageMultiplier ?? 1);
     }
 
     public override void _Ready()

@@ -15,6 +15,7 @@ namespace Sertz.Godot.Ui;
 public partial class CombatHudController : Control
 {
     public event Action? WarpButtonPressed;
+    public event Action? ChallengeButtonPressed;
     public event Action? JobMenuButtonPressed;
     public event Action? GearMenuButtonPressed;
     public event Action? PotionButtonPressed;
@@ -211,9 +212,9 @@ public partial class CombatHudController : Control
         // 4) Bottom-Center Elemental Skill Cards with AAA Skill Art + ControllerIcons Badge
         var bottomCenter = GetNode<PanelContainer>("BottomCenter");
         bottomCenter.OffsetLeft = -286;
-        bottomCenter.OffsetTop = -128;
+        bottomCenter.OffsetTop = -145;
         bottomCenter.OffsetRight = 286;
-        bottomCenter.OffsetBottom = -62;
+        bottomCenter.OffsetBottom = -79;
         bottomCenter.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.045f, 0.055f, 0.115f, 0.90f), new Color("c8a45c"), 2, 8, 6));
 
         var skillsRow = GetNode<HBoxContainer>("BottomCenter/Skills");
@@ -306,7 +307,7 @@ public partial class CombatHudController : Control
             FocusMode = FocusModeEnum.None,
             ClipText = true,
             Visible = false,
-            CustomMinimumSize = new Vector2(360, 42),
+            CustomMinimumSize = new Vector2(360, 52),
             SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
         };
         StyleRpgButton(_portalButton, new Color("192444"), new Color("66d9ff"));
@@ -321,9 +322,9 @@ public partial class CombatHudController : Control
             Name = "RpgActionDock",
         };
         _dockPanel.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        _dockPanel.OffsetLeft = -278;
-        _dockPanel.OffsetTop = -56;
-        _dockPanel.OffsetRight = 278;
+        _dockPanel.OffsetLeft = -336;
+        _dockPanel.OffsetTop = -74;
+        _dockPanel.OffsetRight = 336;
         _dockPanel.OffsetBottom = -10;
         _dockPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.05f, 0.06f, 0.12f, 0.92f), new Color("d8b26a"), 2, 8, 5));
         AddChild(_dockPanel);
@@ -338,14 +339,14 @@ public partial class CombatHudController : Control
             {
                 Text = label,
                 FocusMode = FocusModeEnum.None,
-                CustomMinimumSize = new Vector2(0, 34),
+                CustomMinimumSize = new Vector2(0, 46),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
             };
             StyleRpgButton(button, new Color("13182b"), new Color("c49f59"));
-            button.AddThemeFontSizeOverride("font_size", 12);
+            button.AddThemeFontSizeOverride("font_size", 16);
             button.Pressed += pressed;
             _campaignActionRow.AddChild(button);
-            _iconButtons.Add((button, keyIconPath));
+            if (keyIconPath.Length > 0) _iconButtons.Add((button, keyIconPath));
             return button;
         }
 
@@ -353,9 +354,10 @@ public partial class CombatHudController : Control
         ActionButton("전직", "key/k", () => JobMenuButtonPressed?.Invoke());
         ActionButton("기억", "key/n", () => JournalButtonPressed?.Invoke());
         ActionButton("지도", "key/m", () => WarpButtonPressed?.Invoke());
+        ActionButton("도전", "", () => ChallengeButtonPressed?.Invoke()).AddThemeColorOverride("font_color", new Color("ffe297"));
         _potionButton = ActionButton("물약", "key/c", () => PotionButtonPressed?.Invoke());
         ActionButton("마을", "key/h", () => VillageReturnButtonPressed?.Invoke());
-        ActionButton("교감", "key/f", () => ActMercyButtonPressed?.Invoke());
+        ActionButton("교감", "key/t", () => ActMercyButtonPressed?.Invoke());
         ActionButton("MMO", "key/p", () => MmoHubButtonPressed?.Invoke());
     }
 
@@ -367,6 +369,7 @@ public partial class CombatHudController : Control
         }
         foreach (var (btn, iconPath) in _iconButtons)
         {
+            if (GetNode<Control>("VirtualTouchControls").Visible) { btn.Icon = null; continue; }
             ControllerIconHelper.ApplyToButton(btn, iconPath, 18);
         }
     }
@@ -542,7 +545,7 @@ public partial class CombatHudController : Control
         return sb;
     }
 
-    private static void StyleRpgButton(Button btn, Color bg, Color border)
+    internal static void StyleRpgButton(Button btn, Color bg, Color border)
     {
         var normal = MakeRpgPanel(bg, border, 2, 6, 6);
         var hover = MakeRpgPanel(bg.Lightened(0.14f), border.Lightened(0.2f), 2, 6, 6);

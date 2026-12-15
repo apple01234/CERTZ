@@ -16,9 +16,6 @@ public partial class MemoryJournalOverlay : Control
     private Label _nowPlayingLabel = null!;
     private string _activeTrackTitle = "현재 구역 배경음";
 
-    public static int SparedCount { get; set; }
-    public static HashSet<string> DiscoveredStars { get; } = [];
-    public static HashSet<string> HeardFlowers { get; } = [];
 
     private static readonly (string Title, string Subtitle, string Path)[] Tracks =
     [
@@ -170,7 +167,7 @@ public partial class MemoryJournalOverlay : Control
 
         _statsLabel.Text =
             $"* 레벨 Lv.{level}  ·  소지금 {gold} G  ·  방문 구역 {visited}/116  ·  격퇴 보스 {bosses}/14\n" +
-            $"* ♥ 화해한 존재: {SparedCount}  ·  ✦ 기억의 별: {DiscoveredStars.Count}곳  ·  ✿ 메아리 꽃: {HeardFlowers.Count}송이  ·  유물: {relics}종";
+            $"* ♥ 화해한 존재: {gs?.SparedCount ?? 0}  ·  ✦ 기억의 별: {gs?.DiscoveredStars.Count ?? 0}곳  ·  ✿ 메아리 꽃: {gs?.HeardFlowers.Count ?? 0}송이  ·  유물: {relics}종";
         _nowPlayingLabel.Text = $"재생 중: {_activeTrackTitle}";
     }
 

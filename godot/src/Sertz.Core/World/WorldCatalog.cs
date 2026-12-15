@@ -171,6 +171,15 @@ public sealed class WorldCatalog
     {
         var doc = JsonSerializer.Deserialize<WorldDocument>(json, JsonOptions)
             ?? throw new InvalidOperationException("WorldData.json 역직렬화에 실패했습니다.");
+        // 웹판은 각 행성의 끝에서 별도 메뉴를 열지만 이 판에서는 같은 차원문으로 이어진다.
+        foreach (var (from, to) in new[] { ("lilacworld15x4", "dlcstargatev"), ("dlcstargate10", "dlcprisma1"),
+                     ("dlcprisma10", "dlcreverse1"), ("dlcreverse10", "dlcneocity1") })
+        {
+            int a = doc.Stages.FindIndex(s => s.Id == from), b = doc.Stages.FindIndex(s => s.Id == to);
+            if (a < 0 || b < 0) continue;
+            if (string.IsNullOrEmpty(doc.Stages[a].Next)) doc.Stages[a] = doc.Stages[a] with { Next = to };
+            if (string.IsNullOrEmpty(doc.Stages[b].Prev)) doc.Stages[b] = doc.Stages[b] with { Prev = from };
+        }
         return new WorldCatalog(doc);
     }
 

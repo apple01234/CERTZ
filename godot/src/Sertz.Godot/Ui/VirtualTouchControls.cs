@@ -22,11 +22,11 @@ public partial class VirtualTouchControls : Control
     [
         new("attack", "공격", new Vector2(-110, -110), 46f, new Color(0.95f, 0.36f, 0.38f, 0.72f)),
         new("dash", "회피", new Vector2(-218, -86), 38f, new Color(0.35f, 0.78f, 0.98f, 0.72f)),
-        new("skill_1", "Q 열상", new Vector2(-248, -184), 32f, new Color(0.88f, 0.32f, 0.42f, 0.70f)),
-        new("skill_2", "E 낙인", new Vector2(-180, -234), 32f, new Color(1.0f, 0.68f, 0.24f, 0.70f)),
-        new("skill_3", "R 기폭", new Vector2(-94, -228), 32f, new Color(0.75f, 0.45f, 0.98f, 0.70f)),
-        new("skill_4", "F 일섬", new Vector2(-46, -156), 30f, new Color(0.98f, 0.85f, 0.35f, 0.72f)),
-        new("awaken", "V 각성", new Vector2(-110, -310), 30f, new Color(0.95f, 0.22f, 0.28f, 0.72f)),
+        new("skill_1", "열상", new Vector2(-242, -184), 38f, new Color(0.88f, 0.32f, 0.42f, 0.85f)),
+        new("skill_2", "낙인", new Vector2(-180, -258), 38f, new Color(0.9f, 0.54f, 0.14f, 0.85f)),
+        new("skill_3", "기폭", new Vector2(-84, -250), 38f, new Color(0.60f, 0.35f, 0.90f, 0.85f)),
+        new("skill_4", "일섬", new Vector2(-46, -172), 34f, new Color(0.90f, 0.66f, 0.18f, 0.85f)),
+        new("awaken", "각성", new Vector2(-112, -338), 38f, new Color(0.9f, 0.18f, 0.29f, 0.85f)),
     ];
 
     private int _stickTouchIndex = -1;
@@ -41,6 +41,10 @@ public partial class VirtualTouchControls : Control
     {
         bool isMobile = OS.HasFeature("android") || OS.HasFeature("ios") || DisplayServer.IsTouchscreenAvailable();
         Visible = isMobile;
+        // Android also sends mouse clicks for touches on menus and on the stick.
+        if (OS.HasFeature("android") || OS.HasFeature("ios"))
+            foreach (var click in InputMap.ActionGetEvents("attack").OfType<InputEventMouseButton>())
+                InputMap.ActionEraseEvent("attack", click);
         MouseFilter = MouseFilterEnum.Ignore;
         UpdateStickOrigin();
         Resized += UpdateStickOrigin;
@@ -48,17 +52,33 @@ public partial class VirtualTouchControls : Control
 
     public override void _ExitTree()
     {
+        ReleaseTouches();
+    }
+
+    public override void _Notification(int what)
+    {
+        if ((what == NotificationPaused || what == NotificationApplicationFocusOut || what == NotificationVisibilityChanged && !IsVisibleInTree())
+            && _activeButtonTouches is not null)
+            ReleaseTouches();
+    }
+
+    private void ReleaseTouches()
+    {
+        if (_stickTouchIndex < 0 && _activeButtonTouches.Count == 0) return;
+        _stickTouchIndex = -1;
+        _stickCurrent = _stickOrigin;
         ReleaseMovementActions();
         foreach (string action in _activeButtonTouches.Values.Distinct())
         {
             Input.ActionRelease(action);
         }
         _activeButtonTouches.Clear();
+        QueueRedraw();
     }
 
     public override void _Input(InputEvent @event)
     {
-        if (!Visible || GetTree().Paused) return;
+        if (!IsVisibleInTree() || GetTree().Paused) return;
 
         if (@event is InputEventScreenTouch touch)
         {
@@ -99,7 +119,7 @@ public partial class VirtualTouchControls : Control
                     btn.Label,
                     HorizontalAlignment.Center,
                     btn.Radius * 1.44f,
-                    14,
+                    18,
                     Colors.White
                 );
             }
@@ -122,13 +142,13 @@ public partial class VirtualTouchControls : Control
         var size = GetViewportRect().Size;
         Vector2 pos = touch.Position;
 
-        if (touch.Pressed)
+        if (touch.Pressed && !touch.Canceled)
         {
             // 우측 액션 버튼 우선 판정
             foreach (var btn in ActionButtons)
             {
                 Vector2 center = size + btn.OffsetFromBottomRight;
-                if (pos.DistanceTo(center) <= btn.Radius * 1.25f)
+                if (pos.DistanceTo(center) <= btn.Radius * 1.1f)
                 {
                     _activeButtonTouches[touch.Index] = btn.ActionName;
                     Input.ActionPress(btn.ActionName);
@@ -138,7 +158,7 @@ public partial class VirtualTouchControls : Control
             }
 
             // 좌측 하단 영역 터치 시 가상 스틱 활성화
-            if (_stickTouchIndex < 0 && pos.X < size.X * 0.45f && pos.Y > size.Y * 0.35f)
+            if (_stickTouchIndex < 0 && pos.DistanceTo(_stickOrigin) <= StickMaxRadius * 1.55f && pos.Y > _stickOrigin.Y - 60f)
             {
                 _stickTouchIndex = touch.Index;
                 UpdateStickPosition(pos);

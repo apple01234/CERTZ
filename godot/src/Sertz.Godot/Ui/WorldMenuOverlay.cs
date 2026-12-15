@@ -18,6 +18,8 @@ public partial class WorldMenuOverlay : Control
         Warp,
         ClassJob,
         GearAndVillage,
+        Challenge,
+        Ending,
     }
 
     public event Action<string>? StageWarpRequested;
@@ -25,6 +27,13 @@ public partial class WorldMenuOverlay : Control
     public event Action<VillageNpcDefinition>? VillageNpcTalkRequested;
     public event Action? VillageRestRequested;
     public event Action? ProgressionChanged;
+    public event Action? TowerRequested;
+    public event Action? RushRequested;
+    public event Action? TierRequested;
+    public event Action? AccessoryRequested;
+    public bool ChallengeUnderway { get; set; }
+    public bool InChallenge { get; set; }
+    public string ChallengeResult { get; set; } = "";
 
     private Label _headerLabel = null!;
     private Label _statusLabel = null!;
@@ -35,17 +44,17 @@ public partial class WorldMenuOverlay : Control
     {
         ProcessMode = ProcessModeEnum.Always;
         Visible = false;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         var backdrop = new ColorRect { Color = new Color(0.03f, 0.04f, 0.08f, 0.80f) };
-        backdrop.SetAnchorsPreset(LayoutPreset.FullRect);
+        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
         var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(900, 580) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(976, 608) };
         var panelStyle = new StyleBoxFlat
         {
             BgColor = new Color(0.05f, 0.06f, 0.125f, 0.96f),
@@ -77,26 +86,35 @@ public partial class WorldMenuOverlay : Control
         _headerLabel.AddThemeFontSizeOverride("font_size", 22);
         topBar.AddChild(_headerLabel);
 
-        var warpTabBtn = new Button { Text = "이동 부적 (M)" };
+        var warpTabBtn = new Button { Text = "지도" };
         warpTabBtn.Pressed += () => SwitchTab(MenuTab.Warp);
         topBar.AddChild(warpTabBtn);
 
-        var jobTabBtn = new Button { Text = "직업 · 전직 (K)" };
+        var jobTabBtn = new Button { Text = "전직" };
         jobTabBtn.Pressed += () => SwitchTab(MenuTab.ClassJob);
         topBar.AddChild(jobTabBtn);
 
-        var gearTabBtn = new Button { Text = "장비 · 마을 정비 (B)" };
+        var gearTabBtn = new Button { Text = "정비" };
         gearTabBtn.Pressed += () => SwitchTab(MenuTab.GearAndVillage);
         topBar.AddChild(gearTabBtn);
 
-        var closeBtn = new Button { Text = "닫기 (ESC)" };
+        var challengeTab = new Button { Text = "도전" };
+        challengeTab.Pressed += () => SwitchTab(MenuTab.Challenge);
+        topBar.AddChild(challengeTab);
+        var closeBtn = new Button { Text = "닫기" };
         closeBtn.Pressed += Close;
         topBar.AddChild(closeBtn);
+        foreach (var tab in topBar.GetChildren().OfType<Button>())
+        {
+            tab.CustomMinimumSize = new Vector2(86, 52);
+            tab.AddThemeFontSizeOverride("font_size", 19);
+            CombatHudController.StyleRpgButton(tab, new Color("1d2341"), new Color("71668a"));
+        }
 
-        _statusLabel = new Label { Text = "" };
+        _statusLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         root.AddChild(_statusLabel);
 
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         root.AddChild(scroll);
 
         _contentBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -136,6 +154,7 @@ public partial class WorldMenuOverlay : Control
 
     private void Refresh(string feedback = "")
     {
+        if (feedback.Length == 0) ((ScrollContainer)_contentBox.GetParent()).ScrollVertical = 0;
         foreach (Node child in _contentBox.GetChildren())
         {
             child.QueueFree();
@@ -166,7 +185,61 @@ public partial class WorldMenuOverlay : Control
                 _headerLabel.Text = "확정형 장비 상점 · 마을 휴식 및 주민 대화";
                 RenderGearAndVillageTab(catalog, prog);
                 break;
+            case MenuTab.Challenge:
+            case MenuTab.Ending:
+                RenderJourney(gs, _activeTab == MenuTab.Ending);
+                break;
         }
+    }
+
+    private void RenderJourney(GameState gs, bool ending)
+    {
+        void Line(string text, int size, string color)
+        {
+            var label = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
+            label.AddThemeFontSizeOverride("font_size", size);
+            label.AddThemeColorOverride("font_color", new Color(color));
+            _contentBox.AddChild(label);
+        }
+        void ActionRow(string text, Action action, bool locked = false)
+        {
+            var button = new Button { Text = text, Disabled = locked, CustomMinimumSize = new Vector2(0, 54) };
+            CombatHudController.StyleRpgButton(button, new Color("1d2542"), new Color("5d6587"));
+            button.AddThemeFontSizeOverride("font_size", 19);
+            button.Pressed += () => { Close(); action(); };
+            _contentBox.AddChild(button);
+        }
+        var p = gs.Progression;
+        var c = gs.Challenges;
+        if (ending)
+        {
+            _headerLabel.Text = "에필로그 · 네오시티";
+            Line("기억의 서약", 36, "ffe2a0");
+            Line("“이 그림은 과거를 보여줘. 미래를 보여주는 그림은 아니야.”\n리안과 할아버지의 기억 · 그랜드 플레닛 기록 끝", 19, "e1eaff");
+            Line($"방문 {p.VisitedStages.Count}구역   ·   격퇴한 보스 {p.DefeatedBossKeys.Count}종   ·   유물 {gs.EquippedRelics.Count}개", 17, "8be3ef");
+            ActionRow("모험 계속하기", () => { });
+            ActionRow("세계 지도 열기", () => Open(MenuTab.Warp));
+            ActionRow("도전 모드 열기", () => Open(MenuTab.Challenge));
+        }
+        else
+        {
+            _headerLabel.Text = "서약의 도전";
+            var tier = c.CurrentTier;
+            Line($"{tier.Name}   ·   적 체력 ×{tier.HpMultiplier:0.##}   ·   공격 ×{tier.DamageMultiplier:0.##}   ·   보상 ×{tier.RewardMultiplier:0.##}", 18, "ffe2a0");
+            Line(ChallengeUnderway ? "전투 중이에요. 본편으로 돌아가면 이번 전투만 중단해요." :
+                InChallenge ? ChallengeResult :
+                "돌파 기록은 자동으로 저장돼요. 도전 중에도 본편 위치는 유지돼요.", 15, "bddaf9");
+            ActionRow($"무한의 서약 탑   {c.TowerFloor} / 100층     ·     최고 {c.TowerBestFloor}층", () => TowerRequested?.Invoke(), ChallengeUnderway);
+            ActionRow($"보스 러시   {c.BossRushIndex + 1} / {gs.Catalog!.Document.Bosses.Count}   ·   {c.GetCurrentBossRushTarget(gs.Catalog)?.Name}     ·     최고 {c.BossRushBest}연전", () => RushRequested?.Invoke(), ChallengeUnderway);
+            ActionRow("다음 난이도로 변경", () => { TierRequested?.Invoke(); Open(MenuTab.Challenge); }, ChallengeUnderway);
+            ActionRow("망토 · 날개 · 왕관 바꾸기", () => AccessoryRequested?.Invoke());
+            if (InChallenge) ActionRow("본편으로 돌아가기", () => StageWarpRequested?.Invoke(p.CurrentStageId));
+        }
+        ActionRow("저장 후 시작 화면으로", () =>
+        {
+            gs.SaveCampaignProgress();
+            GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn");
+        });
     }
 
     private void RenderWarpTab(WorldCatalog catalog, CharacterProgression prog)

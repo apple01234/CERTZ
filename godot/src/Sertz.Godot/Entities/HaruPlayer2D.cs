@@ -247,7 +247,7 @@ public partial class HaruPlayer2D : CharacterBody2D
     {
         if (Input.IsActionJustPressed("attack"))
         {
-            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            if (Input.IsMouseButtonPressed(MouseButton.Left) && !OS.HasFeature("android") && !OS.HasFeature("ios"))
             {
                 Vector2 toMouse = GetGlobalMousePosition() - GlobalPosition;
                 if (toMouse.LengthSquared() > 144f)
@@ -627,6 +627,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
     private void OnRelicProfileUpdated()
     {
+        if (_nameplate != null) RefreshNameplate();
         var gs = GameState.Instance;
         var stats = gs?.GetEffectiveCombatStats();
         int baseHp = stats?.MaxHp ?? BaseMaxHp;
@@ -748,12 +749,13 @@ public partial class HaruPlayer2D : CharacterBody2D
         };
         AddChild(_accessorySprite);
         // Default to iconic Phaser Crimson Cape
-        SetAccessoryIndex(1);
+        SetAccessoryIndex(GameState.Instance?.Challenges.Accessory ?? 1);
     }
 
     public string CycleAccessory()
     {
         int next = (_accessoryIndex + 1) % Accessories.Length;
+        if (GameState.Instance is { } gs) gs.Challenges.Accessory = next;
         return SetAccessoryIndex(next);
     }
 

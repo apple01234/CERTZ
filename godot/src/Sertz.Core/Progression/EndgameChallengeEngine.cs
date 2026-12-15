@@ -21,6 +21,8 @@ public sealed record TowerFloorPlan(
     int GoldReward
 );
 
+public sealed record ChallengeProgress(int Tier, int Floor, int BestFloor, int RushIndex, int BestRush, int Accessory);
+
 /// <summary>
 /// Phase 4 엔드게임 도전 엔진:
 /// - 4단계 월드 티어(일반 / 하드 / 카오스 / 익스트림) 리스크-보상 배율
@@ -42,6 +44,19 @@ public sealed class EndgameChallengeEngine
     public int TowerBestFloor { get; private set; }
     public int BossRushIndex { get; private set; }
     public int BossRushBest { get; private set; }
+    public int Accessory { get; set; } = 1;
+
+    public ChallengeProgress Snapshot() => new(WorldTierIndex, TowerFloor, TowerBestFloor, BossRushIndex, BossRushBest, Accessory);
+
+    public void Restore(ChallengeProgress? progress, int bossCount)
+    {
+        WorldTierIndex = Math.Clamp(progress?.Tier ?? 0, 0, Tiers.Count - 1);
+        TowerBestFloor = Math.Clamp(progress?.BestFloor ?? 0, 0, 100);
+        TowerFloor = Math.Clamp(progress?.Floor ?? 1, 1, Math.Min(100, TowerBestFloor + 1));
+        BossRushBest = Math.Clamp(progress?.BestRush ?? 0, 0, bossCount);
+        BossRushIndex = Math.Clamp(progress?.RushIndex ?? 0, 0, Math.Max(0, Math.Min(BossRushBest, bossCount - 1)));
+        Accessory = progress?.Accessory ?? 1;
+    }
 
     public WorldTierSpec CurrentTier => Tiers[Math.Clamp(WorldTierIndex, 0, Tiers.Count - 1)];
 
@@ -83,7 +98,7 @@ public sealed class EndgameChallengeEngine
     public int CompleteTowerFloor()
     {
         TowerBestFloor = Math.Max(TowerBestFloor, TowerFloor);
-        if (TowerFloor < 100) TowerFloor++;
+        TowerFloor = TowerFloor == 100 ? 1 : TowerFloor + 1;
         return TowerFloor;
     }
 

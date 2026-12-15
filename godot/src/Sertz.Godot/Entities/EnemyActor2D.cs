@@ -52,14 +52,18 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             : Ai.Spec.DefensePercent
     );
 
-    public void Configure(EnemyArchetype archetype, int stageLevel = 1, bool isBossSummon = false)
+    private double _damageScale = 1;
+
+    public void Configure(EnemyArchetype archetype, int stageLevel = 1, bool isBossSummon = false,
+        Core.Progression.WorldTierSpec? tier = null)
     {
         Archetype = archetype;
         ArchetypeIndex = (int)archetype;
         IsBossSummon = isBossSummon;
         Ai = new EnemyAiMachine(archetype);
         double levelScale = 1.0 + Math.Max(0, stageLevel - 1) * 0.08;
-        MaxHp = Math.Max(45, (int)Math.Round(Ai.Spec.MaxHp * levelScale));
+        _damageScale = tier?.DamageMultiplier ?? 1;
+        MaxHp = Math.Max(45, (int)Math.Round(Ai.Spec.MaxHp * levelScale * (tier?.HpMultiplier ?? 1)));
         CurrentHp = MaxHp;
     }
 
@@ -236,7 +240,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private void ExecuteArchetypeAttack(HaruPlayer2D player, Vector2 lockDir)
     {
         double atkMult = StatusEffects.AttackMultiplierFromStatuses(_statuses);
-        int dmg = TrainingRat ? 1 : Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult));
+        int dmg = TrainingRat ? 1 : Math.Max(1, (int)Math.Round(Ai.Spec.BaseAtk * atkMult * _damageScale));
 
         if (Archetype == EnemyArchetype.Dokkaebi)
         {
