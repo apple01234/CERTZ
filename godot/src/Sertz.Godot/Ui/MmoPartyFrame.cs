@@ -72,7 +72,7 @@ public partial class MmoPartyFrame : Control
         foreach (string id in net.ActiveCompanionIds)
         {
             var spec = MmoNetworkManager.AllCompanions.FirstOrDefault(c => c.Id == id);
-            if (spec is not null) lines.Add($"♥ {spec.Name} [{spec.Role}] · 동행 중");
+            if (spec is not null) lines.Add($"▸ {spec.Name} [{spec.Role}] · 동행 중");
         }
         foreach (var peer in net.RemotePeers.Values.Take(3))
         {

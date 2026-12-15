@@ -214,7 +214,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             FloatingPopup2D.Spawn(
                 parent,
                 GlobalPosition,
-                pacified ? "♥ 화해!" : $"♥ 교감 ({EmpathyLevel}/2)",
+                pacified ? "✦ 화해!" : $"✦ 교감 ({EmpathyLevel}/2)",
                 new Color("ffe478"),
                 pacified ? 22 : 17
             );

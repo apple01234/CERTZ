@@ -714,12 +714,12 @@ public partial class WorldController : Node2D
                     gs.SparedCount += pacifiedNow;
                     gs.SaveCampaignProgress();
                 }
-                _hud.ShowSynergyBanner("♥ 화해 성공!", "검을 내리고 진심을 전하자 상대가 평온히 물러났어요.");
+                _hud.ShowSynergyBanner("✦ 화해 성공!", "검을 내리고 진심을 전하자 상대가 평온히 물러났어요.");
             }
             else
             {
                 AudioManager.Instance?.PlayVoiceBlip("라일락");
-                _hud.ShowSynergyBanner("♥ 교감 시도", "상대의 눈빛이 흔들린다 · 한 번 더 교감하면 화해할 수 있어요.");
+                _hud.ShowSynergyBanner("✦ 교감 시도", "상대의 눈빛이 흔들린다 · 한 번 더 교감하면 화해할 수 있어요.");
             }
             return;
         }
@@ -730,13 +730,13 @@ public partial class WorldController : Node2D
             string bName = bossDef?.Name ?? "보스";
             AudioManager.Instance?.PlayVoiceBlip("기억의 별");
             FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 결의 다지기!", new Color("ffe478"), 19);
-            _hud.ShowSynergyBanner($"♥ 살피기 · {bName}", "차가운 검기 너머로 오래된 슬픔이 느껴진다. 결의가 흔들리지 않는다.");
+            _hud.ShowSynergyBanner($"✦ 살피기 · {bName}", "차가운 검기 너머로 오래된 슬픔이 느껴진다. 결의가 흔들리지 않는다.");
             return;
         }
 
         AudioManager.Instance?.PlayVoiceBlip("기억의 별");
-        FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "♥ 평온함", new Color("b8e6ff"), 18);
-        _hud.ShowSynergyBanner("♥ 마음 가다듬기", "펜던트가 조용히 맥박친다. 주변은 평온하다.");
+        FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 평온함", new Color("b8e6ff"), 18);
+        _hud.ShowSynergyBanner("✦ 마음 가다듬기", "펜던트가 조용히 맥박친다. 주변은 평온하다.");
     }
 
     private void ApplyStageTerrain(string terrainKey, string bgHex)

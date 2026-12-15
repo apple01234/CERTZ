@@ -58,14 +58,16 @@ public partial class StoryAtmosphere : CanvasLayer
         _particles.ColorRamp = ramp;
         AddChild(_particles);
 
-        // Poetic room title card (top-center, understated Undertale-inspired framing)
+        // Fantasy Action RPG zone title banner
         var cardStyle = new StyleBoxFlat
         {
-            BgColor = new Color(0.025f, 0.025f, 0.05f, 0.84f),
-            BorderColor = new Color(0.95f, 0.92f, 0.86f, 0.9f),
+            BgColor = new Color(0.055f, 0.065f, 0.13f, 0.90f),
+            BorderColor = new Color("d8b26a"),
+            ShadowColor = new Color(0f, 0f, 0f, 0.45f),
+            ShadowSize = 10,
         };
         cardStyle.SetBorderWidthAll(2);
-        cardStyle.SetCornerRadiusAll(2);
+        cardStyle.SetCornerRadiusAll(8);
         cardStyle.ContentMarginLeft = 26;
         cardStyle.ContentMarginRight = 26;
         cardStyle.ContentMarginTop = 10;

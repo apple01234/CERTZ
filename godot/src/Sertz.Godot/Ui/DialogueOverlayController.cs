@@ -5,9 +5,7 @@ using Sertz.Godot.Autoload;
 namespace Sertz.Godot.Ui;
 
 /// <summary>
-/// 언더테일 감성 정본 서사 대화 + 선택지 오버레이.
-/// - 흑백 4px 픽셀 프레임, 한 글자씩 출력되는 타자기 연출, 화자별 보이스 블립,
-///   그리고 노란 하트(♥) 포커스 선택지를 제공한다.
+/// 정본 서사 대화 + 선택지 오버레이 (판타지 액션 RPG UI).
 /// </summary>
 public partial class DialogueOverlayController : Control
 {
@@ -239,7 +237,7 @@ public partial class DialogueOverlayController : Control
         _bodyLabel.Visible = false;
         _nextButton.Visible = false;
         _choicePromptLabel.Visible = !string.IsNullOrWhiteSpace(_choicePrompt);
-        _choicePromptLabel.Text = $"* {_choicePrompt}";
+        _choicePromptLabel.Text = _choicePrompt;
         _choicesBox.Visible = true;
 
         foreach (Node child in _choicesBox.GetChildren())
@@ -252,7 +250,7 @@ public partial class DialogueOverlayController : Control
             var choice = _pendingChoices[i];
             var btn = new Button
             {
-                Text = $"♥  {i + 1}. {choice.Label}",
+                Text = $"{i + 1}. {choice.Label}",
                 CustomMinimumSize = new Vector2(0, 48),
                 Alignment = HorizontalAlignment.Left,
             };
@@ -317,7 +315,7 @@ public partial class DialogueOverlayController : Control
         _speakerLabel.AddThemeColorOverride("font_color",
             isNarration ? new Color("ffe478") : new Color("fff0b8"));
 
-        _fullText = line.Text.StartsWith('*') ? line.Text : $"* {line.Text}";
+        _fullText = line.Text.TrimStart('*', ' ');
         _bodyLabel.Text = _fullText;
         _revealedChars = 0;
         _charTimer = 0f;
@@ -327,7 +325,7 @@ public partial class DialogueOverlayController : Control
         _nextButton.Visible = true;
         bool last = _index == _lines.Count - 1;
         bool choose = _pendingChoices.Count > 0 && (last || _index + 1 == _choiceAfterIndex);
-        _nextButton.Text = choose ? "♥ 선택하기" : last ? "♥ 닫기" : "♥ 다음";
+        _nextButton.Text = choose ? "선택하기" : last ? "닫기" : "다음 ▶";
 
         if (isNarration)
         {
@@ -359,17 +357,17 @@ public partial class DialogueOverlayController : Control
         {
             var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
             sb.SetBorderWidthAll(2);
-            sb.SetCornerRadiusAll(2);
-            sb.ContentMarginLeft = 14;
-            sb.ContentMarginRight = 14;
-            sb.ContentMarginTop = 6;
-            sb.ContentMarginBottom = 6;
+            sb.SetCornerRadiusAll(8);
+            sb.ContentMarginLeft = 16;
+            sb.ContentMarginRight = 16;
+            sb.ContentMarginTop = 8;
+            sb.ContentMarginBottom = 8;
             return sb;
         }
-        btn.AddThemeStyleboxOverride("normal", Box(new Color("0a0a12"), new Color("d8d8e6")));
-        btn.AddThemeStyleboxOverride("hover", Box(new Color("191628"), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("focus", Box(new Color("1c182c"), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("pressed", Box(new Color("282038"), new Color("fff4b8")));
+        btn.AddThemeStyleboxOverride("normal", Box(new Color(0.08f, 0.10f, 0.19f, 0.95f), new Color("d8b26a")));
+        btn.AddThemeStyleboxOverride("hover", Box(new Color(0.14f, 0.17f, 0.30f, 0.98f), new Color("ffe478")));
+        btn.AddThemeStyleboxOverride("focus", Box(new Color(0.14f, 0.17f, 0.30f, 0.98f), new Color("ffe478")));
+        btn.AddThemeStyleboxOverride("pressed", Box(new Color(0.20f, 0.16f, 0.28f, 1.0f), new Color("fff4b8")));
         btn.AddThemeColorOverride("font_color", new Color("f7f7ff"));
         btn.AddThemeColorOverride("font_hover_color", new Color("ffe478"));
         btn.AddThemeColorOverride("font_focus_color", new Color("ffe478"));
