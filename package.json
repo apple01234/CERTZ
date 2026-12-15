@@ -26,7 +26,7 @@
     "test:campaign": "node --experimental-strip-types --import ./tests/ts-resolve-hook.mjs --test tests/campaign/*.test.mjs",
     "campaign:server": "node multiplayer/campaign/server.mjs",
     "test:campaign:browser": "node scripts/playtest-campaign.mjs",
-    "prebuild": "(node scripts/sync-android-version.mjs || true) && node engine/build.mjs --ensure"
+    "prebuild": "node scripts/sync-android-version.mjs || true"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.1.0",
