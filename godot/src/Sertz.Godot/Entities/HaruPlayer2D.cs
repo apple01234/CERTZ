@@ -207,6 +207,10 @@ public partial class HaruPlayer2D : CharacterBody2D
             attacker?.NotifyPerfectDodged();
             AudioManager.Instance?.PlaySfx("res://assets/audio/skl_iainuki1.ogg", -3f);
             _stateChart?.NotifyPerfectDodge();
+            if (GetParent() is Node dodgeParent)
+            {
+                World.CombatSlashTrail2D.SpawnShockwave(dodgeParent, GlobalPosition, new Color(0.88f, 0.74f, 0.42f, 0.92f), 20f, 3.2f, 0.26f);
+            }
             EmitSignal(SignalName.PerfectDodged);
             EmitImpact(45, 0.25, 0.35, 0);
             EmitStats();

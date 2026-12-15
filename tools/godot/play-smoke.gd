@@ -18,7 +18,7 @@ func capture(label: String) -> void:
 
 func button(container: Node, text: String) -> Button:
 	for b in container.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree() and not b.disabled and text in b.text:
+		if b.is_visible_in_tree() and not b.disabled and (text.is_empty() or text in b.text):
 			return b
 	return null
 
@@ -47,7 +47,7 @@ func play() -> void:
 	await capture("opening")
 	for i in 100:
 		if not dialogue.visible: break
-		await press(dialogue, "♥")
+		await press(dialogue, "")
 	assert(not paused and save_data().prologueCompleted and save_data().storyChoices.has("haruWho"))
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")

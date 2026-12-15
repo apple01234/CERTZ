@@ -82,6 +82,10 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         if (tick.EnteredPhase2ThisTick)
         {
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            if (GetParent() is Node p2Parent)
+            {
+                CombatSlashTrail2D.SpawnShockwave(p2Parent, GlobalPosition, new Color(0.88f, 0.28f, 0.72f, 0.92f), 32f, 4.2f, 0.42f);
+            }
             EmitSignal(SignalName.Phase2Entered);
         }
 
@@ -146,6 +150,10 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     public void NotifyPerfectDodged()
     {
         Ai.OnPlayerPerfectDodged(500);
+        if (GetParent() is Node counterParent)
+        {
+            CombatSlashTrail2D.SpawnShockwave(counterParent, GlobalPosition, new Color(0.95f, 0.80f, 0.36f, 0.90f), 26f, 3.0f, 0.28f);
+        }
         EmitBossStats(Ai.ActivePattern?.Name ?? "반격 기회!");
     }
 

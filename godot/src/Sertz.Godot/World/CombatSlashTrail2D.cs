@@ -3,8 +3,8 @@ using Godot;
 namespace Sertz.Godot.World;
 
 /// <summary>
-/// AntialiasedLine2D 플러그인을 활용해 선명한 판타지 액션 RPG 검기 궤적(Slash Arc)을 생성한다.
-/// - 1·2·3단 콤보 방향과 버서커 각성 여부에 따라 호의 반경·방향·색상이 달라진다.
+/// AntialiasedLine2D 플러그인을 활용해 선명한 판타지 액션 RPG 검기 궤적(Slash Arc)과
+/// 저스트 회피·보스 페이즈 전환 충격파 링(Shockwave Ring)을 생성한다.
 /// </summary>
 public static class CombatSlashTrail2D
 {
@@ -15,22 +15,7 @@ public static class CombatSlashTrail2D
         Vector2 dir = facing.LengthSquared() > 0.001f ? facing.Normalized() : Vector2.Right;
         float baseAngle = dir.Angle();
 
-        var line = new Line2D
-        {
-            GlobalPosition = origin + new Vector2(0, -16f),
-            Width = comboStep >= 3 ? 11f : 7.5f,
-            BeginCapMode = Line2D.LineCapMode.Round,
-            EndCapMode = Line2D.LineCapMode.Round,
-            JointMode = Line2D.LineJointMode.Round,
-            Antialiased = true,
-            ZIndex = 12,
-        };
-
-        if (ResourceLoader.Exists(AntialiasedLineScriptPath)
-            && ResourceLoader.Load<GDScript>(AntialiasedLineScriptPath) is { } aaScript)
-        {
-            line.SetScript(aaScript);
-        }
+        var line = CreateAntialiasedLine(origin + new Vector2(0, -16f), comboStep >= 3 ? 11f : 7.5f, zIndex: 12);
 
         float radius = comboStep switch
         {
@@ -82,5 +67,54 @@ public static class CombatSlashTrail2D
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.Out);
         tween.Chain().TweenCallback(Callable.From(() => line.QueueFree()));
+    }
+
+    public static void SpawnShockwave(Node parent, Vector2 origin, Color color, float startRadius = 24f, float endScale = 3.2f, float duration = 0.32f)
+    {
+        var line = CreateAntialiasedLine(origin + new Vector2(0, -14f), 6.0f, zIndex: 13);
+        line.Closed = true;
+        line.DefaultColor = color;
+
+        const int segments = 32;
+        var pts = new Vector2[segments];
+        for (int i = 0; i < segments; i++)
+        {
+            float angle = (Mathf.Tau * i) / segments;
+            pts[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * startRadius;
+        }
+        line.Points = pts;
+
+        parent.AddChild(line);
+
+        var tween = line.CreateTween().SetParallel(true);
+        tween.TweenProperty(line, "scale", new Vector2(endScale, endScale), duration)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(line, "modulate:a", 0.0f, duration)
+            .SetTrans(Tween.TransitionType.Quad)
+            .SetEase(Tween.EaseType.Out);
+        tween.Chain().TweenCallback(Callable.From(() => line.QueueFree()));
+    }
+
+    private static Line2D CreateAntialiasedLine(Vector2 pos, float width, int zIndex)
+    {
+        var line = new Line2D
+        {
+            GlobalPosition = pos,
+            Width = width,
+            BeginCapMode = Line2D.LineCapMode.Round,
+            EndCapMode = Line2D.LineCapMode.Round,
+            JointMode = Line2D.LineJointMode.Round,
+            Antialiased = true,
+            ZIndex = zIndex,
+        };
+
+        if (ResourceLoader.Exists(AntialiasedLineScriptPath)
+            && ResourceLoader.Load<GDScript>(AntialiasedLineScriptPath) is { } aaScript)
+        {
+            line.SetScript(aaScript);
+        }
+
+        return line;
     }
 }

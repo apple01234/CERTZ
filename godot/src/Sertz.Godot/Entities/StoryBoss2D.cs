@@ -128,6 +128,10 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (tick.EnteredNewPhase)
         {
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            if (GetParent() is Node phaseParent)
+            {
+                CombatSlashTrail2D.SpawnShockwave(phaseParent, GlobalPosition, new Color(0.96f, 0.36f, 0.48f, 0.92f), 30f, 4.0f, 0.40f);
+            }
             EmitSignal(SignalName.BossPhaseChanged, tick.Phase);
         }
 
