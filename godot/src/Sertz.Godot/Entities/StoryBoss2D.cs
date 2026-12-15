@@ -346,8 +346,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private static string MapStateChartAction(StoryBossState state) => state switch
     {
         StoryBossState.Telegraph => "Telegraph",
-        StoryBossState.Attack => "Executing",
+        StoryBossState.Execute => "Executing",
         StoryBossState.Recover => "CounterWindow",
+        StoryBossState.PhaseTransition => "PhaseTransition",
         _ => "Chase",
     };
 

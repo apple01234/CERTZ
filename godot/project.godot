@@ -39,6 +39,7 @@ LitManager="*res://addons/lit/runtime/lit_manager.gd"
 PhantomCameraManager="*res://addons/phantom_camera/scripts/managers/phantom_camera_manager.gd"
 SertzDebugConsole="*res://src/Sertz.Godot/Autoload/SertzDebugConsole.gd"
 SoundManager="*res://addons/sound_manager/sound_manager.gd"
+BeehaveGlobalDebugger="*res://addons/beehave/debug/global_debugger.gd"
 LimboConsole="*res://addons/limbo_console/limbo_console.gd"
 
 [display]
