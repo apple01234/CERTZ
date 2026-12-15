@@ -153,6 +153,16 @@ public partial class HaruPlayer2D : CharacterBody2D
                 _ => "res://assets/audio/skl_sword3.ogg",
             };
             AudioManager.Instance?.PlaySfx(sfx, -4f);
+            if (GetParent() is Node parentNode)
+            {
+                World.CombatSlashTrail2D.SpawnSlash(
+                    parentNode,
+                    GlobalPosition,
+                    Facing,
+                    step.ActiveComboHit.Step,
+                    Swordsmanship.IsBerserkerActive
+                );
+            }
         }
 
         if (step.TriggeredSkill != CombatActionType.None)

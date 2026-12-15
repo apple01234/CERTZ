@@ -27,7 +27,9 @@ func _cmd_status() -> void:
 	var enemies := get_tree().get_nodes_in_group("enemies").size()
 	var player := get_tree().get_first_node_in_group("player")
 	var p_state := str(player.get("ActiveStateChartAction")) + "/" + str(player.get("ActiveStateChartStance")) if player != null else "N/A"
-	_log("SERTZ Godot 4.8 | FPS: %d | Nodes: %d | Enemies: %d | Haru: %s" % [fps, nodes, enemies, p_state])
+	var audio_mgr := get_node_or_null("/root/AudioManager")
+	var sm_active := bool(audio_mgr.get("UsingSoundManagerPlugin")) if audio_mgr != null else false
+	_log("SERTZ Godot 4.8 | FPS: %d | Nodes: %d | Enemies: %d | Haru: %s | SoundManager: %s" % [fps, nodes, enemies, p_state, "ON" if sm_active else "FALLBACK"])
 
 func _cmd_plugins() -> void:
 	_log("Plugins: Beehave, GodotStateCharts, SoundManager, GdUnit4, LimboConsole, AntialiasedLine2D")
