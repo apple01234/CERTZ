@@ -37,7 +37,8 @@ func _cmd_boss_info() -> void:
 		if node.has_signal("BossStatsChanged"):
 			var hp = node.get("CurrentHp")
 			var max_hp = node.get("MaxHp")
-			_log("Boss [%s] HP: %s / %s" % [node.name, str(hp), str(max_hp)])
+			var sc_state = node.get("ActiveStateChartAction")
+			_log("Boss [%s] HP: %s / %s | StateChart: %s" % [node.name, str(hp), str(max_hp), str(sc_state)])
 			return
 	_log("현재 씬에 활성 보스가 없습니다.")
 

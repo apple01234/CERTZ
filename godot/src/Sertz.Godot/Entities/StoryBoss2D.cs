@@ -27,6 +27,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
     private float _animTimer;
@@ -38,6 +39,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0 && !_dying;
     public bool IsInCounterWindow => Ai?.State == StoryBossState.Recover;
+    public string ActiveStateChartAction => _stateChart?.ActiveActionState ?? "Chase";
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
     public DefenderStats CurrentDefenderStats => new(
         FlatDefense: Math.Max(4, Definition is null ? 6 : Definition.Atk / 8),
@@ -96,6 +98,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             }
         }
 
+        _stateChart = BossStateChartBridge.Attach(this);
         EmitBossStats("");
     }
 
@@ -155,6 +158,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             EmitSignal(SignalName.BossSummonRequested, GlobalPosition + new Vector2(85f, 40f));
         }
 
+        _stateChart?.Sync(
+            tick.Phase,
+            MapStateChartAction(tick.State),
+            (double)CurrentHp / Math.Max(1, MaxHp),
+            tick.State == StoryBossState.Recover,
+            FormatPatternName(tick.Pattern)
+        );
         UpdateVisuals((float)delta, toPlayer, tick.State);
         EmitBossStats(FormatPatternName(tick.Pattern));
     }
@@ -332,6 +342,14 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             IsInCounterWindow
         );
     }
+
+    private static string MapStateChartAction(StoryBossState state) => state switch
+    {
+        StoryBossState.Telegraph => "Telegraph",
+        StoryBossState.Attack => "Executing",
+        StoryBossState.Recover => "CounterWindow",
+        _ => "Chase",
+    };
 
     private static string FormatPatternName(StoryBossPattern p) => p switch
     {

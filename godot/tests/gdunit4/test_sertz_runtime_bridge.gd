@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## SERTZ Godot 4.8 — 설치된 플러그인 및 핵심 씬 로드 스모크 테스트 (GdUnit4)
+## SERTZ Godot 4.8 — 설치된 플러그인·StateCharts 브리지·핵심 씬 로드 스모크 테스트 (GdUnit4)
 
 func test_core_scenes_exist() -> void:
 	var required_scenes := [
@@ -25,6 +25,16 @@ func test_top_plugins_installed() -> void:
 	for cfg_path in plugin_cfgs:
 		assert_bool(FileAccess.file_exists(cfg_path)).is_true()
 
-func test_sertz_debug_console_script_loads() -> void:
-	var script_res := load("res://src/Sertz.Godot/Autoload/SertzDebugConsole.gd")
-	assert_object(script_res).is_not_null()
+func test_state_charts_and_beehave_core_scripts_load() -> void:
+	var core_scripts := [
+		"res://addons/godot_state_charts/state_chart.gd",
+		"res://addons/godot_state_charts/parallel_state.gd",
+		"res://addons/godot_state_charts/compound_state.gd",
+		"res://addons/godot_state_charts/atomic_state.gd",
+		"res://addons/godot_state_charts/transition.gd",
+		"res://addons/beehave/nodes/beehave_tree.gd",
+		"res://src/Sertz.Godot/Autoload/SertzDebugConsole.gd",
+	]
+	for script_path in core_scripts:
+		var script_res := load(script_path)
+		assert_object(script_res).is_not_null()
