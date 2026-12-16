@@ -212,6 +212,47 @@ public static class RelicCatalog
             DashAppliesShock: true,
             ChillOnComboFinisher: true
         ),
+        new(
+            Id: "resonant_frostblood_prism",
+            Name: "서리피 프리즘",
+            Rarity: RelicRarity.Resonant,
+            Tags: [RelicTag.Chill, RelicTag.Bleed],
+            RuleSummary: "콤보 피니셔가 냉기를 부여하고, 기폭 후에도 출혈 1스택을 유지해 빙결 파쇄를 연쇄 발동한다.",
+            TradeoffSummary: "최대 체력 -15%",
+            SynergyPowerMult: 1.25,
+            MaxHpMultiplier: 0.85,
+            PreserveOneBleedOnDetonate: true,
+            ChillOnComboFinisher: true
+        ),
+        new(
+            Id: "ancient_twin_oath_blade",
+            Name: "쌍격의 맹세 검",
+            Rarity: RelicRarity.Ancient,
+            Tags: [RelicTag.GlassCannon, RelicTag.Berserker],
+            RuleSummary: "일격이 묵직하게 증폭(×1.55)되며 시너지 연쇄 대상이 +2 늘어난다.",
+            TradeoffSummary: "공격 속도 -18%, 피격 피해 +12%",
+            MultiplicativeDamage: 1.55,
+            SynergyPowerMult: 1.35,
+            DefensePenaltyPercent: 0.12,
+            AttackSpeedBonus: -0.18,
+            ExtraChainTargets: 2
+        ),
+        new(
+            Id: "ancient_trinity_catalyst",
+            Name: "삼원 공명 촉매",
+            Rarity: RelicRarity.Ancient,
+            Tags: [RelicTag.Bleed, RelicTag.Shock, RelicTag.Mark],
+            RuleSummary: "기본 콤보 출혈·대시 감전·피니셔 냉기를 동시 개방해 [서약 초신성] 3원 폭발을 유도한다.",
+            TradeoffSummary: "최대 체력 -25%, 피격 피해 +15%",
+            MultiplicativeDamage: 1.25,
+            SynergyPowerMult: 1.40,
+            MaxHpMultiplier: 0.75,
+            DefensePenaltyPercent: 0.15,
+            ExtraChainTargets: 1,
+            BasicComboAppliesBleed: true,
+            DashAppliesShock: true,
+            ChillOnComboFinisher: true
+        ),
     ];
 
     public static RelicDefinition? FindById(string id) =>

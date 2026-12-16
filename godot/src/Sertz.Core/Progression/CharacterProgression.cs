@@ -2,6 +2,8 @@ using Sertz.Core.World;
 
 namespace Sertz.Core.Progression;
 
+public sealed record JournalProgress(int Spared, List<string> Stars, List<string> Flowers);
+
 public readonly record struct EffectiveCombatStats(
     int MaxHp,
     int MaxMp,
@@ -61,6 +63,7 @@ public sealed class CharacterProgression
 
     // 구역 내 실시간 퀘스트 카운터: key = "{stageId}:{questId}"
     private readonly Dictionary<string, int> _questProgress = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, int> QuestProgress => _questProgress;
 
     public static string QuestPairKey(string stageId, string questId) => $"{stageId}:{questId}";
 
@@ -82,7 +85,8 @@ public sealed class CharacterProgression
         IEnumerable<string> defeatedBosses,
         IReadOnlyDictionary<string, string> storyChoices,
         bool youngPrincessCleared,
-        bool prologueCompleted)
+        bool prologueCompleted,
+        IReadOnlyDictionary<string, int>? questProgress = null)
     {
         ClassKey = string.IsNullOrWhiteSpace(classKey) ? "warrior" : classKey;
         Level = Math.Max(1, level);
@@ -111,6 +115,10 @@ public sealed class CharacterProgression
 
         CompletedQuestKeys.Clear();
         foreach (var q in completedQuests) CompletedQuestKeys.Add(q);
+        _questProgress.Clear();
+        if (questProgress is not null)
+            foreach (var (key, count) in questProgress)
+                if (count > 0 && !CompletedQuestKeys.Contains(key)) _questProgress[key] = count;
 
         SeenCutscenes.Clear();
         foreach (var c in seenCutscenes) SeenCutscenes.Add(c);
@@ -142,6 +150,16 @@ public sealed class CharacterProgression
     }
 
     public bool MarkCutsceneSeen(string cutsceneId) => SeenCutscenes.Add(cutsceneId);
+
+    public long FieldExp(WorldCatalog catalog, StageDefinition stage)
+    {
+        long basic = 22 + stage.EntranceLevel * 8;
+        // The imported level gates all have entrance level 1. Earn at least one level
+        // per normal wave only while below this room's required level.
+        if (!stage.Quests.Any(q => q.Type == "level" && Level < q.ActionNeed)) return basic;
+        int count = Math.Max(1, stage.EnemyRoles.Count);
+        return Math.Max(basic, (catalog.ExpRequiredForLevel(Level) + count - 1) / count);
+    }
 
     public int GrantRewards(WorldCatalog catalog, long expGain, int goldGain)
     {
@@ -351,6 +369,19 @@ public sealed class CharacterProgression
         return newlyCompleted;
     }
 
+    // 적이 없는 조사 구역은 원작의 단일 조사 대상과 상호작용해 완료한다.
+    public StageQuestDefinition? PendingInspection(StageDefinition stage) =>
+        stage.Id == CurrentStageId && stage.EnemyRoles.Count == 0 && !stage.IsBoss
+            ? stage.Quests.FirstOrDefault(q => q.Type == "collect" && !CompletedQuestKeys.Contains(QuestPairKey(stage.Id, q.Id)))
+            : null;
+
+    public bool Inspect(WorldCatalog catalog, StageDefinition stage)
+    {
+        if (PendingInspection(stage) is not { } quest) return false;
+        CompleteQuest(catalog, stage.Id, quest);
+        return true;
+    }
+
     public int RecordBossDefeat(WorldCatalog catalog, string stageId, string bossKey)
     {
         if (!string.IsNullOrWhiteSpace(bossKey))
@@ -453,6 +484,7 @@ public sealed class CharacterProgression
     {
         string pair = QuestPairKey(stageId, quest.Id);
         if (!CompletedQuestKeys.Add(pair)) return;
+        _questProgress.Remove(pair);
 
         long expReward = (long)Math.Round(quest.RewardExp * catalog.Document.QuestExpMultiplier);
         Gold += Math.Max(0, quest.RewardGold);

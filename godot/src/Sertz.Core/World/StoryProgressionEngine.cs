@@ -24,6 +24,7 @@ public static class StoryProgressionEngine
     public const string LilacStartId = "lilacworld1x1";
     public const string LilacFinalId = "lilacworld15x4";
     public const string GrandPlanetVillageId = "dlcstargatev";
+    public const string FinalStageId = "dlcneocity10";
     public const string SnorikaStartId = "snorika1";
 
     public static bool CanEnterStage(

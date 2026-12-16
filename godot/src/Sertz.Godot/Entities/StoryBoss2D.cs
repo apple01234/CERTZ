@@ -27,31 +27,35 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
     private float _animTimer;
     private int _animCol;
     private StoryBossState _lastVisualState = StoryBossState.Chase;
+    private Vector2 _knockbackVel;
+    private bool _dying;
 
     public Vector2 ActorPosition => GlobalPosition;
-    public bool IsAlive => CurrentHp > 0;
+    public bool IsAlive => CurrentHp > 0 && !_dying;
     public bool IsInCounterWindow => Ai?.State == StoryBossState.Recover;
+    public string ActiveStateChartAction => _stateChart?.ActiveActionState ?? "Chase";
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
     public DefenderStats CurrentDefenderStats => new(
         FlatDefense: Math.Max(4, Definition is null ? 6 : Definition.Atk / 8),
         DefensePercent: Ai?.Phase >= 2 ? 0.20 : 0.14
     );
 
-    public void Configure(BossDefinition def, int playerLevel)
+    public void Configure(BossDefinition def, int playerLevel, Core.Progression.WorldTierSpec? tier = null)
     {
         Definition = def;
         Ai = new StoryBossAi(def);
 
         // 액션 RPG 템포에 맞춘 스케일링 (긴 노가다 체력 스펀지 방지, 전조·회피 중심)
         int scaledHp = Math.Clamp(650 + playerLevel * 55 + def.Hp / 28, 720, 4800);
-        MaxHp = scaledHp;
-        CurrentHp = scaledHp;
-        BaseAtk = Math.Clamp(18.0 + playerLevel * 1.4 + def.Atk * 0.25, 20.0, 95.0);
+        MaxHp = (int)Math.Round(scaledHp * (tier?.HpMultiplier ?? 1));
+        CurrentHp = MaxHp;
+        BaseAtk = Math.Clamp(18.0 + playerLevel * 1.4 + def.Atk * 0.25, 20.0, 95.0) * (tier?.DamageMultiplier ?? 1);
     }
 
     public override void _Ready()
@@ -94,6 +98,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             }
         }
 
+        _stateChart = BossStateChartBridge.Attach(this);
         EmitBossStats("");
     }
 
@@ -123,12 +128,17 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (tick.EnteredNewPhase)
         {
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            if (GetParent() is Node phaseParent)
+            {
+                CombatSlashTrail2D.SpawnShockwave(phaseParent, GlobalPosition, new Color(0.96f, 0.36f, 0.48f, 0.92f), 30f, 4.0f, 0.40f);
+            }
             EmitSignal(SignalName.BossPhaseChanged, tick.Phase);
         }
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
         float moveSpeed = Math.Clamp(Definition.Speed * 1.55f, 110f, 220f);
-        Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult));
+        _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 780f * (float)delta);
+        Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult)) + _knockbackVel;
         MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
@@ -152,6 +162,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             EmitSignal(SignalName.BossSummonRequested, GlobalPosition + new Vector2(85f, 40f));
         }
 
+        _stateChart?.Sync(
+            tick.Phase,
+            MapStateChartAction(tick.State),
+            (double)CurrentHp / Math.Max(1, MaxHp),
+            tick.State == StoryBossState.Recover,
+            FormatPatternName(tick.Pattern)
+        );
         UpdateVisuals((float)delta, toPlayer, tick.State);
         EmitBossStats(FormatPatternName(tick.Pattern));
     }
@@ -171,9 +188,20 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (!IsAlive) return;
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
-        Velocity = knockback * 0.14f;
-        MoveAndSlide();
-        _flashTimer = 0.10f;
+        _knockbackVel = knockback * 0.25f;
+        _sprite.Scale = new Vector2(0.74f, 0.56f);
+        _flashTimer = 0.09f;
+        if (GetParent() is Node parent)
+        {
+            bool big = isCritical || synergy is not null;
+            FloatingPopup2D.Spawn(
+                parent,
+                GlobalPosition + Vector2.Up * 36f,
+                big ? $"{totalDamage}!" : totalDamage.ToString(),
+                synergy is not null ? new Color("ff9ff3") : (isCritical ? new Color("ffe168") : new Color("ffffff")),
+                big ? 24 : 18
+            );
+        }
         ApplyRawDamage(totalDamage);
     }
 
@@ -219,11 +247,40 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
         EmitBossStats(FormatPatternName(Ai.ActivePattern));
 
-        if (CurrentHp <= 0)
+        if (CurrentHp <= 0 && !_dying)
         {
+            _dying = true;
+            CollisionLayer = 0;
+            CollisionMask = 0;
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_bossdie.ogg", 0f);
             EmitSignal(SignalName.BossDefeated, Definition.Key, Definition.RepelOnly);
-            QueueFree();
+            if (GetParent() is Node parent)
+            {
+                var burst = new CpuParticles2D
+                {
+                    Position = GlobalPosition + Vector2.Up * 40f,
+                    Emitting = true,
+                    OneShot = true,
+                    Explosiveness = 1.0f,
+                    Amount = 26,
+                    Lifetime = 0.5f,
+                    Spread = 180f,
+                    InitialVelocityMin = 90f,
+                    InitialVelocityMax = 260f,
+                    Gravity = new Vector2(0f, 80f),
+                    ScaleAmountMin = 4f,
+                    ScaleAmountMax = 8f,
+                    Color = new Color("ffd166"),
+                    ZIndex = 7,
+                };
+                parent.AddChild(burst);
+                GetTree().CreateTimer(0.7f).Timeout += () => { if (GodotObject.IsInstanceValid(burst)) burst.QueueFree(); };
+            }
+            var tw = CreateTween();
+            tw.SetParallel(true);
+            tw.TweenProperty(this, "scale", Vector2.One * 0.25f, 0.32f);
+            tw.TweenProperty(this, "modulate:a", 0f, 0.32f);
+            tw.Chain().TweenCallback(Callable.From(QueueFree));
         }
     }
 
@@ -232,7 +289,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (_flashTimer > 0f)
         {
             _flashTimer -= dt;
-            _sprite.Modulate = new Color(1.8f, 1.5f, 1.5f);
+            _sprite.Modulate = new Color(2.8f, 2.8f, 2.8f);
         }
         else if (Ai.Phase >= 2)
         {
@@ -289,6 +346,15 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             IsInCounterWindow
         );
     }
+
+    private static string MapStateChartAction(StoryBossState state) => state switch
+    {
+        StoryBossState.Telegraph => "Telegraph",
+        StoryBossState.Execute => "Executing",
+        StoryBossState.Recover => "CounterWindow",
+        StoryBossState.PhaseTransition => "PhaseTransition",
+        _ => "Chase",
+    };
 
     private static string FormatPatternName(StoryBossPattern p) => p switch
     {

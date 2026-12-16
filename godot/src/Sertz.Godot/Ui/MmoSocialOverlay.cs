@@ -166,7 +166,7 @@ public partial class MmoSocialOverlay : Control
             bool active = net.ActiveCompanionIds.Contains(comp.Id);
             string id = comp.Id;
             string label = active
-                ? $"♥ [동행 중] {comp.Name} ({comp.Role}) — 클릭해 해제"
+                ? $"✦ [동행 중] {comp.Name} ({comp.Role}) — 클릭해 해제"
                 : $"+ [영입] {comp.Name} ({comp.Role}) — \"{comp.Greeting}\"";
             var btn = MakeBtn(label, () => { net.ToggleCompanion(id); ShowTab(1); }, 700);
             btn.Alignment = HorizontalAlignment.Left;

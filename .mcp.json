@@ -1,12 +1,28 @@
 {
   "mcpServers": {
-    "playwright": {
-      "command": "node",
-      "args": ["scripts/campaign-mcp.mjs"]
+    "godot": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@coding-solo/godot-mcp"
+      ],
+      "env": {
+        "DEBUG": "false"
+      }
     },
-    "rea": {
-      "command": "node",
-      "args": ["scripts/rea-mcp.mjs"]
+    "context7": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp@latest"
+      ]
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
     }
   }
 }

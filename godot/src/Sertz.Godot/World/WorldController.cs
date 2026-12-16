@@ -18,6 +18,10 @@ namespace Sertz.Godot.World;
 /// </summary>
 public partial class WorldController : Node2D
 {
+    private EndgameChallengeEngine _endgame => GameState.Instance!.Challenges;
+    private TowerFloorPlan? _tower;
+    private BossDefinition? _rush;
+    private Label? _perfOverlay;
     private PackedScene _enemyScene = null!;
     private PackedScene _bossDioScene = null!;
 
@@ -45,6 +49,8 @@ public partial class WorldController : Node2D
     private int _aliveEnemies;
     private int _draftIndex;
     private float _flashAlpha;
+    private ulong _hitstopEndUsec;
+    private Node2D? _stageDecor;
     private bool _runEnded;
     private bool _inTrainingExpedition;
     private TrainingRegionDefinition? _activeTraining;
@@ -72,6 +78,7 @@ public partial class WorldController : Node2D
         _dialogue.VisibilityChanged += () =>
         {
             _hud.Visible = !_dialogue.Visible;
+            GetNode<CanvasLayer>("HudLayer").Visible = !_dialogue.Visible;
             _cameraRig?.SetDialogueFocus(_dialogue.Visible);
             if (_room != null && _dialogue.Visible) _room.Marker.Hide();
         };
@@ -105,7 +112,7 @@ public partial class WorldController : Node2D
             net.RemotePeerUpdated += OnRemotePeerUpdated;
             net.RemotePeerLeft += OnRemotePeerLeft;
             net.PartyChanged += RebuildLocalMmoAvatars;
-            net.GuildChanged += () => _player.RefreshNameplate();
+            net.GuildChanged += _player.RefreshNameplate;
         }
 
         _player.StatsChanged += (hp, maxHp, shield, aura, res, berserker) =>
@@ -121,10 +128,16 @@ public partial class WorldController : Node2D
         _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", "검기 +25 · 공명 +20 · 반격 강화");
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
+        _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
 
         _relicDraft.RelicChosen += OnRelicChosen;
 
         _hud.WarpButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.Warp);
+        _hud.ChallengeButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
+        _worldMenu.TowerRequested += StartInfiniteTowerFloor;
+        _worldMenu.RushRequested += StartBossRushEncounter;
+        _worldMenu.TierRequested += CycleTier;
+        _worldMenu.AccessoryRequested += CycleAccessory;
         _hud.JobMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.ClassJob);
         _hud.GearMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.GearAndVillage);
         _hud.PotionButtonPressed += OnUsePotion;
@@ -159,8 +172,26 @@ public partial class WorldController : Node2D
         }
     }
 
+    public override void _ExitTree()
+    {
+        Engine.TimeScale = 1.0;
+        if (MmoNetworkManager.Instance is { } net)
+        {
+            net.RemotePeerUpdated -= OnRemotePeerUpdated;
+            net.RemotePeerLeft -= OnRemotePeerLeft;
+            net.PartyChanged -= RebuildLocalMmoAvatars;
+            net.GuildChanged -= _player.RefreshNameplate;
+        }
+    }
+
     public override void _Process(double delta)
     {
+        if (_hitstopEndUsec > 0 && Time.GetTicksUsec() >= _hitstopEndUsec)
+        {
+            _hitstopEndUsec = 0;
+            Engine.TimeScale = 1.0;
+        }
+
         if (_flashAlpha > 0.001f)
         {
             _flashAlpha = Mathf.Max(0f, _flashAlpha - (float)delta * 3.5f);
@@ -168,6 +199,14 @@ public partial class WorldController : Node2D
         }
 
         if (_mercyCooldown > 0f) _mercyCooldown = Mathf.Max(0f, _mercyCooldown - (float)delta);
+        if (_perfOverlay is not null && _perfOverlay.Visible)
+        {
+            double fps = Engine.GetFramesPerSecond();
+            double ms = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+            int nodes = (int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+            int relics = GameState.Instance?.BuildProfile?.Equipped.Count ?? 0;
+            _perfOverlay.Text = $"FPS {fps:F0} ({ms:F1}ms) | Nodes {nodes} | 티어:[{_endgame.CurrentTier.Name}] | 탑:{_endgame.TowerFloor}층(최고{_endgame.TowerBestFloor}) | 유물:{relics} | [F6]탑 [F7]보스러시 [F8]티어 [F9]숨김";
+        }
         _hud.UpdateSkillCooldowns(_player.Swordsmanship);
         if (_room != null && !_transitioning) Guide((float)delta);
         if (_currentStage is not null)
@@ -212,7 +251,7 @@ public partial class WorldController : Node2D
                 OnForwardPortalPressed();
                 GetViewport().SetInputAsHandled();
                 break;
-            case Key.F:
+            case Key.T:
                 OnActMercyPressed();
                 GetViewport().SetInputAsHandled();
                 break;
@@ -226,6 +265,26 @@ public partial class WorldController : Node2D
                 break;
             case Key.P:
                 _mmoSocial.Open(0);
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F6:
+                StartInfiniteTowerFloor();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F7:
+                StartBossRushEncounter();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F8:
+                CycleTier();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F9:
+                TogglePerfOverlay();
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.F10:
+                CycleAccessory();
                 GetViewport().SetInputAsHandled();
                 break;
             case Key.Enter:
@@ -423,23 +482,7 @@ public partial class WorldController : Node2D
             }
 
             if (bossDef is null) return;
-            var storyBoss = new StoryBoss2D();
-            storyBoss.Configure(bossDef, gs?.Progression.Level ?? 1);
-            storyBoss.GlobalPosition = _room?.SafePoint(_room.Focus) ?? _player.GlobalPosition + new Vector2(360, 0);
-            storyBoss.BossStatsChanged += _hud.UpdateBossStats;
-            storyBoss.BossPhaseChanged += phase =>
-            {
-                _camera.AddTrauma(0.55);
-                _hud.ShowSynergyBanner($"{bossDef.Name}", $"Phase {phase} 패턴 전환!");
-            };
-            storyBoss.BossSummonRequested += pos =>
-            {
-                SpawnEnemy(EnemyArchetype.Thought, pos - _player.GlobalPosition, gs?.Progression.Level ?? 1, isBossSummon: true);
-            };
-            storyBoss.BossDefeated += OnCanonicalBossDefeated;
-            _activeStoryBoss = storyBoss;
-            _entityContainer.AddChild(storyBoss);
-            _cameraRig?.SetBossFocus(storyBoss);
+            SpawnStoryBoss(bossDef, gs?.Progression.Level ?? 1);
         };
 
         var introLines = stage.BossIntroLines.Count > 0
@@ -458,6 +501,24 @@ public partial class WorldController : Node2D
         }
     }
 
+    private void SpawnStoryBoss(BossDefinition boss, int level)
+    {
+        var actor = new StoryBoss2D();
+        actor.Configure(boss, level, _worldMenu.InChallenge ? _endgame.CurrentTier : null);
+        actor.Position = _room?.SafePoint(_room.Focus) ?? _player.Position + new Vector2(340, 0);
+        actor.BossStatsChanged += _hud.UpdateBossStats;
+        actor.BossPhaseChanged += phase =>
+        {
+            _camera.AddTrauma(0.55);
+            _hud.ShowSynergyBanner(boss.Name, $"{phase}단계 · 공격 패턴 전환!");
+        };
+        actor.BossSummonRequested += pos => SpawnEnemy(EnemyArchetype.Thought, pos - _player.GlobalPosition, level, true);
+        actor.BossDefeated += OnCanonicalBossDefeated;
+        _activeStoryBoss = actor;
+        _entityContainer.AddChild(actor);
+        _cameraRig?.SetBossFocus(actor);
+    }
+
     private void OnCanonicalBossDefeated(string bossKey, bool repelOnly)
     {
         _activeStoryBoss = null;
@@ -466,6 +527,14 @@ public partial class WorldController : Node2D
 
         var gs = GameState.Instance;
         if (gs is null || gs.Catalog is null) return;
+
+        foreach (var child in _entityContainer.GetChildren())
+            if (child is EnemyActor2D { IsBossSummon: true } or Projectile2D) child.QueueFree();
+        if (_worldMenu.InChallenge)
+        {
+            TryCompleteChallenge(gs);
+            return;
+        }
 
         if (_inTrainingExpedition)
         {
@@ -500,6 +569,7 @@ public partial class WorldController : Node2D
 
     private void LoadTrainingRegion(TrainingRegionDefinition region)
     {
+        _currentStage = null;
         _inTrainingExpedition = true;
         _activeTraining = region;
         ClearActiveMonsters();
@@ -516,14 +586,7 @@ public partial class WorldController : Node2D
             var bossDef = GameState.Instance?.Catalog?.FindBoss(region.BossKey);
             if (bossDef is not null)
             {
-                var storyBoss = new StoryBoss2D();
-                storyBoss.Configure(bossDef, Math.Max(region.RecommendedLevel, GameState.Instance?.Progression.Level ?? 1));
-                storyBoss.GlobalPosition = _player.GlobalPosition + new Vector2(340, 0);
-                storyBoss.BossStatsChanged += _hud.UpdateBossStats;
-                storyBoss.BossDefeated += OnCanonicalBossDefeated;
-                _activeStoryBoss = storyBoss;
-                _entityContainer.AddChild(storyBoss);
-                _cameraRig?.SetBossFocus(storyBoss);
+                SpawnStoryBoss(bossDef, Math.Max(region.RecommendedLevel, GameState.Instance?.Progression.Level ?? 1));
             }
         }
         else
@@ -543,10 +606,17 @@ public partial class WorldController : Node2D
             return;
         }
 
+        if (_worldMenu.InChallenge)
+        {
+            string tip = _worldMenu.ChallengeUnderway ? "모든 적을 쓰러뜨리세요" : "돌파 완료 · 도전 메뉴에서 계속하세요";
+            _hud.UpdateCampaignHud(tip, new PortalPreview("", "", true, ""), true);
+            return;
+        }
+
         if (_inTrainingExpedition && _activeTraining is not null)
         {
             _hud.UpdateCampaignHud(
-                $"선택 수련 중 · {_activeTraining.Name} ([H] 누르면 본편 거점으로 복귀)",
+                $"선택 수련 중 · {_activeTraining.Name} (마을을 누르면 본편 복귀)",
                 new PortalPreview("", "", true, ""),
                 showCampaignControls: true
             );
@@ -601,7 +671,8 @@ public partial class WorldController : Node2D
     {
         var gs = GameState.Instance;
         if (gs is null || gs.Catalog is null) return;
-        string villageId = StoryProgressionEngine.ResolveNearestVillage(gs.Catalog, gs.Progression.CurrentStageId);
+        string villageId = _worldMenu.InChallenge || _inTrainingExpedition ? gs.Progression.CurrentStageId
+            : StoryProgressionEngine.ResolveNearestVillage(gs.Catalog, gs.Progression.CurrentStageId);
         LoadCampaignStage(villageId);
     }
 
@@ -634,17 +705,21 @@ public partial class WorldController : Node2D
                 if (enemy.TryResonate())
                 {
                     pacifiedNow++;
-                    MemoryJournalOverlay.SparedCount++;
                 }
             }
             if (pacifiedNow > 0)
             {
-                _hud.ShowSynergyBanner("♥ 화해 성공!", "검을 내리고 진심을 전하자 상대가 평온히 물러났어요.");
+                if (GameState.Instance is { RunMode: GameRunMode.StoryCampaign } gs)
+                {
+                    gs.SparedCount += pacifiedNow;
+                    gs.SaveCampaignProgress();
+                }
+                _hud.ShowSynergyBanner("✦ 화해 성공!", "검을 내리고 진심을 전하자 상대가 평온히 물러났어요.");
             }
             else
             {
                 AudioManager.Instance?.PlayVoiceBlip("라일락");
-                _hud.ShowSynergyBanner("♥ 교감 시도", "상대의 눈빛이 흔들린다 · 한 번 더 [F]로 화해할 수 있어요.");
+                _hud.ShowSynergyBanner("✦ 교감 시도", "상대의 눈빛이 흔들린다 · 한 번 더 교감하면 화해할 수 있어요.");
             }
             return;
         }
@@ -655,24 +730,132 @@ public partial class WorldController : Node2D
             string bName = bossDef?.Name ?? "보스";
             AudioManager.Instance?.PlayVoiceBlip("기억의 별");
             FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 결의 다지기!", new Color("ffe478"), 19);
-            _hud.ShowSynergyBanner($"♥ 살피기 · {bName}", "차가운 검기 너머로 오래된 슬픔이 느껴진다. 결의가 흔들리지 않는다.");
+            _hud.ShowSynergyBanner($"✦ 살피기 · {bName}", "차가운 검기 너머로 오래된 슬픔이 느껴진다. 결의가 흔들리지 않는다.");
             return;
         }
 
         AudioManager.Instance?.PlayVoiceBlip("기억의 별");
-        FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "♥ 평온함", new Color("b8e6ff"), 18);
-        _hud.ShowSynergyBanner("♥ 마음 가다듬기", "펜던트가 조용히 맥박친다. 주변은 평온하다.");
+        FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 평온함", new Color("b8e6ff"), 18);
+        _hud.ShowSynergyBanner("✦ 마음 가다듬기", "펜던트가 조용히 맥박친다. 주변은 평온하다.");
     }
 
     private void ApplyStageTerrain(string terrainKey, string bgHex)
     {
-        string path = $"res://assets/tiles/terrain_{terrainKey}.png";
-        if (ResourceLoader.Exists(path))
+        string phaserGround = terrainKey switch
         {
-            _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(path);
+            "forest" => "res://assets/tiles/ground_forest.png",
+            "grass" => "res://assets/tiles/ground_meadow.png",
+            "earth" or "wood" => "res://assets/tiles/ground_dirt.png",
+            "castle" or "machine" => "res://assets/tiles/ground_slate.png",
+            "ruin" or "rock" => "res://assets/tiles/ground_cavern.png",
+            "astral" or "water" => "res://assets/tiles/ground_violet.png",
+            "snow" => "res://assets/tiles/ground_snow.png",
+            "sand" => "res://assets/tiles/ground_sand.png",
+            "volcano" => "res://assets/tiles/ground_lava.png",
+            _ => "res://assets/tiles/ground_ash.png",
+        };
+        string fallbackPath = $"res://assets/tiles/terrain_{terrainKey}.png";
+        string chosen = ResourceLoader.Exists(phaserGround) ? phaserGround : fallbackPath;
+        if (ResourceLoader.Exists(chosen))
+        {
+            _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(chosen);
         }
+        _arenaFloor.TextureFilter = TextureFilterEnum.Nearest;
         _arenaFloor.Modulate = new Color(0.88f, 0.88f, 0.92f);
         RenderingServer.SetDefaultClearColor(Color.FromHtml(bgHex));
+        PopulateArenaProps(terrainKey);
+    }
+
+    private void ClearStageDecor()
+    {
+        if (_stageDecor is not null && GodotObject.IsInstanceValid(_stageDecor))
+        {
+            _stageDecor.QueueFree();
+        }
+        _stageDecor = null;
+    }
+
+    private void PopulateArenaProps(string terrainKey)
+    {
+        ClearStageDecor();
+        _stageDecor = new Node2D { Name = "StageDecor", YSortEnabled = true, TextureFilter = TextureFilterEnum.Nearest };
+        _entityContainer.AddChild(_stageDecor);
+
+        string[] primary = terrainKey switch
+        {
+            "forest" or "grass" or "earth" => [
+                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
+                "res://assets/phaser_objects/forest/obj_forest_tree_pink.png",
+                "res://assets/phaser_objects/forest/obj_forest_rock_monument.png",
+                "res://assets/phaser_objects/forest/obj_forest_bush_tall.png",
+                "res://Props/Houses/Sprites/house_01.png",
+            ],
+            "castle" or "ruin" or "astral" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_throne.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_bookshelf.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_pentagram.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_chest.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_torch.png",
+            ],
+            "sand" or "volcano" or "rock" or "machine" => [
+                "res://assets/phaser_objects/dungeon/obj_dungeon_anvil.png",
+                "res://assets/phaser_objects/forest/obj_forest_tree_dried.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_grave.png",
+                "res://assets/phaser_objects/forest/obj_forest_rock.png",
+                "res://assets/phaser_objects/dungeon/obj_dungeon_torch.png",
+            ],
+            _ => [
+                "res://assets/phaser_objects/town/obj_town_shop_black.png",
+                "res://assets/phaser_objects/town/obj_town_stall_stripe.png",
+                "res://assets/phaser_objects/town/obj_town_bench.png",
+                "res://assets/phaser_objects/town/obj_town_planter.png",
+                "res://Props/Trees/Sprites/tree_03.png",
+            ],
+        };
+
+        string[] accents = [
+            "res://assets/phaser_objects/town/obj_town_barrel.png",
+            "res://assets/phaser_objects/dungeon/obj_dungeon_jar.png",
+            "res://assets/phaser_objects/forest/obj_forest_bush.png",
+            "res://assets/phaser_objects/dungeon/obj_dungeon_candle.png",
+            "res://assets/phaser_objects/forest/obj_forest_sign.png",
+        ];
+
+        int seed = Math.Abs(terrainKey.GetHashCode());
+        for (int i = 0; i < 18; i++)
+        {
+            float angle = (MathF.Tau / 18f) * i + ((seed + i * 19) % 7 - 3) * 0.04f;
+            float radius = 500f + ((seed + i * 37) % 240);
+            Vector2 pos = new Vector2(MathF.Cos(angle) * radius * 1.25f, MathF.Sin(angle) * radius * 0.85f);
+
+            bool isLamp = i % 6 == 0;
+            string assetPath = isLamp
+                ? "res://Props/Lamps/Sprites/lamp_01.png"
+                : (i % 3 == 0 ? accents[(seed + i) % accents.Length] : primary[(seed + i) % primary.Length]);
+
+            if (!ResourceLoader.Exists(assetPath)) continue;
+            var tex = ResourceLoader.Load<Texture2D>(assetPath);
+            if (tex is null) continue;
+
+            float targetW = assetPath.Contains("Houses") || assetPath.Contains("shop") || assetPath.Contains("stall") ? 136f
+                : (assetPath.Contains("tree") || assetPath.Contains("Trees") || assetPath.Contains("throne") || assetPath.Contains("monument") ? 96f : 56f);
+            float scale = Math.Clamp(targetW / Math.Max(16f, tex.GetWidth()), 1.0f, 3.0f);
+            var sp = new Sprite2D
+            {
+                Texture = tex,
+                TextureFilter = TextureFilterEnum.Nearest,
+                Position = pos,
+                Offset = new Vector2(0f, -tex.GetHeight() * 0.45f),
+                Scale = Vector2.One * scale,
+            };
+            _stageDecor.AddChild(sp);
+            StoryWorld.AddShadow(sp, new Vector2(0.55f, 0.32f));
+
+            if (isLamp)
+            {
+                LitLightingHelper.AttachPointLight(sp, new Vector2(0f, -tex.GetHeight() * 0.7f), new Color("ffd27d"), 240f, 0.85f, 1.2f, $"ArenaLamp{i}");
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -681,6 +864,7 @@ public partial class WorldController : Node2D
     private void StartTrainingArenaMode()
     {
         GameState.Instance?.StartNewRun();
+        ApplyStageTerrain("castle", "#141824");
         AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_forest_1.ogg");
         RefreshCampaignHud();
         _dialogue.PlaySequence(CanonLore.OpeningCutscene, () => StartArenaWave(1));
@@ -774,7 +958,7 @@ public partial class WorldController : Node2D
     private void SpawnEnemy(EnemyArchetype archetype, Vector2 offsetFromPlayer, int level, bool isBossSummon)
     {
         var actor = _enemyScene.Instantiate<EnemyActor2D>();
-        actor.Configure(archetype, level, isBossSummon);
+        actor.Configure(archetype, level, isBossSummon, _worldMenu.InChallenge ? _endgame.CurrentTier : null);
         actor.GlobalPosition = _player.GlobalPosition + offsetFromPlayer;
         if (_room != null)
         {
@@ -799,6 +983,12 @@ public partial class WorldController : Node2D
 
         if (gs is not null && gs.RunMode == GameRunMode.StoryCampaign && gs.Catalog is not null)
         {
+            if (_worldMenu.InChallenge)
+            {
+                TryCompleteChallenge(gs);
+                return;
+            }
+
             if (_inTrainingExpedition)
             {
                 if (_aliveEnemies == 0)
@@ -811,11 +1001,12 @@ public partial class WorldController : Node2D
 
             if (_currentStage is not null)
             {
-                int expGain = 22 + _currentStage.EntranceLevel * 8;
+                long expGain = gs.Progression.FieldExp(gs.Catalog, _currentStage);
                 int goldGain = 18 + _currentStage.EntranceLevel * 4;
                 int lvs = gs.Progression.GrantRewards(gs.Catalog, expGain, goldGain);
                 gs.Progression.RecordEnemyKill(gs.Catalog, _currentStage.Id, isBossSummon: false);
                 gs.NotifyProgressionChanged();
+                gs.SaveCampaignProgress();
                 if (lvs > 0)
                 {
                     _hud.ShowSynergyBanner($"레벨 업! Lv.{gs.Progression.Level}", "전직(K) 메뉴에서 새 전직을 확인해 보세요.");
@@ -827,7 +1018,6 @@ public partial class WorldController : Node2D
                     if (gs.Progression.AreCombatQuestsCleared(gs.Catalog, _currentStage.Id)
                         || gs.Progression.CanDrawSword(gs.Catalog))
                     {
-                        gs.SaveCampaignProgress();
                         RefreshCampaignHud();
                         OpenRelicDraft();
                     }
@@ -862,6 +1052,7 @@ public partial class WorldController : Node2D
         {
             _relicDraft.ShowOffers(offers);
         }
+        else if (_worldMenu.InChallenge) _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
     }
 
     private void OnRelicChosen(string relicId)
@@ -876,6 +1067,7 @@ public partial class WorldController : Node2D
         {
             GameState.Instance.SaveCampaignProgress();
             RefreshCampaignHud();
+            if (_worldMenu.InChallenge) _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
             return;
         }
 
@@ -887,6 +1079,13 @@ public partial class WorldController : Node2D
     {
         if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign && GameState.Instance.Catalog is not null)
         {
+            if (_worldMenu.InChallenge || _inTrainingExpedition)
+            {
+                _player.FullRestore();
+                _dialogue.PlaySequence([new DialogueLine("라일락", "lilac", "잠시 쉬자. 마지막으로 돌파한 곳에서 다시 도전할 수 있어.")],
+                    () => LoadCampaignStage(GameState.Instance.Progression.CurrentStageId));
+                return;
+            }
             // CANON.md/SYSTEMS.md: 패배 시 영구 성장을 잃지 않고 가장 가까운 안전 마을로 귀환
             string safeVillage = StoryProgressionEngine.ResolveNearestVillage(
                 GameState.Instance.Catalog,
@@ -927,17 +1126,25 @@ public partial class WorldController : Node2D
         }
     }
 
-    private async void TriggerHitstop(int durationMs)
+    private void TriggerHitstop(int durationMs)
     {
-        Engine.TimeScale = 0.08;
-        await ToSignal(GetTree().CreateTimer(durationMs / 1000.0, processAlways: true, processInPhysics: false, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
-        Engine.TimeScale = 1.0;
+        int clampedMs = Math.Clamp(durationMs, 15, 95);
+        ulong targetEnd = Time.GetTicksUsec() + (ulong)clampedMs * 1000UL;
+        if (targetEnd > _hitstopEndUsec)
+        {
+            _hitstopEndUsec = targetEnd;
+        }
+        Engine.TimeScale = 0.12;
     }
 
     private void ClearActiveMonsters()
     {
+        _worldMenu.ChallengeUnderway = _worldMenu.InChallenge = false;
+        _tower = null;
+        _rush = null;
         _activeStoryBoss = null;
         _aliveEnemies = 0;
+        ClearStageDecor();
         ResetRoom();
         foreach (Node child in _entityContainer.GetChildren())
         {
@@ -1021,5 +1228,116 @@ public partial class WorldController : Node2D
                 _localMmoAvatars.Add(adv);
             }
         }
+    }
+
+    private void TogglePerfOverlay()
+    {
+        if (_perfOverlay is null)
+        {
+            var layer = new CanvasLayer { Layer = 40 };
+            _perfOverlay = new Label
+            {
+                Position = new Vector2(14, 6),
+                Size = new Vector2(1240, 24),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            _perfOverlay.AddThemeFontSizeOverride("font_size", 13);
+            _perfOverlay.AddThemeConstantOverride("outline_size", 4);
+            _perfOverlay.AddThemeColorOverride("font_color", new Color("7dff9c"));
+            layer.AddChild(_perfOverlay);
+            AddChild(layer);
+            return;
+        }
+        _perfOverlay.Visible = !_perfOverlay.Visible;
+    }
+
+    private void CycleTier()
+    {
+        if (_worldMenu.ChallengeUnderway) return;
+        var tier = _endgame.CycleWorldTier();
+        GameState.Instance!.SaveCampaignProgress();
+        _hud.ShowSynergyBanner($"도전 난이도 · {tier.Name}", $"적 체력 ×{tier.HpMultiplier:0.##} · 보상 ×{tier.RewardMultiplier:0.##}");
+    }
+
+    private void CycleAccessory()
+    {
+        string name = _player.CycleAccessory();
+        GameState.Instance!.SaveCampaignProgress();
+        _hud.ShowSynergyBanner(name, "도전 메뉴에서 외형을 바꿀 수 있어요.");
+    }
+
+    private void PrepareChallenge(GameState gs, string title)
+    {
+        _inTrainingExpedition = false;
+        _activeTraining = null;
+        _currentStage = null;
+        ClearActiveMonsters();
+        _cameraRig.SetBossFocus(null);
+        _hud.HideBossBar();
+        _worldMenu.ChallengeUnderway = _worldMenu.InChallenge = true;
+        _player.Position = Vector2.Zero;
+        ApplyStageTerrain("castle", "#141824");
+        gs.AdvanceWave(0, $"{title} · {_endgame.CurrentTier.Name}");
+        RefreshCampaignHud();
+    }
+
+    private void StartInfiniteTowerFloor()
+    {
+        var gs = GameState.Instance;
+        if (gs?.Catalog is null || _worldMenu.ChallengeUnderway) return;
+        var plan = _endgame.BuildTowerFloor(gs.Catalog);
+        PrepareChallenge(gs, $"무한의 서약 탑 {plan.Floor}층");
+        _tower = plan;
+        if (plan.BossKey is { } key && gs.Catalog.FindBoss(key) is { } boss)
+            SpawnStoryBoss(boss, plan.RecommendedLevel);
+        for (int i = 0; i < plan.Enemies.Count; i++)
+        {
+            float angle = (i / (float)Math.Max(1, plan.Enemies.Count)) * Mathf.Tau;
+            Vector2 offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 210f;
+            SpawnEnemy(plan.Enemies[i], offset, plan.RecommendedLevel, isBossSummon: false);
+        }
+        _hud.ShowSynergyBanner(
+            $"무한의 서약 탑 {plan.Floor}층 [{_endgame.CurrentTier.Name}]",
+            plan.IsBossFloor ? "보스와 호위병을 모두 쓰러뜨리세요." : $"돌파 보상 · 경험치 {plan.ExpReward:N0} · {plan.GoldReward:N0} G");
+    }
+
+    private void StartBossRushEncounter()
+    {
+        var gs = GameState.Instance;
+        if (gs?.Catalog is null || _worldMenu.ChallengeUnderway || _endgame.GetCurrentBossRushTarget(gs.Catalog) is not { } target) return;
+        PrepareChallenge(gs, $"보스 러시 {_endgame.BossRushIndex + 1}/{gs.Catalog.Document.Bosses.Count}");
+        _rush = target;
+        SpawnStoryBoss(target, 12 + _endgame.BossRushIndex * 6);
+        _hud.ShowSynergyBanner(target.Name, "전조를 보고 회피한 뒤 반격하세요.");
+    }
+
+    private void TryCompleteChallenge(GameState gs)
+    {
+        if (!_worldMenu.ChallengeUnderway || _activeStoryBoss != null || _aliveEnemies != 0) return;
+        string title;
+        int exp, gold;
+        if (_tower is { } plan)
+        {
+            title = plan.Floor == 100 ? "무한의 서약 탑 완전 제패!" : $"서약의 탑 {plan.Floor}층 돌파!";
+            (exp, gold) = (plan.ExpReward, plan.GoldReward);
+            _endgame.CompleteTowerFloor();
+        }
+        else if (_rush is { } boss)
+        {
+            var tier = _endgame.CurrentTier;
+            exp = (int)Math.Round(boss.Exp * tier.RewardMultiplier);
+            gold = (int)Math.Round(boss.Gold * tier.RewardMultiplier);
+            title = _endgame.CompleteBossRushStage(gs.Catalog) ? "보스 러시 완전 제패!" : $"보스 러시 {_endgame.BossRushIndex}연전 돌파!";
+        }
+        else return;
+        _worldMenu.ChallengeUnderway = false;
+        gs.Progression.GrantRewards(gs.Catalog!, exp, gold);
+        gs.NotifyProgressionChanged();
+        _player.HealBetweenWaves(_rush != null ? 0.65 : 0.5);
+        gs.SaveCampaignProgress();
+        _worldMenu.ChallengeResult = $"{title}   경험치 +{exp:N0} · {gold:N0} G";
+        _hud.ShowSynergyBanner(title, $"경험치 +{exp:N0} · {gold:N0} G");
+        RefreshCampaignHud();
+        OpenRelicDraft();
     }
 }

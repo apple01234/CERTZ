@@ -58,14 +58,16 @@ public partial class StoryAtmosphere : CanvasLayer
         _particles.ColorRamp = ramp;
         AddChild(_particles);
 
-        // Poetic room title card (top-center, understated Undertale-inspired framing)
+        // Fantasy Action RPG zone title banner
         var cardStyle = new StyleBoxFlat
         {
-            BgColor = new Color(0.025f, 0.025f, 0.05f, 0.84f),
-            BorderColor = new Color(0.95f, 0.92f, 0.86f, 0.9f),
+            BgColor = new Color(0.055f, 0.065f, 0.13f, 0.90f),
+            BorderColor = new Color("d8b26a"),
+            ShadowColor = new Color(0f, 0f, 0f, 0.45f),
+            ShadowSize = 10,
         };
         cardStyle.SetBorderWidthAll(2);
-        cardStyle.SetCornerRadiusAll(2);
+        cardStyle.SetCornerRadiusAll(8);
         cardStyle.ContentMarginLeft = 26;
         cardStyle.ContentMarginRight = 26;
         cardStyle.ContentMarginTop = 10;
@@ -123,11 +125,25 @@ public partial class StoryAtmosphere : CanvasLayer
 
     public static string ResolveBgmPath(StageDefinition stage)
     {
-        if (stage.IsBoss) return "res://assets/audio/bgm_ut_boss.ogg";
+        if (stage.IsBoss)
+        {
+            return stage.Terrain switch
+            {
+                "forest" or "grass" => "res://assets/audio/bgm_forest_boss.ogg",
+                "astral" or "ruin" => "res://assets/audio/bgm_abyss_boss.ogg",
+                _ => "res://assets/audio/bgm_kingdom_boss.ogg",
+            };
+        }
         if (stage.IsVillage) return "res://assets/audio/bgm_ut_village.ogg";
         return stage.Terrain switch
         {
-            "snow" or "astral" or "machine" or "castle" or "ruin" => "res://assets/audio/bgm_ut_waterfall.ogg",
+            "forest" or "grass" => "res://assets/audio/bgm_forest_2.ogg",
+            "rock" or "earth" => "res://assets/audio/bgm_cave_1.ogg",
+            "volcano" or "sand" => "res://assets/audio/bgm_emberland_1.ogg",
+            "astral" => "res://assets/audio/bgm_abyss_1.ogg",
+            "ruin" => "res://assets/audio/bgm_duskrealm_1.ogg",
+            "snow" or "water" => "res://assets/audio/bgm_fairyglade_1.ogg",
+            "machine" or "castle" => "res://assets/audio/bgm_forgehall_1.ogg",
             _ => "res://assets/audio/bgm_ut_ruins.ogg",
         };
     }

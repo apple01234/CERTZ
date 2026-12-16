@@ -5,7 +5,7 @@ using Sertz.Godot.World;
 namespace Sertz.Godot.Ui;
 
 /// <summary>
-/// 우측 하단 언더테일 프레임 미니맵 오버레이 ([Tab] 토글).
+/// 우측 상단 판타지 RPG 미니맵 오버레이 ([Tab] 토글).
 /// 현재 StoryWorld의 통로, 플레이어, 출구/입구 포털, NPC, 기억의 별, 메아리 꽃, 적 위치를 실시간 표시한다.
 /// </summary>
 public partial class RoomMinimap : Control

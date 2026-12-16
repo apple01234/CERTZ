@@ -97,6 +97,6 @@ public sealed class InventoryPluginBridge
     public int UsedSlotCount()
     {
         if (_manager is null) return 0;
-        return _manager.Call("slots_used").AsInt32();
+        return _manager.Call("size").AsInt32() - _manager.Call("get_empty_slot_count").AsInt32();
     }
 }

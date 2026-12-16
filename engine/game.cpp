@@ -23,6 +23,7 @@ struct Set {int n,pattern[10];};
 struct Boss {int hp,atk,speed; Set a,b,c;};
 struct Companion {int flowers,bonus,magnet;};
 #include "world.inc"
+#include "engine_config.hpp"
 constexpr int N=sizeof(rooms)/sizeof(Room), Jobs=sizeof(jobs)/sizeof(Class), Items=sizeof(items)/sizeof(Equipment);
 constexpr int Pets=sizeof(pets)/sizeof(Companion);
 static_assert(N==116&&Jobs==35&&Items==34&&Pets==11);
@@ -35,13 +36,16 @@ struct Vec {
  Vec operator+(Vec b)const{return {x+b.x,y+b.y};}
  Vec operator-(Vec b)const{return {x-b.x,y-b.y};}
  Vec operator*(float a)const{return {x*a,y*a};}
- float len()const{return __builtin_sqrtf(x*x+y*y);}
+ float dot(Vec b)const{return x*b.x+y*b.y;}
+ float lenSq()const{return x*x+y*y;}
+ float len()const{return __builtin_sqrtf(lenSq());}
  Vec unit()const{float d=len();return d>.01f?*this*(1/d):Vec{};}
 };
 int min(int a,int b){return a<b?a:b;}
 int max(int a,int b){return a>b?a:b;}
 int clamp(int n,int a,int b){return min(max(a,n),b);}
 int absInt(int a){return a<0?-a:a;}
+float absFloat(float a){return a<0?-a:a;}
 int countBits(int v){return __builtin_popcount((unsigned)v);}
 int pct(int a,int percent){return a*percent/100;}
 void decay(int& n){if(n>0)--n;}
@@ -56,21 +60,70 @@ struct Save {
 };
 Save file{},s{},beforeTraining{};
 struct Foe {
- Vec p,target; int hp,full,type,wait,wind,pattern,turn,flash,shield;
+ Vec p,target,vel; int hp,full,type,wait,wind,pattern,turn,flash,shield,bossPhase;
  int bleed,mark,shock,frost,burn,poison,stun;
 };
 struct Marker {int kind,id;Vec p;};
-struct FloatText {Vec p;int age,value,style;};
+struct FloatText {Vec p;int age,value,style,line;};
+struct Bolt {Vec p,v;int age,life,style;};
+struct Ghost {Vec p;int age,left;};
 struct Field {
  int area,training,frame,cd[5],buffer,action,attack,hit,combo,comboTime,dash,iframes,perfect,counter,shield,hurt,stop,slow,shout,kills;
- Vec p,face,motion; int walk,freeze,dmgIndex;
- int dist[180],cacheCell; Foe mobs[12]; FloatText hits[20];
+ Vec p,face,motion,cam; int walk,freeze,dmgIndex,camInit,boltIndex,ghostIndex;
+ float shake;
+ int dist[180],cacheCell; Foe mobs[12]; FloatText hits[96]; Bolt bolts[16]; Ghost ghosts[6];
  Marker near,aim; int memory,extras[4];
  Vec follower; int flowers,guide;
+ int seqBuff,seqCd,originTimer,originFamily,hitFlash; Vec originCenter;
 } f{};
-int dirty=0,redraw=1,clockTick=0,notice=0;
+int dirty=0,redraw=1,clockTick=0,notice=0,motionEnabled=1;
+cfg::EngineTuning tuning{};
+struct Endgame {
+ int worldTier = 0;      // 0=일반, 1=베테랑, 2=마스터, 3=초월자
+ int towerFloor = 0;     // 0=스토리, 1..100=무한의 탑
+ int bestTowerFloor = 0;
+ int bossRushIdx = -1;   // -1=비활성, 0..13=14연전 보스러시
+ int bossRushTicks = 0;
+ int bestRushTicks = 0;
+ int totalKills = 0;
+ int hexaLv = 1;         // 6차 헥사 코어 Lv.1..30 ([H] 강화)
+ int transcendLv = 0;    // 초월 각성 Lv.0..99 ([P] 각성)
+ int achievements = 0;   // 8종 엔드게임 업적 비트마스크
+} eg{};
+void syncAchievements(){
+ if(eg.totalKills>=100)eg.achievements|=1;
+ if(eg.totalKills>=500)eg.achievements|=2;
+ if(eg.bestTowerFloor>=10)eg.achievements|=4;
+ if(eg.bestTowerFloor>=50)eg.achievements|=8;
+ if(eg.bestTowerFloor>=100)eg.achievements|=16;
+ if(eg.bestRushTicks>0)eg.achievements|=32;
+ if(eg.hexaLv>=10)eg.achievements|=64;
+ if(eg.transcendLv>=5)eg.achievements|=128;
+}
+int bossRoomAt(int idx){
+ int found=0;
+ for(int i=0;i<N;++i)if(rooms[i].boss>=0){if(found==idx)return i;++found;}
+ return 13;
+}
+int tierHpPct(){constexpr int t[]={100,180,320,550};return t[clamp(eg.worldTier,0,3)];}
+int tierAtkPct(){constexpr int t[]={100,135,175,220};return t[clamp(eg.worldTier,0,3)];}
+int tierGoldPct(){constexpr int t[]={100,160,250,400};return t[clamp(eg.worldTier,0,3)];}
+unsigned char cellOverride[N][180]{}; // 0=default, 1=blocked, 2=walkable
 unsigned dice=673;
 int randomInt(int n){dice=dice*1664525u+1013904223u;return (dice>>9)%n;}
+API(setMotion) void setMotion(int enabled){motionEnabled=enabled!=0;if(!motionEnabled)f.shake=0;}
+API(setTuning) void setTuning(int key,int value){cfg::applyTuning(tuning,key,value);if(key==cfg::KeyShakeScale&&value<=0)f.shake=0;}
+API(getTuning) int getTuning(int key){return cfg::readTuning(tuning,key);}
+API(resetTuning) void resetTuning(){tuning.reset();}
+void addShake(float amount){
+ if(!motionEnabled||tuning.shakeScalePct<=0)return;
+ f.shake+=amount*(tuning.shakeScalePct/100.f);
+ if(f.shake>14.f)f.shake=14.f;
+}
+void spawnBolt(Vec from,Vec to,int life,int style){
+ if(life<2)life=2;
+ f.bolts[f.boltIndex++%16]={from,(to-from)*(1.f/life),life,life,style};
+}
 const Room& map(){return rooms[f.area];}
 Progress& flag(){return s.flags[s.room];}
 const Class& job(){return jobs[s.job];}
@@ -81,29 +134,54 @@ int maxHP(){
  if(s.equipped[2]>=0)hp+=items[s.equipped[2]].hp;
  constexpr int costs[]={15,0,0,12,0,40,20,0,22,30,25,28};
  for(int i=0;i<12;i++)if(relic(i))hp=pct(hp,100-costs[i]);
+ if(eg.transcendLv>0)hp=pct(hp,100+eg.transcendLv*10);
  return max(hp,60);
 }
 int maxMP(){return 72+s.level+job().mp/3;}
 int stat(int kind){
  int n=kind==0?15+s.level*2:kind==1?job().def:5+job().crit;
  for(int g:s.equipped)if(g>=0)n+=kind==0?items[g].atk:kind==1?items[g].def:items[g].crit;
- return kind==0?pct(n,100+job().atk+(s.choice==1?8:0)):n;
+ if(kind==0)n=pct(n,100+job().atk+(s.choice==1?8:0)+(eg.transcendLv*8));
+ else if(kind==2)n+=eg.transcendLv*2;
+ return n;
 }
 int cell(Vec p){return int(p.y/96)*map().w+int(p.x/96);}
 Vec center(int i){return {float(i%map().w*96+48),float(i/map().w*96+48)};}
-bool open(int i){return i>=0&&i<map().w*map().h&&map().open[i]=='1';}
+bool open(int i){if(i<0||i>=map().w*map().h)return false;unsigned char ov=cellOverride[f.area][i];if(ov)return ov==2;return map().open[i]=='1';}
 bool floorAt(Vec p){return p.x>=0&&p.y>=0&&p.x<map().w*96&&p.y<map().h*96&&open(cell(p));}
 bool safe(Vec p){for(float x=-8;x<=8;x+=16)for(float y=-6;y<=6;y+=12)if(!floorAt(p+Vec{x,y}))return false;return true;}
 void move(Vec& p,Vec delta){
- if(safe({p.x+delta.x,p.y}))p.x+=delta.x;
- if(safe({p.x,p.y+delta.y}))p.y+=delta.y;
+ bool mx=false,my=false;
+ if(safe({p.x+delta.x,p.y})){p.x+=delta.x;mx=true;}
+ if(safe({p.x,p.y+delta.y})){p.y+=delta.y;my=true;}
+ // Smooth sub-step corner slide when snagging on a 96x96 cell boundary
+ if(!mx&&absFloat(delta.x)>.1f){
+  for(float s2=1.f;s2<=3.f;s2+=1.f){
+   if(safe({p.x+delta.x*.5f,p.y+s2})){p.x+=delta.x*.5f;p.y+=s2;break;}
+   if(safe({p.x+delta.x*.5f,p.y-s2})){p.x+=delta.x*.5f;p.y-=s2;break;}
+  }
+ }
+ if(!my&&absFloat(delta.y)>.1f){
+  for(float s2=1.f;s2<=3.f;s2+=1.f){
+   if(safe({p.x+s2,p.y+delta.y*.5f})){p.x+=s2;p.y+=delta.y*.5f;break;}
+   if(safe({p.x-s2,p.y+delta.y*.5f})){p.x-=s2;p.y+=delta.y*.5f;break;}
+  }
+ }
 }
 bool lineClear(Vec a,Vec b){
  Vec diff=b-a;int n=int(diff.len()/12)+1;
  for(int i=1;i<n;i++)if(!floorAt(a+diff*(float(i)/n)))return false;
  return true;
 }
-int adjacent(int i,int d){return i+(d==0?-1:d==1?1:d==2?-map().w:map().w);}
+int adjacent(int i,int d){
+ const auto& m=map();
+ if(i<0||i>=m.w*m.h)return -1;
+ int x=i%m.w,y=i/m.w;
+ if(d==0)return x>0?i-1:-1;
+ if(d==1)return x+1<m.w?i+1:-1;
+ if(d==2)return y>0?i-m.w:-1;
+ return y+1<m.h?i+m.w:-1;
+}
 void route(){
  int from=cell(f.p); if(from==f.cacheCell)return;
  f.cacheCell=from;
@@ -112,16 +190,16 @@ void route(){
  f.dist[from]=0;
  for(int j=0;j<size;j++)for(int d=0;d<4;d++){
   int a=queue[j],b=adjacent(a,d);
-  if(open(b)&&f.dist[b]==999){queue[size++]=b;f.dist[b]=f.dist[a]+1;}
+  if(b>=0&&open(b)&&f.dist[b]==999&&size<180){queue[size++]=b;f.dist[b]=f.dist[a]+1;}
  }
 }
-int towards(int i){int best=i;for(int d=0;d<4;d++){int j=adjacent(i,d);if(open(j)&&f.dist[j]<f.dist[best])best=j;}return best;}
+int towards(int i){int best=i;for(int d=0;d<4;d++){int j=adjacent(i,d);if(j>=0&&open(j)&&f.dist[j]<f.dist[best])best=j;}return best;}
 int flowerCount(const Save& a){int n=0;for(auto& g:a.flags)n+=g.flower!=0;return n;}
 bool unlocked(int id,int flowers,int adopted){
  return id>=1&&id<=Pets&&(flowers>=pets[id-1].flowers||(adopted&(1<<(id-1))));
 }
 bool available(int id){return unlocked(id,f.flowers,s.adopted);}
-int reward(int gold){return pct(gold,100+(s.pet?pets[s.pet-1].bonus:0));}
+int reward(int gold){int _r = pct(gold,100+(s.pet?pets[s.pet-1].bonus:0)); return eg.worldTier ? pct(_r, tierGoldPct()) : _r;}
 void earn(int amount){s.gold=min(500000000,s.gold+amount);}
 void markDirty(){++dirty;}
 API(accompany) int accompany(int id){
@@ -141,10 +219,11 @@ void followHero(){
  }else{
   Vec offset={f.face.x<0?38.f:-38.f,18};
   if(safe(dest+offset)&&lineClear(f.follower,dest+offset))dest=dest+offset;
-  else if((dest-f.follower).len()<38)return;
+  else if((dest-f.follower).lenSq()<1444.f)return;
  }
  Vec v=dest-f.follower;
- if(v.len()>1)move(f.follower,v.unit()*(v.len()>100?6.f:v.len()>20?4.f:1.f));
+ float d2=v.lenSq();
+ if(d2>1.f)move(f.follower,v.unit()*(d2>10000.f?6.f:d2>400.f?4.f:1.f));
 }
 // Find secluded reachable side pockets, never spawn a collectible on a door.
 void landmarks(){
@@ -153,7 +232,7 @@ void landmarks(){
   if(m.town&&(i==m.entry+2||i==m.entry+4||i==m.entry+6))continue;
   if(f.area==1&&i==m.entry+2)continue;
   int score=(center(i)-center(m.focus)).len()+(center(i)-center(m.entry)).len()+(center(i)-center(m.exit)).len();
-  for(int d=0;d<4;d++)if(!open(adjacent(i,d)))score+=130;
+  for(int d=0;d<4;d++){int nb=adjacent(i,d);if(nb<0||!open(nb))score+=130;}
   if(score>best){best=score;f.memory=i;}
  }
  f.extras[0]=m.focus;
@@ -174,8 +253,10 @@ Vec npcPoint(int i){
 void spawn(int slot,int type,int pos){
  auto& a=f.mobs[slot];a={};a.type=type;a.p=center(pos);
  int lv=f.training?s.level:min(s.level,1+f.area*2);
- if(type==3){const auto& b=bosses[bossId()];a.full=(16+lv*2)*(21+b.hp/9500);}
+ if(type==3){const auto& b=bosses[bossId()];a.full=max(10,pct((16+lv*2)*(21+b.hp/9500),tuning.bossHpPct));}
  else a.full=(16+lv*2)*(f.area==2?2:3+type);
+ if(eg.worldTier>0)a.full=max(10,pct(a.full,tierHpPct()));
+ if(eg.towerFloor>0)a.full=max(10,pct(a.full,100+eg.towerFloor*18));
  a.hp=a.full;a.wait=40+slot*10;
 }
 void show(int type){s.mode=type;s.line=0;}
@@ -187,6 +268,7 @@ void startTransition(int area,bool reverse=false,bool restore=false,int training
  const Room& m=map();
  f.p=center(reverse?m.exit:m.entry);
  if(restore&&safe({float(s.x),float(s.y)}))f.p={float(s.x),float(s.y)};
+ f.cam=f.p;f.camInit=1;f.shake=0;
  f.follower=f.p;f.flowers=flowerCount(s);landmarks();
  if(!restore)show(fresh&&m.before&&!training?Intro:Play);
  if(!training&&fresh){s.level=max(s.level,m.level);s.hp=min(maxHP(),s.hp+maxHP()/4);s.mp=min(maxMP(),s.mp+maxMP()/3);}
@@ -222,6 +304,31 @@ void follow(){
  else show(Play);
 }
 void complete(){
+ if(eg.towerFloor>0){
+  eg.bestTowerFloor=max(eg.bestTowerFloor,eg.towerFloor);
+  earn(reward(80+eg.towerFloor*35));
+  s.level=min(220,s.level+(eg.towerFloor%5==0?2:1));
+  s.hp=min(maxHP(),s.hp+maxHP()/2);s.mp=maxMP();
+  sound(6);
+  if(eg.towerFloor>=100){eg.towerFloor=0;show(Victory);return;}
+  int nextF=eg.towerFloor+1;
+  eg.towerFloor=nextF;
+  int nextArea=(nextF%5==0)?bossRoomAt((nextF/5-1)%14):((nextF%4==1)?7:(nextF%4==2)?30:(nextF%4==3)?59:13);
+  startTransition(nextArea,false,false,100+nextF);
+  return;
+ }
+ if(eg.bossRushIdx>=0){
+  earn(reward(250+eg.bossRushIdx*80));
+  s.hp=min(maxHP(),s.hp+maxHP()/2);s.mp=maxMP();
+  sound(6);
+  if(eg.bossRushIdx>=13){
+   if(!eg.bestRushTicks||eg.bossRushTicks<eg.bestRushTicks)eg.bestRushTicks=eg.bossRushTicks;
+   eg.bossRushIdx=-1;show(Victory);return;
+  }
+  eg.bossRushIdx++;
+  startTransition(bossRoomAt(eg.bossRushIdx),false,false,200+eg.bossRushIdx);
+  return;
+ }
  if(f.training){show(Victory);sound(6);return;}
  if(flag().done)return;
  flag().done=1;
@@ -233,9 +340,9 @@ void complete(){
  markDirty();
 }
 void consider(int kind,int id,Vec p,bool target,int radius=69){
- float d=(p-f.p).len();
- if(target&&(!f.aim.kind||d<(f.aim.p-f.p).len()))f.aim={kind,id,p};
- if(d<radius&&kind!=Enemy&&(!f.near.kind||d<(f.near.p-f.p).len()))f.near={kind,id,p};
+ float d2=(p-f.p).lenSq();
+ if(target&&(!f.aim.kind||d2<(f.aim.p-f.p).lenSq()))f.aim={kind,id,p};
+ if(d2<float(radius*radius)&&kind!=Enemy&&(!f.near.kind||d2<(f.near.p-f.p).lenSq()))f.near={kind,id,p};
 }
 bool gate(){return !f.training&&(flag().done||map().goal==Reach||s.room==0);}
 void hints(){
@@ -308,6 +415,54 @@ API(train) int train(int id){
  beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;
  startTransition(arena[id],false,false,id+1);return 1;
 }
+API(setWorldTier) int setWorldTier(int t){
+ eg.worldTier=clamp(t,0,3);return eg.worldTier;
+}
+API(upgradeHexa) int upgradeHexa(){
+ if(eg.hexaLv>=30)return -1;
+ int cost=300+eg.hexaLv*220;
+ if(s.gold<cost)return 0;
+ s.gold-=cost;eg.hexaLv++;syncAchievements();sound(3);markDirty();
+ return eg.hexaLv;
+}
+API(transcendAwaken) int transcendAwaken(){
+ if(eg.transcendLv>=99)return -1;
+ int cost=600+eg.transcendLv*450;
+ if(s.gold<cost)return 0;
+ s.gold-=cost;eg.transcendLv++;s.hp=maxHP();s.mp=maxMP();syncAchievements();sound(6);markDirty();
+ return eg.transcendLv;
+}
+API(enterTower) int enterTower(int startFloor){
+ if(s.mode!=Play)return 0;
+ if(eg.towerFloor>0){
+  int gainedLv=s.level, gainedGold=s.gold;
+  eg.towerFloor=0;eg.bossRushIdx=-1;
+  s=beforeTraining;s.level=max(s.level,gainedLv);s.gold=max(s.gold,gainedGold);
+  s.hp=maxHP();s.mp=maxMP();
+  startTransition(s.room,false,true,0);
+  return 0;
+ }
+ if(!f.training){beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;}
+ eg.bossRushIdx=-1;
+ eg.towerFloor=clamp(startFloor,1,100);
+ int area=(eg.towerFloor%5==0)?bossRoomAt((eg.towerFloor/5-1)%14):7;
+ startTransition(area,false,false,100+eg.towerFloor);
+ return eg.towerFloor;
+}
+API(startBossRush) int startBossRush(){
+ if(s.mode!=Play)return 0;
+ if(eg.bossRushIdx>=0){
+  int gainedGold=s.gold;
+  eg.bossRushIdx=-1;eg.towerFloor=0;
+  s=beforeTraining;s.gold=max(s.gold,gainedGold);s.hp=maxHP();s.mp=maxMP();
+  startTransition(s.room,false,true,0);
+  return 0;
+ }
+ if(!f.training){beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;}
+ eg.towerFloor=0;eg.bossRushIdx=0;eg.bossRushTicks=0;
+ startTransition(bossRoomAt(0),false,false,200);
+ return 1;
+}
 API(learn) int learn(int i){
  if(s.mode!=Play||!map().town||i<0||i>=Jobs||jobs[i].level>s.level||jobs[i].parent!=s.job)return 0;
  s.job=i;s.hp=maxHP();s.mp=maxMP();markDirty();return 1;
@@ -336,6 +491,37 @@ API(drink) int drink(int k){
  markDirty();sound(3);return 1;
 }
 #include "combat.hpp"
+#include "atlas.hpp"
 #include "display.hpp"
+API(setAnimClip) void setAnimClip(int id,int start,int count,int ticks,int loop){atlas::editClip(id,start,count,ticks,loop);}
+API(getAnimClip) int getAnimClip(int id,int field){return atlas::readClipField(id,field);}
+API(resetAnimClips) void resetAnimClips(){atlas::resetClips();}
+API(setCellWalkable) void setCellWalkable(int area,int cell,int state){
+ if(area<0||area>=N||cell<0||cell>=180)return;
+ cellOverride[area][cell]=state<0?0:(state?2:1);
+ f.cacheCell=-1;
+}
+API(getCellWalkable) int getCellWalkable(int area,int cell){
+ if(area<0||area>=N||cell<0||cell>=rooms[area].w*rooms[area].h)return 0;
+ unsigned char ov=cellOverride[area][cell];
+ if(ov)return ov==2?1:0;
+ return rooms[area].open[cell]=='1'?1:0;
+}
+API(resetCellOverrides) void resetCellOverrides(int area){
+ if(area<0){for(int a=0;a<N;a++)for(int i=0;i<180;i++)cellOverride[a][i]=0;}
+ else if(area<N){for(int i=0;i<180;i++)cellOverride[area][i]=0;}
+ f.cacheCell=-1;
+}
+API(getMapInfo) int getMapInfo(int key){
+ switch(key){
+  case 0: return map().w;
+  case 1: return map().h;
+  case 2: return f.area;
+  case 3: return ox;
+  case 4: return oy;
+  default: return 0;
+ }
+}
+API(requestRedraw) void requestRedraw(){redraw=1;}
 #include "score.hpp"
 #include "storage.hpp"

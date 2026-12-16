@@ -3,14 +3,16 @@ using Godot;
 namespace Sertz.Godot.Autoload;
 
 /// <summary>
-/// SERTZ 감성 사운드트랙·보이스 블립·효과음 재생기.
-/// - 듀얼 BGM 플레이어 기반 부드러운 크로스페이드(0.75초) 및 자동 루프 지원.
-/// - 언더테일 감성 화자별 타자기 보이스 블립(PlayVoiceBlip) 및 기억의 별 차임 지원.
+/// SERTZ 사운드트랙·보이스 블립·효과음 재생기.
+/// - 설치된 nathanhoad/godot_sound_manager(/root/SoundManager) 플러그인과 자동 연동되며,
+///   헤드리스·테스트 환경에서 플러그인이 없을 경우 내장 듀얼 BGM / SFX 풀로 안전하게 폴백한다.
+/// - 판타지 액션 RPG 화자별 보이스 블립(PlayVoiceBlip) 및 기억의 별 차임 지원.
 /// </summary>
 public partial class AudioManager : Node
 {
     public static AudioManager? Instance { get; private set; }
 
+    private Node? _soundManagerNode;
     private AudioStreamPlayer _bgmA = null!;
     private AudioStreamPlayer _bgmB = null!;
     private bool _usingA = true;
@@ -20,6 +22,7 @@ public partial class AudioManager : Node
     private string _currentBgmPath = "";
 
     public bool Muted { get; private set; }
+    public bool UsingSoundManagerPlugin => _soundManagerNode is not null;
 
     public override void _EnterTree()
     {
@@ -28,6 +31,8 @@ public partial class AudioManager : Node
 
     public override void _Ready()
     {
+        _soundManagerNode = GetNodeOrNull("/root/SoundManager");
+
         _bgmA = new AudioStreamPlayer { Name = "BgmPlayerA" };
         _bgmB = new AudioStreamPlayer { Name = "BgmPlayerB" };
         AddChild(_bgmA);
@@ -53,8 +58,6 @@ public partial class AudioManager : Node
 
     public void PlayBgm(string resPath, float volumeDb = -8f, float fadeSeconds = 0.75f)
     {
-        var active = _usingA ? _bgmA : _bgmB;
-        if (_currentBgmPath == resPath && active.Playing) return;
         if (!ResourceLoader.Exists(resPath)) return;
 
         var stream = ResourceLoader.Load<AudioStream>(resPath);
@@ -63,6 +66,25 @@ public partial class AudioManager : Node
         {
             ogg.Loop = true;
         }
+
+        if (_soundManagerNode is not null && _soundManagerNode.HasMethod("play_music"))
+        {
+            if (_currentBgmPath == resPath && _soundManagerNode.HasMethod("is_music_playing")
+                && _soundManagerNode.Call("is_music_playing", stream).AsBool())
+            {
+                return;
+            }
+            _currentBgmPath = resPath;
+            var variant = _soundManagerNode.Call("play_music", stream, fadeSeconds);
+            if (variant.Obj is AudioStreamPlayer smPlayer)
+            {
+                smPlayer.VolumeDb = volumeDb;
+            }
+            return;
+        }
+
+        var active = _usingA ? _bgmA : _bgmB;
+        if (_currentBgmPath == resPath && active.Playing) return;
 
         _currentBgmPath = resPath;
         _fadeTween?.Kill();
@@ -89,18 +111,62 @@ public partial class AudioManager : Node
         _fadeTween.Chain().TweenCallback(Callable.From(() => outgoing.Stop()));
     }
 
+    public void StopBgm(float fadeSeconds = 0.5f)
+    {
+        _currentBgmPath = "";
+        if (_soundManagerNode is not null && _soundManagerNode.HasMethod("stop_music"))
+        {
+            _soundManagerNode.Call("stop_music", fadeSeconds);
+            return;
+        }
+        _fadeTween?.Kill();
+        _bgmA.Stop();
+        _bgmB.Stop();
+    }
+
     public void PlaySfx(string resPath, float volumeDb = -4f, float pitchJitter = 0.06f, float basePitch = 1f)
     {
         if (Muted || !ResourceLoader.Exists(resPath)) return;
         var stream = ResourceLoader.Load<AudioStream>(resPath);
         if (stream is null) return;
 
+        float pitch = Mathf.Max(0.4f, basePitch + (float)GD.RandRange(-pitchJitter, pitchJitter));
+
+        if (_soundManagerNode is not null && _soundManagerNode.HasMethod("play_sound_with_pitch"))
+        {
+            var variant = _soundManagerNode.Call("play_sound_with_pitch", stream, pitch);
+            if (variant.Obj is AudioStreamPlayer smPlayer)
+            {
+                smPlayer.VolumeDb = volumeDb;
+            }
+            return;
+        }
+
         var player = _sfxPool[_sfxCursor % _sfxPool.Count];
         _sfxCursor++;
         player.Stream = stream;
         player.VolumeDb = volumeDb;
-        player.PitchScale = Mathf.Max(0.4f, basePitch + (float)GD.RandRange(-pitchJitter, pitchJitter));
+        player.PitchScale = pitch;
         player.Play();
+    }
+
+    public void PlayUiSfx(string resPath, float volumeDb = -5f, float pitch = 1f)
+    {
+        if (Muted || !ResourceLoader.Exists(resPath)) return;
+        var stream = ResourceLoader.Load<AudioStream>(resPath);
+        if (stream is null) return;
+
+        if (_soundManagerNode is not null && _soundManagerNode.HasMethod("play_ui_sound_with_pitch"))
+        {
+            var variant = _soundManagerNode.Call("play_ui_sound_with_pitch", stream, pitch);
+            if (variant.Obj is AudioStreamPlayer smPlayer)
+            {
+                smPlayer.VolumeDb = volumeDb;
+            }
+            return;
+        }
+
+        PlaySfx(resPath, volumeDb, pitchJitter: 0.01f, basePitch: pitch);
     }
 
     public void PlayVoiceBlip(string speaker)
@@ -139,6 +205,6 @@ public partial class AudioManager : Node
 
     public void PlaySaveStarChime()
     {
-        PlaySfx("res://assets/audio/sfx_save_star.ogg", volumeDb: -6f, pitchJitter: 0.01f);
+        PlayUiSfx("res://assets/audio/sfx_save_star.ogg", volumeDb: -6f, pitch: 1f);
     }
 }

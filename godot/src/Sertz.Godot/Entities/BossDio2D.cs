@@ -26,6 +26,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
     private float _animTimer;
@@ -35,6 +36,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0;
     public bool IsInCounterWindow => Ai.State == DioActionState.CounterWindow;
+    public string ActiveStateChartAction => _stateChart?.ActiveActionState ?? "Chase";
     public IReadOnlyList<ActiveStatus> CurrentStatuses => _statuses;
     public DefenderStats CurrentDefenderStats => new(FlatDefense: 6, DefensePercent: Ai.Phase == DioPhase.Phase2DarknessCrystal ? 0.22 : 0.16);
 
@@ -51,6 +53,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
             GetNode<CollisionShape2D>("CollisionShape2D").Shape = new CircleShape2D { Radius = 30 };
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
+        _stateChart = BossStateChartBridge.Attach(this);
         EmitBossStats("");
     }
 
@@ -79,6 +82,10 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         if (tick.EnteredPhase2ThisTick)
         {
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
+            if (GetParent() is Node p2Parent)
+            {
+                CombatSlashTrail2D.SpawnShockwave(p2Parent, GlobalPosition, new Color(0.88f, 0.28f, 0.72f, 0.92f), 32f, 4.2f, 0.42f);
+            }
             EmitSignal(SignalName.Phase2Entered);
         }
 
@@ -104,6 +111,13 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             ExecuteBossPattern(player, tick.ActivePattern, lockDir);
         }
 
+        _stateChart?.Sync(
+            (int)Ai.Phase,
+            MapStateChartAction(tick.State),
+            (double)CurrentHp / Math.Max(1, MaxHp),
+            tick.IsCounterWindowOpen,
+            tick.ActivePattern?.Name ?? ""
+        );
         UpdateVisuals((float)delta, toPlayer, tick.State);
         EmitBossStats(tick.ActivePattern?.Name ?? "");
     }
@@ -136,6 +150,10 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     public void NotifyPerfectDodged()
     {
         Ai.OnPlayerPerfectDodged(500);
+        if (GetParent() is Node counterParent)
+        {
+            CombatSlashTrail2D.SpawnShockwave(counterParent, GlobalPosition, new Color(0.95f, 0.80f, 0.36f, 0.90f), 26f, 3.0f, 0.28f);
+        }
         EmitBossStats(Ai.ActivePattern?.Name ?? "반격 기회!");
     }
 
@@ -173,6 +191,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         EmitBossStats(Ai.ActivePattern?.Name ?? "");
         if (CurrentHp <= 0)
         {
+            _stateChart?.NotifyDefeated();
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_bossdie.ogg", -1f);
             EmitSignal(SignalName.BossDefeated);
             QueueFree();
@@ -227,6 +246,15 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             _sprite.Modulate = Colors.White;
         }
     }
+
+    private static string MapStateChartAction(DioActionState state) => state switch
+    {
+        DioActionState.Telegraph => "Telegraph",
+        DioActionState.Executing => "Executing",
+        DioActionState.CounterWindow => "CounterWindow",
+        DioActionState.PhaseTransition => "PhaseTransition",
+        _ => "Chase",
+    };
 
     private void EmitBossStats(string patternName)
     {

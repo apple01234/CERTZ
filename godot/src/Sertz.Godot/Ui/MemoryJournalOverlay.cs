@@ -4,7 +4,7 @@ using Sertz.Godot.Autoload;
 namespace Sertz.Godot.Ui;
 
 /// <summary>
-/// 언더테일 감성 기억 수첩 & 오르골 주크박스 오버레이 ([N] 키).
+/// 모험 일지 & 사운드트랙 주크박스 오버레이 ([N] 키).
 /// - 여정 진행도(방문 구역, 보스, 화해 수, 기억의 별/메아리 꽃 수집)와
 ///   5곡의 감성 사운드트랙 실시간 재생·미리듣기를 제공한다.
 /// </summary>
@@ -16,9 +16,6 @@ public partial class MemoryJournalOverlay : Control
     private Label _nowPlayingLabel = null!;
     private string _activeTrackTitle = "현재 구역 배경음";
 
-    public static int SparedCount { get; set; }
-    public static HashSet<string> DiscoveredStars { get; } = [];
-    public static HashSet<string> HeardFlowers { get; } = [];
 
     private static readonly (string Title, string Subtitle, string Path)[] Tracks =
     [
@@ -44,11 +41,13 @@ public partial class MemoryJournalOverlay : Control
 
         var panelStyle = new StyleBoxFlat
         {
-            BgColor = new Color(0.025f, 0.025f, 0.045f, 0.98f),
-            BorderColor = new Color(0.97f, 0.97f, 1.0f, 1.0f),
+            BgColor = new Color(0.055f, 0.065f, 0.13f, 0.96f),
+            BorderColor = new Color("d8b26a"),
+            ShadowColor = new Color(0f, 0f, 0f, 0.55f),
+            ShadowSize = 14,
         };
-        panelStyle.SetBorderWidthAll(4);
-        panelStyle.SetCornerRadiusAll(2);
+        panelStyle.SetBorderWidthAll(2);
+        panelStyle.SetCornerRadiusAll(10);
         panelStyle.ContentMarginLeft = 24;
         panelStyle.ContentMarginRight = 24;
         panelStyle.ContentMarginTop = 20;
@@ -69,7 +68,7 @@ public partial class MemoryJournalOverlay : Control
         var headerRow = new HBoxContainer();
         var title = new Label
         {
-            Text = "✦  기억 수첩 & 오르골 주크박스",
+            Text = "모험 일지 · 사운드트랙",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         title.AddThemeFontSizeOverride("font_size", 24);
@@ -105,7 +104,7 @@ public partial class MemoryJournalOverlay : Control
         {
             string capturedTitle = tTitle;
             string capturedPath = tPath;
-            var btn = MakeButton($"♥  {tTitle}   —   {tSub}", () =>
+            var btn = MakeButton($"▶  {tTitle}   —   {tSub}", () =>
             {
                 _activeTrackTitle = capturedTitle;
                 _nowPlayingLabel.Text = $"재생 중: {capturedTitle}";
@@ -126,7 +125,7 @@ public partial class MemoryJournalOverlay : Control
 
         var controls = new Label
         {
-            Text = "* 단축키: WASD 이동 · J 공격 · Space 회피 · F 교감/화해 · G 상호작용/포털 · Tab 미니맵 · M 이동 · K 전직 · B 정비 · C 물약 · H 마을",
+            Text = "단축키: WASD 이동 · J 공격 · Space 회피 · F 교감/화해 · G 상호작용/포털 · Tab 미니맵 · M 이동 · K 전직 · B 정비 · C 물약 · H 마을",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         controls.AddThemeFontSizeOverride("font_size", 14);
@@ -170,7 +169,7 @@ public partial class MemoryJournalOverlay : Control
 
         _statsLabel.Text =
             $"* 레벨 Lv.{level}  ·  소지금 {gold} G  ·  방문 구역 {visited}/116  ·  격퇴 보스 {bosses}/14\n" +
-            $"* ♥ 화해한 존재: {SparedCount}  ·  ✦ 기억의 별: {DiscoveredStars.Count}곳  ·  ✿ 메아리 꽃: {HeardFlowers.Count}송이  ·  유물: {relics}종";
+            $"화해한 존재: {gs?.SparedCount ?? 0}  ·  ✦ 기억의 별: {gs?.DiscoveredStars.Count ?? 0}곳  ·  ✿ 메아리 꽃: {gs?.HeardFlowers.Count ?? 0}송이  ·  유물: {relics}종";
         _nowPlayingLabel.Text = $"재생 중: {_activeTrackTitle}";
     }
 
@@ -185,7 +184,7 @@ public partial class MemoryJournalOverlay : Control
         {
             var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
             sb.SetBorderWidthAll(2);
-            sb.SetCornerRadiusAll(2);
+            sb.SetCornerRadiusAll(7);
             sb.ContentMarginLeft = 12;
             sb.ContentMarginRight = 12;
             return sb;

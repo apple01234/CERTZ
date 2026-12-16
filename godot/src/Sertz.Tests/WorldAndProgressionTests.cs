@@ -38,6 +38,101 @@ public sealed class WorldAndProgressionTests
     }
 
     [Fact]
+    public void Campaign_All116RoomsHaveCompletableObjectivesAndConnectedGates()
+    {
+        var catalog = LoadWorldCatalog();
+        var player = new CharacterProgression();
+        var seen = new HashSet<string>();
+        var inspections = new List<string>();
+        void Walk(string id, string stop)
+        {
+            while (id != stop)
+            {
+                Assert.True(seen.Add(id), $"Loop at {id}");
+                var stage = catalog.FindStage(id)!;
+                player.EnterStage(id);
+                string path = Path.Combine(FindGodotRoot(), "assets", "story", id + ".json");
+                using var layout = JsonDocument.Parse(File.ReadAllText(path));
+                if (!stage.IsVillage)
+                {
+                    foreach (var quest in stage.Quests.Where(q => q.Type == "talk"))
+                        Assert.Contains(layout.RootElement.GetProperty("Npcs").EnumerateArray(),
+                            n => n.GetProperty("Kind").GetString() == "talk" && n.GetProperty("QuestId").GetString() == quest.Id);
+                }
+                if (stage.IsBoss)
+                {
+                    var boss = catalog.FindBoss(stage.BossKey)!;
+                    player.GrantRewards(catalog, boss.Exp, boss.Gold);
+                    player.RecordBossDefeat(catalog, id, boss.Key);
+                }
+                if (player.PendingInspection(stage) != null)
+                {
+                    inspections.Add(id);
+                    Assert.True(player.Inspect(catalog, stage));
+                    Assert.False(player.Inspect(catalog, stage));
+                }
+                player.RecordDialogueCompleted(catalog, id);
+                for (int wave = 0; wave < 10 && !player.AreCombatQuestsCleared(catalog, id); wave++)
+                {
+                    foreach (var _ in stage.EnemyRoles)
+                    {
+                        player.GrantRewards(catalog, player.FieldExp(catalog, stage), 0);
+                        player.RecordEnemyKill(catalog, id, false);
+                    }
+                    if (player.CanDrawSword(catalog)) player.DrawSword(catalog);
+                }
+                Assert.True(player.AreCombatQuestsCleared(catalog, id), $"Unreachable goal in {id}");
+                var portal = StoryProgressionEngine.GetForwardPortalPreview(catalog, id, player.YoungPrincessCleared, true);
+                if (id == StoryProgressionEngine.FinalStageId)
+                {
+                    Assert.True(portal.IsLocked);
+                    return;
+                }
+                Assert.False(portal.IsLocked, $"No exit from {id}");
+                player.RecordDialogueCompleted(catalog, id);
+                id = portal.DestinationId;
+            }
+        }
+        Walk(StoryProgressionEngine.StartVillageId, "");
+        Assert.True(player.YoungPrincessCleared);
+        Assert.Equal(StoryProgressionEngine.FinalStageId, player.CurrentStageId);
+        Assert.Contains(StoryProgressionEngine.BuildWarpGroups(catalog, player.VisitedStages, true).SelectMany(g => g.Stages),
+            stage => stage.Id == StoryProgressionEngine.SnorikaStartId);
+        Walk(StoryProgressionEngine.SnorikaStartId, "lilacworld4x2");
+        Assert.Equal(116, seen.Count);
+        Assert.Equal(14, player.DefeatedBossKeys.Count);
+        Assert.Equal(["lilacworld6x4", "snorika1"], inspections);
+    }
+
+    [Fact]
+    public void ChallengeCheckpoints_SurviveReloadAndWrapAfterFullClear()
+    {
+        var catalog = LoadWorldCatalog();
+        var engine = new EndgameChallengeEngine { Accessory = 3 };
+        engine.CycleWorldTier();
+        var targets = new HashSet<string>();
+        for (int i = 1; i <= 100; i++)
+        {
+            var floor = engine.BuildTowerFloor(catalog);
+            Assert.Equal(i, floor.Floor);
+            if (i % 5 == 0) Assert.NotNull(catalog.FindBoss(floor.BossKey!));
+            engine.CompleteTowerFloor();
+            if (i <= 14)
+            {
+                Assert.True(targets.Add(engine.GetCurrentBossRushTarget(catalog)!.Key));
+                Assert.Equal(i == 14, engine.CompleteBossRushStage(catalog));
+            }
+            var json = SertzSaveStore.SerializeWithIntegrity(new SertzSavePayload { Challenges = engine.Snapshot() });
+            var checkpoint = SertzSaveStore.DeserializeAndVerify(json).Payload!.Challenges;
+            var restored = new EndgameChallengeEngine();
+            restored.Restore(checkpoint, catalog.Document.Bosses.Count);
+            Assert.Equal(engine.Snapshot(), restored.Snapshot());
+            engine = restored;
+        }
+        Assert.Equal(new ChallengeProgress(1, 1, 100, 0, 14, 3), engine.Snapshot());
+    }
+
+    [Fact]
     public void PrisonSword_RequiresInteractionAfterLevelGate_AndRewardsOnlyOnce()
     {
         var catalog = LoadWorldCatalog();

@@ -41,7 +41,7 @@ public partial class SaveManager : Node
         if (backup.Succeeded && backup.Payload is not null)
         {
             CurrentSave = backup.Payload;
-            Save(CurrentSave);
+            Save(CurrentSave, recovering: true);
             SyncAccessibility();
             return CurrentSave;
         }
@@ -51,12 +51,12 @@ public partial class SaveManager : Node
         return CurrentSave;
     }
 
-    public bool Save(SertzSavePayload payload)
+    public bool Save(SertzSavePayload payload, bool recovering = false)
     {
-        CurrentSave = payload with { SavedAtUtc = DateTimeOffset.UtcNow };
-        string serialized = SertzSaveStore.SerializeWithIntegrity(CurrentSave);
+        var updated = payload with { SavedAtUtc = DateTimeOffset.UtcNow };
+        string serialized = SertzSaveStore.SerializeWithIntegrity(updated);
 
-        if (global::Godot.FileAccess.FileExists(SavePath))
+        if (!recovering && global::Godot.FileAccess.FileExists(SavePath))
         {
             using var prev = global::Godot.FileAccess.Open(SavePath, global::Godot.FileAccess.ModeFlags.Read);
             if (prev is not null)
@@ -74,6 +74,9 @@ public partial class SaveManager : Node
         }
 
         file.StoreString(serialized);
+        file.Flush();
+        if (file.GetError() != Error.Ok) return false;
+        CurrentSave = updated;
         return true;
     }
 

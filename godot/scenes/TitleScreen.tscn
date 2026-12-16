@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://b0h4a6q7vf2ao"]
 
-[ext_resource type="Script" uid="uid://b2lpo02kfemyw" path="res://src/Sertz.Godot/Ui/TitleScreenController.cs" id="1_title"]
+[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/TitleScreenController.cs" id="1_title"]
 
 [sub_resource type="StyleBoxFlat" id="MenuBackground"]
 content_margin_left = 14.0
@@ -92,7 +92,7 @@ layout_mode = 2
 theme_override_constants/line_spacing = 8
 text = "WASD 이동     G 대화 · 조사 · 차원문     H 마을 귀환
 J 또는 클릭 3단 공격     Space 회피     V 각성
-Q / E / R / F 스킬     C 물약
+Q / E / R / F 스킬     C 물약     T 교감
 M 이동 부적     K 전직     B 정비"
 
 [node name="Divider" type="HSeparator" parent="Settings/Details" unique_id=454547974]

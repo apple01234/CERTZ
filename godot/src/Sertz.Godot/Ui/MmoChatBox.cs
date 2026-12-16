@@ -12,6 +12,7 @@ public partial class MmoChatBox : Control
     public event Action<string>? LocalChatSent;
 
     private RichTextLabel _log = null!;
+    private PanelContainer _panel = null!;
     private LineEdit _input = null!;
     private Label _channelBadge = null!;
     private readonly List<string> _lines = [];
@@ -23,8 +24,8 @@ public partial class MmoChatBox : Control
         SetAnchorsPreset(LayoutPreset.BottomLeft);
         OffsetLeft = 14;
         OffsetRight = 352;
-        OffsetTop = -188;
-        OffsetBottom = -12;
+        OffsetTop = -422;
+        OffsetBottom = -246;
 
         var boxStyle = new StyleBoxFlat
         {
@@ -38,10 +39,20 @@ public partial class MmoChatBox : Control
         boxStyle.ContentMarginTop = 8;
         boxStyle.ContentMarginBottom = 8;
 
-        var panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var panel = _panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         panel.AddThemeStyleboxOverride("panel", boxStyle);
         AddChild(panel);
+        panel.Hide();
+        var toggle = new Button { Text = "채팅", Position = new Vector2(0, 182), Size = new Vector2(96, 46), FocusMode = FocusModeEnum.None };
+        CombatHudController.StyleRpgButton(toggle, new Color("171d35"), new Color("9b875c"));
+        AddChild(toggle);
+        toggle.Pressed += () =>
+        {
+            if (panel.Visible) { CloseInput(); panel.Hide(); }
+            else OpenInput();
+        };
+        panel.VisibilityChanged += () => toggle.Text = panel.Visible ? "접기" : "채팅";
 
         var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         vbox.AddThemeConstantOverride("separation", 4);
@@ -81,7 +92,7 @@ public partial class MmoChatBox : Control
             net.ChatReceived += AppendMessage;
             net.ConnectionChanged += RefreshHeader;
             RefreshHeader();
-            AppendMessage("시스템", "[월드] SERTZ 온라인 채널에 입장했습니다. [P] 파티/멀티/거래소 · [Enter] 채팅", new Color("ffe478"));
+            AppendMessage("시스템", "온라인 연결과 파티는 MMO 메뉴에서 관리해요.", new Color("ffe478"));
         }
     }
 
@@ -97,6 +108,7 @@ public partial class MmoChatBox : Control
 
     public void OpenInput()
     {
+        _panel.Show();
         _input.Visible = true;
         _input.Text = "";
         _input.GrabFocus();

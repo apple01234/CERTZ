@@ -57,12 +57,21 @@ public partial class RelicDraftController : Control
 
         var btn = new Button
         {
-            CustomMinimumSize = new Vector2(320, 260),
+            CustomMinimumSize = new Vector2(354, 334),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Alignment = HorizontalAlignment.Left,
             Text = $"{rarityLabel}\n{relic.Name}\n태그: {tags}{synNote}\n\n[규칙] {relic.RuleSummary}\n\n[대가] {relic.TradeoffSummary}",
         };
 
+        Color border = new(relic.Rarity switch
+        {
+            RelicRarity.Ancient => "eabe73",
+            RelicRarity.Resonant => "c39afc",
+            _ => "77c5d8",
+        });
+        CombatHudController.StyleRpgButton(btn, new Color("151c35"), border);
+        btn.AddThemeFontSizeOverride("font_size", 19);
+        btn.AddThemeConstantOverride("line_spacing", 4);
         btn.Pressed += () =>
         {
             Visible = false;

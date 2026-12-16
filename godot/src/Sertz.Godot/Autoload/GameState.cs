@@ -37,6 +37,19 @@ public partial class GameState : Node
     public WorldCatalog? Catalog { get; private set; }
     public PrologueDocument? Prologue { get; private set; }
     public CharacterProgression Progression { get; } = new();
+    public EndgameChallengeEngine Challenges { get; } = new();
+    public int SparedCount { get; set; }
+    public HashSet<string> DiscoveredStars { get; } = [];
+    public HashSet<string> HeardFlowers { get; } = [];
+
+    private void RestoreJournal(JournalProgress? journal)
+    {
+        SparedCount = Math.Max(0, journal?.Spared ?? 0);
+        DiscoveredStars.Clear();
+        HeardFlowers.Clear();
+        DiscoveredStars.UnionWith(journal?.Stars ?? []);
+        HeardFlowers.UnionWith(journal?.Flowers ?? []);
+    }
     public InventoryPluginBridge InventoryPlugin { get; } = new();
     public GameRunMode RunMode { get; set; } = GameRunMode.StoryCampaign;
 
@@ -101,11 +114,14 @@ public partial class GameState : Node
             save.DefeatedBossKeys,
             save.StoryChoices,
             save.YoungPrincessCleared,
-            save.PrologueCompleted
+            save.PrologueCompleted,
+            save.QuestProgress
         );
 
+        Challenges.Restore(save.Challenges, Catalog?.Document.Bosses.Count ?? 0);
+        RestoreJournal(save.Journal);
         EquippedRelics.Clear();
-        foreach (string relicId in save.UnlockedRelicIds.Take(6))
+        foreach (string relicId in save.EquippedRelicIds ?? save.UnlockedRelicIds.Take(6).ToList())
         {
             var r = RelicCatalog.FindById(relicId);
             if (r is not null) EquippedRelics.Add(r);
@@ -141,6 +157,8 @@ public partial class GameState : Node
             prologueCompleted: false
         );
 
+        Challenges.Restore(null, 0);
+        RestoreJournal(null);
         EquippedRelics.Clear();
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
         SaveCampaignProgress();
@@ -224,7 +242,7 @@ public partial class GameState : Node
 
         var updated = prev with
         {
-            CurrentChapterId = "lilac_world",
+            CurrentChapterId = Catalog?.FindStage(Progression.CurrentStageId)?.ChapterKey ?? "lilac_world",
             CurrentStageId = Progression.CurrentStageId,
             ClassKey = Progression.ClassKey,
             Level = Progression.Level,
@@ -238,6 +256,7 @@ public partial class GameState : Node
             OwnedEquipmentKeys = Progression.OwnedEquipmentKeys.ToList(),
             VisitedStages = Progression.VisitedStages.ToList(),
             CompletedQuestKeys = Progression.CompletedQuestKeys.ToList(),
+            QuestProgress = new(Progression.QuestProgress),
             SeenCutscenes = Progression.SeenCutscenes.ToList(),
             DefeatedBossKeys = Progression.DefeatedBossKeys.ToList(),
             StoryChoices = new Dictionary<string, string>(Progression.StoryChoices),
@@ -245,6 +264,9 @@ public partial class GameState : Node
             PrologueCompleted = Progression.PrologueCompleted,
             BossDioDefeated = prev.BossDioDefeated || Progression.DefeatedBossKeys.Contains("dio"),
             UnlockedRelicIds = unlockedRelics,
+            EquippedRelicIds = EquippedRelics.Select(r => r.Id).ToList(),
+            Challenges = Challenges.Snapshot(),
+            Journal = new(SparedCount, [.. DiscoveredStars], [.. HeardFlowers]),
         };
 
         SaveManager.Instance.Save(updated);

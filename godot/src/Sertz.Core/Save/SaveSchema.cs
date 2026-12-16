@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Sertz.Core.Combat;
+using Sertz.Core.Progression;
 
 namespace Sertz.Core.Save;
 
@@ -48,6 +49,15 @@ public sealed record SertzSavePayload
     public bool HitstopEnabled { get; init; } = true;
     public bool Muted { get; init; }
     public DateTimeOffset SavedAtUtc { get; init; } = DateTimeOffset.UtcNow;
+    // Omit absent extensions so pre-v5.5 payloads still produce the original checksum.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChallengeProgress? Challenges { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? EquippedRelicIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? QuestProgress { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JournalProgress? Journal { get; init; }
 }
 
 public sealed record SertzSaveEnvelope(

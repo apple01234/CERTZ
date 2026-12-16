@@ -5,6 +5,7 @@ using Sertz.Core.Progression;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 using Sertz.Godot.Entities;
+using Sertz.Godot.Ui;
 using System.Linq;
 
 namespace Sertz.Godot.World;
@@ -56,7 +57,7 @@ public partial class WorldController
         _room = new StoryWorld { Name = "StoryWorld" };
         _entityContainer.AddChild(_room);
         string NameOf(string id) => gs.Catalog!.FindStage(id)?.Name ?? "";
-        _room.Setup(stage.Id, NameOf(stage.Prev), NameOf(stage.Next));
+        _room.Setup(stage.Id, NameOf(stage.Prev), stage.Id == StoryProgressionEngine.FinalStageId ? "여정의 끝" : NameOf(stage.Next));
         _player.Position = returning ? _room.SafePoint(_room.Exit + Vector2.Left * 105) : _room.Start;
         _player.Velocity = Vector2.Zero;
         _player.ResetPhysicsInterpolation();
@@ -176,12 +177,14 @@ public partial class WorldController
         if (_lesson != "")
             return _lesson switch
             {
-                "talk" => "WASD로 라일락에게 다가가 말을 거세요",
+                "talk" => "펜던트의 빛을 따라 라일락에게 다가가 말을 거세요",
                 "accept" => "레지스터에게 첫 의뢰를 받으세요",
-                "mission" => "수련용 쥐를 처치하세요 · J 공격 / Space 회피",
+                "mission" => "수련용 쥐에게 다가가 공격하세요 · 붉은 전조는 회피하세요",
                 _ => "레지스터에게 돌아가 보고하세요"
             };
         if (talkNpc is not null) return $"{talkNpc.Name}에게 다가가 이야기를 들으세요";
+        if (_currentStage is not null && p.PendingInspection(_currentStage) is { } inspection) return inspection.Desc;
+        if (_canLeave && p.CurrentStageId == StoryProgressionEngine.FinalStageId) return "빛나는 차원문에서 여정을 마무리하세요";
         if (_canLeave) return _room.Description;
         if (_room.Sword is { Visible: true } && p.CanDrawSword(gs.Catalog!)) return "펜던트의 빛을 따라 검을 뽑으세요";
         if (_currentStage!.IsBoss)
@@ -204,6 +207,7 @@ public partial class WorldController
         bool atEntry = Near(map.Entrance, 78) && !string.IsNullOrEmpty(_currentStage?.Prev);
         bool teacher = _lesson is "accept" or "talk" or "ending";
         bool sword = map.Sword is { Visible: true };
+        var inspection = _currentStage is null ? null : gs?.Progression.PendingInspection(_currentStage);
         bool nearNpc = (teacher && Near(map.Npc, 112))
             || (talkNpc is not null && Near(talkNpc.Position, 112))
             || villageNpc is not null;
@@ -211,11 +215,13 @@ public partial class WorldController
         bool nearStar = map.SaveStarPos is Vector2 star && Near(star, 82);
         bool nearFlower = map.MemoryFlowerPos is Vector2 flower && Near(flower, 82);
         _hud.SetInteraction(atEntry ? "이전 구역" : nearNpc ? "대화하기" :
-            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ? "다음 구역" :
+            inspection != null && Near(map.Focus) ? $"{inspection.TargetLabel} 조사" :
+            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ?
+            (_currentStage?.Id == StoryProgressionEngine.FinalStageId ? "여정 마무리" : "다음 구역") :
             nearStar ? "기억의 별" : nearFlower ? "메아리 꽃" : "길 확인");
-        map.Marker.Visible = !_dialogue.Visible && (_canLeave || teacher || talkNpc is not null || sword || _rat != null);
+        map.Marker.Visible = !_dialogue.Visible && (_canLeave || teacher || talkNpc is not null || sword || inspection != null || _rat != null);
         if (!map.Marker.Visible) return;
-        var target = teacher ? map.Npc : talkNpc?.Position ?? _rat?.Position ?? (sword ? map.Focus : map.Exit);
+        var target = teacher ? map.Npc : talkNpc?.Position ?? _rat?.Position ?? (sword || inspection != null ? map.Focus : map.Exit);
         _guideTime -= delta;
         if (_guideTime <= 0)
         {
@@ -266,6 +272,14 @@ public partial class WorldController
             _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(npcDef.Lines), () => { });
             return false;
         }
+        if (Near(map.Focus) && gs.Progression.PendingInspection(stage) is { } inspection)
+        {
+            _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(inspection.Lines), () =>
+            {
+                if (gs.Progression.Inspect(gs.Catalog!, stage)) SaveRoom();
+            });
+            return false;
+        }
         if (map.Sword is { Visible: true } && Near(map.Focus) && gs.Progression.CanDrawSword(gs.Catalog!))
         {
             var sword = stage.Quests.Single(q => q.Id == "14-hw-sword");
@@ -279,6 +293,13 @@ public partial class WorldController
         }
         if (_canLeave && Near(map.Exit))
         {
+            if (stage.Id == StoryProgressionEngine.FinalStageId)
+            {
+                gs.Progression.MarkCutsceneSeen("ending:neocity");
+                SaveRoom();
+                _worldMenu.Open(WorldMenuOverlay.MenuTab.Ending);
+                return false;
+            }
             var reachStatus = gs.Progression.GetStageQuestStatuses(gs.Catalog!, stage.Id)
                 .FirstOrDefault(q => q.Definition.Type == "reach" && !q.IsCompleted && q.Definition.Lines.Count > 0);
             if (reachStatus is not null)
@@ -297,7 +318,7 @@ public partial class WorldController
         {
             AudioManager.Instance?.PlaySaveStarChime();
             _player.FullRestore();
-            Sertz.Godot.Ui.MemoryJournalOverlay.DiscoveredStars.Add(stage.Id);
+            gs.DiscoveredStars.Add(stage.Id);
             FloatingPopup2D.Spawn(_entityContainer, _player.GlobalPosition, "✦ 결의 회복!", new Color("ffe478"), 20);
             SaveRoom();
             _dialogue.PlaySequence(StoryAtmosphere.BuildSaveStarLines(stage), () =>
@@ -308,7 +329,7 @@ public partial class WorldController
         }
         if (map.MemoryFlowerPos is Vector2 flowerPos && Near(flowerPos, 82))
         {
-            Sertz.Godot.Ui.MemoryJournalOverlay.HeardFlowers.Add(stage.Id);
+            if (gs.HeardFlowers.Add(stage.Id)) gs.SaveCampaignProgress();
             _dialogue.PlaySequence(StoryAtmosphere.BuildMemoryFlowerLines(stage), () => { });
             return false;
         }
