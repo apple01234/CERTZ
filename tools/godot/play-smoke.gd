@@ -6,7 +6,7 @@ func _initialize() -> void:
 		push_error("Use a fresh test profile")
 		quit(2)
 		return
-	create_timer(60).timeout.connect(func(): quit(3))
+	create_timer(120).timeout.connect(func(): quit(3))
 	play.call_deferred()
 
 func capture(label: String) -> void:
@@ -18,7 +18,7 @@ func capture(label: String) -> void:
 
 func button(container: Node, text: String) -> Button:
 	for b in container.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree() and not b.disabled and (text.is_empty() or text in b.text):
+		if b.is_visible_in_tree() and not b.disabled and (text.is_empty() or text in b.text or text in b.accessibility_name):
 			return b
 	return null
 
@@ -35,7 +35,22 @@ func press(container: Node, text: String) -> void:
 func save_data() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string("user://sertz_save.json")).payload
 
+func measure_field() -> void:
+	for i in 60: await process_frame
+	var samples: Array[int] = []
+	var start := Time.get_ticks_usec()
+	var previous := start
+	for i in 240:
+		await process_frame
+		var stamp := Time.get_ticks_usec()
+		samples.append(stamp - previous)
+		previous = stamp
+	samples.sort()
+	print("FIELD_BENCH frames=240 avg_fps=%.2f p95_ms=%.2f max_ms=%.2f" % [
+		240000000.0 / (previous - start), samples[227] / 1000.0, samples[-1] / 1000.0])
+
 func play() -> void:
+	seed(7231)
 	if current_scene == null:
 		change_scene_to_file("res://scenes/TitleScreen.tscn")
 		await scene_changed
@@ -51,15 +66,10 @@ func play() -> void:
 	assert(not paused and save_data().prologueCompleted and save_data().storyChoices.has("haruWho"))
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")
-	var controls = hud.get_node("VirtualTouchControls")
-	controls.show()
-	hud.call("RefreshControllerIcons")
 	await capture("world")
-	var touch = InputEventScreenTouch.new()
-	touch.pressed = true
-	touch.position = root.get_visible_rect().size - Vector2(110, 110)
-	controls._input(touch)
-	assert(Input.is_action_pressed("attack"))
+	if OS.get_environment("SERTZ_BENCHMARK") == "1":
+		await measure_field()
+		await capture("exploration")
 	await press(hud, "도전")
 	assert(paused and not Input.is_action_pressed("attack"))
 	await capture("menu")
@@ -68,6 +78,10 @@ func play() -> void:
 	await press(hud, "도전")
 	await press(overlay, "보스 러시")
 	await capture("rush")
+	var hero = current_scene.get_node("Entities/Player")
+	for i in 22: await physics_frame
+	await capture("telegraph")
+	assert(root.get_visible_rect().has_point(hero.get_global_transform_with_canvas().origin))
 	var boss = get_first_node_in_group("enemies")
 	assert(boss != null and boss.get_script().resource_path.ends_with("StoryBoss2D.cs"))
 	assert(boss.get("MaxHp") > 2000)
@@ -86,28 +100,72 @@ func play() -> void:
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.call("ApplyRawDamage", 1000000)
 	await process_frame
-	await press(overlay.get_node("RelicDraftOverlay"), "규칙")
+	await press(overlay.get_node("RelicDraftOverlay"), "보관만")
+	assert(save_data().unlockedRelicIds.size() == 2 and save_data().equippedRelicIds.size() == 1)
+	await press(overlay, "유물")
+	await capture("relics")
+	await press(overlay, "해제")
+	assert(save_data().equippedRelicIds.is_empty())
+	await press(overlay, "장착")
+	await press(overlay, "장착")
+	await press(overlay, "도전")
 	progress = save_data()
 	assert(progress.challenges.floor == 2 and progress.challenges.bestFloor == 1)
 	assert(progress.equippedRelicIds.size() == 2)
 	await press(overlay, "서약 탑")
 	await press(hud, "도전")
+	await press(overlay, "유물")
+	assert(button(overlay, "해제") == null)
+	await press(overlay, "도전")
 	await press(overlay, "본편으로")
 	assert(get_nodes_in_group("enemies").is_empty())
+	await press(hud, "가방")
+	await press(overlay, "전직")
+	assert(button(overlay, "마법사").icon != null)
+	await press(overlay, "마법사")
+	assert(save_data().classKey == "mage")
+	await capture("family")
+	await press(overlay, "전사")
+	assert(save_data().classKey == "warrior")
+	await press(overlay, "가방")
+	await capture("bag-empty")
+	await press(overlay, "상점 가기")
+	assert(button(overlay, "숲의 수호자 갑옷").icon != null)
+	await capture("shop")
+	await press(overlay, "숲의 수호자 갑옷")
+	assert(save_data().equippedArmorKey == "sfa_forest")
+	await press(overlay, "방어구")
+	await capture("armor")
+	assert(button(overlay, "왕국 기사검") == null)
+	await press(overlay, "전체")
+	await press(overlay, "왕국 기사검")
+	await press(overlay, "숲의 수호자 반지")
+	var pots = save_data().mpPotions
+	await press(overlay, "검기 물약 구매")
+	assert(save_data().mpPotions == pots + 1)
+	await press(overlay, "내 가방 보기")
+	assert(save_data().equippedWeaponKey == "sfw_kingdom" and save_data().equippedAccessoryKey == "sfr_forest")
+	assert(button(overlay, "검기 물약 사용").icon != null)
+	await capture("inventory")
+	pots = save_data().mpPotions
+	await press(overlay, "검기 물약 사용")
+	assert(save_data().mpPotions == pots - 1)
+	await press(overlay, "닫기")
 	await press(hud, "도전")
 	button(overlay, "시작 화면").pressed.emit()
 	await scene_changed
 	current_scene.get_node("Menu/Options/ContinueButton").pressed.emit()
 	await scene_changed
 	assert(save_data().challenges.rushIndex == 1 and save_data().equippedRelicIds == progress.equippedRelicIds)
+	assert(save_data().equippedArmorKey == "sfa_forest" and save_data().mpPotions == pots - 1)
 	await process_frame
 	await process_frame
 	unload_current_scene()
-	for player in root.get_node("AudioManager").get_children():
-		if player is AudioStreamPlayer:
-			player.stop()
-			player.stream = null
-	await create_timer(0.25).timeout
+	root.get_node("AudioManager").call("StopAll")
+	# A fixed FPS run can advance simulated time faster than the mixer.
+	var stop := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < stop:
+		await process_frame
 	await process_frame
 	await process_frame
 	print("SERTZ_PLAY_OK")

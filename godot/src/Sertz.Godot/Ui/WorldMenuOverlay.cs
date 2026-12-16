@@ -1,7 +1,10 @@
 using Godot;
+using Sertz.Core.Combat;
 using Sertz.Core.Progression;
+using Sertz.Core.Relics;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
+using Sertz.Godot.Entities;
 
 namespace Sertz.Godot.Ui;
 
@@ -18,8 +21,10 @@ public partial class WorldMenuOverlay : Control
         Warp,
         ClassJob,
         GearAndVillage,
+        Relics,
         Challenge,
         Ending,
+        Shop,
     }
 
     public event Action<string>? StageWarpRequested;
@@ -38,6 +43,9 @@ public partial class WorldMenuOverlay : Control
     private Label _headerLabel = null!;
     private Label _statusLabel = null!;
     private VBoxContainer _contentBox = null!;
+    private string _gearFilter = "";
+    private string _flashKey = "";
+    private readonly Dictionary<MenuTab, Button> _tabs = new();
     private MenuTab _activeTab = MenuTab.Warp;
 
     public override void _Ready()
@@ -94,9 +102,17 @@ public partial class WorldMenuOverlay : Control
         jobTabBtn.Pressed += () => SwitchTab(MenuTab.ClassJob);
         topBar.AddChild(jobTabBtn);
 
-        var gearTabBtn = new Button { Text = "정비" };
+        var gearTabBtn = new Button { Text = "가방" };
         gearTabBtn.Pressed += () => SwitchTab(MenuTab.GearAndVillage);
         topBar.AddChild(gearTabBtn);
+
+        var shopTab = new Button { Text = "상점" };
+        shopTab.Pressed += () => SwitchTab(MenuTab.Shop);
+        topBar.AddChild(shopTab);
+
+        var relicTab = new Button { Text = "유물" };
+        relicTab.Pressed += () => SwitchTab(MenuTab.Relics);
+        topBar.AddChild(relicTab);
 
         var challengeTab = new Button { Text = "도전" };
         challengeTab.Pressed += () => SwitchTab(MenuTab.Challenge);
@@ -104,9 +120,17 @@ public partial class WorldMenuOverlay : Control
         var closeBtn = new Button { Text = "닫기" };
         closeBtn.Pressed += Close;
         topBar.AddChild(closeBtn);
+        _tabs[MenuTab.Warp] = warpTabBtn;
+        _tabs[MenuTab.ClassJob] = jobTabBtn;
+        _tabs[MenuTab.GearAndVillage] = gearTabBtn;
+        _tabs[MenuTab.Shop] = shopTab;
+        _tabs[MenuTab.Relics] = relicTab;
+        _tabs[MenuTab.Challenge] = challengeTab;
+        foreach (var (button, shortcut) in new[] { (warpTabBtn, "M"), (jobTabBtn, "K"), (gearTabBtn, "B / I"), (shopTab, "O"), (relicTab, "L"), (challengeTab, "U"), (closeBtn, "Esc") })
+            button.TooltipText = $"{button.Text}   [{shortcut}]";
         foreach (var tab in topBar.GetChildren().OfType<Button>())
         {
-            tab.CustomMinimumSize = new Vector2(86, 52);
+            tab.CustomMinimumSize = new Vector2(79, 48);
             tab.AddThemeFontSizeOverride("font_size", 19);
             CombatHudController.StyleRpgButton(tab, new Color("1d2341"), new Color("71668a"));
         }
@@ -114,7 +138,7 @@ public partial class WorldMenuOverlay : Control
         _statusLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         root.AddChild(_statusLabel);
 
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         root.AddChild(scroll);
 
         _contentBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -122,10 +146,28 @@ public partial class WorldMenuOverlay : Control
         scroll.AddChild(_contentBox);
     }
 
+    internal static MenuTab? Shortcut(Key key) => key switch
+    {
+        Key.B or Key.I => MenuTab.GearAndVillage,
+        Key.O => MenuTab.Shop,
+        Key.L => MenuTab.Relics,
+        Key.K => MenuTab.ClassJob,
+        Key.U => MenuTab.Challenge,
+        Key.M => MenuTab.Warp,
+        _ => null,
+    };
+
     public override void _UnhandledInput(InputEvent @event)
     {
         if (!Visible) return;
-        if (@event.IsActionPressed("ui_cancel"))
+        if (@event is InputEventKey { Pressed: true, Echo: false, AltPressed: false, CtrlPressed: false } key &&
+            Shortcut(key.Keycode) is { } next)
+        {
+            if (_activeTab == next) Close();
+            else SwitchTab(next);
+            GetViewport().SetInputAsHandled();
+        }
+        else if (@event.IsActionPressed("ui_cancel"))
         {
             Close();
             GetViewport().SetInputAsHandled();
@@ -134,10 +176,12 @@ public partial class WorldMenuOverlay : Control
 
     public void Open(MenuTab tab)
     {
+        _gearFilter = "";
         _activeTab = tab;
         Visible = true;
         GetTree().Paused = true;
         Refresh();
+        if (_tabs.TryGetValue(tab, out var button)) button.GrabFocus();
     }
 
     public void Close()
@@ -148,8 +192,10 @@ public partial class WorldMenuOverlay : Control
 
     private void SwitchTab(MenuTab tab)
     {
+        _gearFilter = "";
         _activeTab = tab;
         Refresh();
+        if (_tabs.TryGetValue(tab, out var button)) button.GrabFocus();
     }
 
     private void Refresh(string feedback = "")
@@ -168,9 +214,14 @@ public partial class WorldMenuOverlay : Control
         var stats = prog.ComputeCombatStats(catalog);
         int invSlots = gs.InventoryPlugin.IsReady ? gs.InventoryPlugin.UsedSlotCount() : prog.OwnedEquipmentKeys.Count;
         _statusLabel.Text = string.IsNullOrEmpty(feedback)
-            ? $"Lv.{prog.Level} {stats.ClassName}({stats.ClassTitle}) · 골드 {prog.Gold:N0}G · ATK {stats.Attack} · DEF {stats.Defense} · HP물약 {prog.HpPotions} / MP물약 {prog.MpPotions} · 인벤토리 {invSlots}슬롯"
+            ? $"Lv.{prog.Level} {stats.ClassName}({stats.ClassTitle}) · 골드 {prog.Gold:N0}G · ATK {stats.Attack} · DEF {stats.Defense} · HP물약 {prog.HpPotions} / 검기 물약 {prog.MpPotions} · 인벤토리 {invSlots}슬롯"
             : $"{feedback}  |  Lv.{prog.Level} · 골드 {prog.Gold:N0}G";
 
+        foreach (var (id, tab) in _tabs)
+        {
+            bool selected = id == _activeTab;
+            CombatHudController.StyleRpgButton(tab, new Color(selected ? "473620" : "1d2341"), new Color(selected ? "edbe69" : "71668a"));
+        }
         switch (_activeTab)
         {
             case MenuTab.Warp:
@@ -182,13 +233,80 @@ public partial class WorldMenuOverlay : Control
                 RenderClassTab(catalog, prog);
                 break;
             case MenuTab.GearAndVillage:
-                _headerLabel.Text = "확정형 장비 상점 · 마을 휴식 및 주민 대화";
+            case MenuTab.Shop:
+                bool shop = _activeTab == MenuTab.Shop;
+                _headerLabel.Text = shop ? "장비 상점" : "하루의 가방";
+                _statusLabel.Text = feedback.Length > 0 ? feedback :
+                    shop ? "구매하면 즉시 장착합니다. 괄호 안은 현재 장비와의 차이입니다." :
+                           "보유한 장비는 무료로 교체할 수 있습니다. 물약을 선택하면 바로 사용합니다.";
                 RenderGearAndVillageTab(catalog, prog);
+                break;
+            case MenuTab.Relics:
+                RenderRelics(gs, stats.MaxHp);
                 break;
             case MenuTab.Challenge:
             case MenuTab.Ending:
                 RenderJourney(gs, _activeTab == MenuTab.Ending);
                 break;
+        }
+        _flashKey = "";
+    }
+
+    private void RenderRelics(GameState gs, int baseHp)
+    {
+        var profile = gs.BuildProfile;
+        int count = profile.Equipped.Count;
+        bool full = count >= RelicLoadout.Capacity;
+        bool locked = ChallengeUnderway || gs.RunMode != GameRunMode.StoryCampaign ||
+            GetTree().GetNodesInGroup("enemies").OfType<IDamageableActor>().Any(actor => actor.IsAlive);
+        _headerLabel.Text = $"유물   ·   장착 {count}/{RelicLoadout.Capacity}   ·   수집 {gs.UnlockedRelicIds.Count}/{RelicCatalog.All.Count}";
+        string hint = gs.UnlockedRelicIds.Count == 0 ? "레지스터에게 수련 결과를 보고하면 첫 유물을 고를 수 있습니다."
+            : locked ? "전투가 끝나면 유물을 바꿀 수 있습니다."
+            : count > RelicLoadout.Capacity ? "이전 장착을 유지 중입니다. 해제하면 3칸 제한이 적용됩니다."
+            : full ? "장착한 유물을 하나 해제하면 다른 유물을 넣을 수 있습니다."
+            : "같은 태그를 모으면 공명이 강해집니다. 유물을 해제해도 체력은 회복되지 않습니다.";
+        var summary = new Label
+        {
+            Text = $"최대 HP {profile.MaxHealth(baseHp)}   ·   받는 피해 ×{profile.IncomingDamageTakenMultiplier:0.##}   ·   직접 피해 ×{profile.MultiplicativeDamage:0.##}   ·   시너지 피해 ×{profile.SynergyPowerMultiplier:0.##}\n{hint}",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        };
+        summary.AddThemeColorOverride("font_color", new Color("85dbef"));
+        _contentBox.AddChild(summary);
+
+        foreach (var relic in RelicCatalog.All.Where(r => gs.UnlockedRelicIds.Contains(r.Id)))
+        {
+            bool equipped = profile.Equipped.Contains(relic);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 12);
+            _contentBox.AddChild(row);
+            var action = new Button
+            {
+                Text = equipped ? "해제" : full ? "빈 칸 필요" : "장착",
+                Disabled = locked || (!equipped && full),
+                CustomMinimumSize = new Vector2(126, 62),
+            };
+            action.AccessibilityName = $"{relic.Name} {action.Text}";
+            CombatHudController.StyleRpgButton(action, new Color("1d2542"), new Color(equipped ? "ecc779" : "6d8ba6"));
+            var picture = ItemArt.Picture(ItemArt.Icon(relic.Id), 64);
+            row.AddChild(picture);
+            if (_flashKey == relic.Id) ItemArt.Flash(picture);
+            row.AddChild(action);
+            string tags = string.Join(" · ", relic.Tags.Select(RelicCatalog.TagDisplayName));
+            var info = new Label
+            {
+                Text = $"{(equipped ? "[장착 중]" : "[보관]")} {relic.Name}   ·   {tags}\n{relic.RuleSummary}   /   {relic.TradeoffSummary}",
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
+            if (equipped) info.AddThemeColorOverride("font_color", new Color("ffe2a0"));
+            row.AddChild(info);
+            action.Pressed += () =>
+            {
+                if (action.Disabled || !gs.ToggleRelic(relic)) return;
+                ProgressionChanged?.Invoke();
+                if (!equipped) _flashKey = relic.Id;
+                Refresh($"{relic.Name} {(equipped ? "해제" : "장착")}");
+            };
         }
     }
 
@@ -201,10 +319,14 @@ public partial class WorldMenuOverlay : Control
             label.AddThemeColorOverride("font_color", new Color(color));
             _contentBox.AddChild(label);
         }
-        void ActionRow(string text, Action action, bool locked = false)
+        void ActionRow(string text, Action action, bool locked = false, string art = "book")
         {
             var button = new Button { Text = text, Disabled = locked, CustomMinimumSize = new Vector2(0, 54) };
             CombatHudController.StyleRpgButton(button, new Color("1d2542"), new Color("5d6587"));
+            button.Icon = ItemArt.Icon(art);
+            button.TextureFilter = TextureFilterEnum.Nearest;
+            button.AddThemeConstantOverride("icon_max_width", 42);
+            button.AddThemeConstantOverride("h_separation", 14);
             button.AddThemeFontSizeOverride("font_size", 19);
             button.Pressed += () => { Close(); action(); };
             _contentBox.AddChild(button);
@@ -216,7 +338,7 @@ public partial class WorldMenuOverlay : Control
             _headerLabel.Text = "에필로그 · 네오시티";
             Line("기억의 서약", 36, "ffe2a0");
             Line("“이 그림은 과거를 보여줘. 미래를 보여주는 그림은 아니야.”\n리안과 할아버지의 기억 · 그랜드 플레닛 기록 끝", 19, "e1eaff");
-            Line($"방문 {p.VisitedStages.Count}구역   ·   격퇴한 보스 {p.DefeatedBossKeys.Count}종   ·   유물 {gs.EquippedRelics.Count}개", 17, "8be3ef");
+            Line($"방문 {p.VisitedStages.Count}구역   ·   격퇴한 보스 {p.DefeatedBossKeys.Count}종   ·   유물 {gs.UnlockedRelicIds.Count}개", 17, "8be3ef");
             ActionRow("모험 계속하기", () => { });
             ActionRow("세계 지도 열기", () => Open(MenuTab.Warp));
             ActionRow("도전 모드 열기", () => Open(MenuTab.Challenge));
@@ -229,10 +351,10 @@ public partial class WorldMenuOverlay : Control
             Line(ChallengeUnderway ? "전투 중이에요. 본편으로 돌아가면 이번 전투만 중단해요." :
                 InChallenge ? ChallengeResult :
                 "돌파 기록은 자동으로 저장돼요. 도전 중에도 본편 위치는 유지돼요.", 15, "bddaf9");
-            ActionRow($"무한의 서약 탑   {c.TowerFloor} / 100층     ·     최고 {c.TowerBestFloor}층", () => TowerRequested?.Invoke(), ChallengeUnderway);
-            ActionRow($"보스 러시   {c.BossRushIndex + 1} / {gs.Catalog!.Document.Bosses.Count}   ·   {c.GetCurrentBossRushTarget(gs.Catalog)?.Name}     ·     최고 {c.BossRushBest}연전", () => RushRequested?.Invoke(), ChallengeUnderway);
-            ActionRow("다음 난이도로 변경", () => { TierRequested?.Invoke(); Open(MenuTab.Challenge); }, ChallengeUnderway);
-            ActionRow("망토 · 날개 · 왕관 바꾸기", () => AccessoryRequested?.Invoke());
+            ActionRow($"무한의 서약 탑   {c.TowerFloor} / 100층     ·     최고 {c.TowerBestFloor}층", () => TowerRequested?.Invoke(), ChallengeUnderway, "ancient_nameless_resonance");
+            ActionRow($"보스 러시   {c.BossRushIndex + 1} / {gs.Catalog!.Document.Bosses.Count}   ·   {c.GetCurrentBossRushTarget(gs.Catalog)?.Name}     ·     최고 {c.BossRushBest}연전", () => RushRequested?.Invoke(), ChallengeUnderway, "weapon");
+            ActionRow("다음 난이도로 변경", () => { TierRequested?.Invoke(); Open(MenuTab.Challenge); }, ChallengeUnderway, "resonant_executioner_brand");
+            ActionRow("망토 · 날개 · 왕관 바꾸기", () => AccessoryRequested?.Invoke(), art: "armor_1");
             if (InChallenge) ActionRow("본편으로 돌아가기", () => StageWarpRequested?.Invoke(p.CurrentStageId));
         }
         ActionRow("저장 후 시작 화면으로", () =>
@@ -419,7 +541,7 @@ public partial class WorldMenuOverlay : Control
         {
             var info = new Label
             {
-                Text = $"현재 직업: {cur.Name} [{cur.Title}] ({cur.Tier}차)\n{cur.Desc}\n스킬: {string.Join(" · ", cur.Skills)}",
+                Text = $"{cur.Name} [{cur.Title}] ({cur.Tier}차) · {FamilyStyle.For(cur.Family).Hint}\n열상 → 낙인 → 기폭으로 초신성 · 출혈 또는 낙인 적에게 일섬은 확정 치명타\n기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
             };
             _contentBox.AddChild(info);
@@ -427,7 +549,7 @@ public partial class WorldMenuOverlay : Control
 
         if (cur is null || cur.Tier == 1)
         {
-            var baseHeader = new Label { Text = "■ 1차 기본 계열 전환 (Lv.1~9 자유 전환)" };
+            var baseHeader = new Label { Text = "■ 1차 기본 계열 전환 (첫 전직 전까지 자유 전환)" };
             baseHeader.AddThemeFontSizeOverride("font_size", 17);
             _contentBox.AddChild(baseHeader);
 
@@ -441,10 +563,34 @@ public partial class WorldMenuOverlay : Control
                 if (def is null) continue;
                 var btn = new Button
                 {
-                    Text = $"{def.Name} ({def.Title})",
+                    Text = def.Name + "\n" + (fam switch
+                    {
+                        "ranger" => "Q·E 사거리 +70",
+                        "mage" => "Q 냉기",
+                        "thief" => "회피 감전",
+                        "pirate" => "막타 검기 +24",
+                        _ => "막타 낙인",
+                    }),
+                    Icon = ItemArt.Icon(fam switch
+                    {
+                        "ranger" => "bow_forest",
+                        "mage" => "sfw_fairyglade",
+                        "thief" => "dag_void",
+                        "pirate" => "cutlass_deck",
+                        _ => "weapon",
+                    }),
+                    VerticalIconAlignment = VerticalAlignment.Top,
+                    IconAlignment = HorizontalAlignment.Center,
+                    TextureFilter = TextureFilterEnum.Nearest,
+                    CustomMinimumSize = new Vector2(0, 136),
                     Disabled = prog.ClassKey == def.Key,
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 };
+                CombatHudController.StyleRpgButton(btn, new Color("19243c"), new Color("6faadd"));
+                btn.AddThemeFontSizeOverride("font_size", 16);
+                btn.AddThemeStyleboxOverride("disabled", CombatHudController.MakeRpgPanel(new Color("3b3126"), new Color("e9b769"), 2, 6, 6));
+                btn.AddThemeColorOverride("font_disabled_color", new Color("ffe1ac"));
+                btn.AddThemeColorOverride("icon_disabled_color", Colors.White);
                 string key = def.Key;
                 btn.Pressed += () =>
                 {
@@ -463,7 +609,7 @@ public partial class WorldMenuOverlay : Control
         var nextOptions = prog.GetPromotionOptions(catalog);
         var promoHeader = new Label
         {
-            Text = nextOptions.Count > 0 ? "■ 다음 전직 분기" : "■ 최종 5차 전직에 도달했습니다",
+            Text = nextOptions.Count > 0 ? "■ 다음 전직 분기" : "■ 마지막 전직에 도달했습니다",
         };
         promoHeader.AddThemeFontSizeOverride("font_size", 17);
         _contentBox.AddChild(promoHeader);
@@ -485,6 +631,7 @@ public partial class WorldMenuOverlay : Control
                     GameState.Instance?.SaveCampaignProgress();
                     GameState.Instance?.NotifyProgressionChanged();
                     ProgressionChanged?.Invoke();
+                    AudioManager.Instance?.PlaySaveStarChime();
                     Refresh($"{opt.Name}({opt.Title}) 전직 완료!");
                 }
             };
@@ -526,77 +673,213 @@ public partial class WorldMenuOverlay : Control
             }
         }
 
-        // 물약 구매
-        var potHeader = new Label { Text = "■ 보급 물약 (확정 가격)" };
-        potHeader.AddThemeFontSizeOverride("font_size", 17);
-        _contentBox.AddChild(potHeader);
+        bool shop = _activeTab == MenuTab.Shop;
+        var hero = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
+        var stats = prog.ComputeCombatStats(catalog);
+        var layout = new HBoxContainer { CustomMinimumSize = new Vector2(0, currentStage?.IsVillage == true ? 382 : 460) };
+        layout.AddThemeConstantOverride("separation", 16);
+        _contentBox.AddChild(layout);
 
-        var potRow = new HBoxContainer();
-        potRow.AddThemeConstantOverride("separation", 8);
-        _contentBox.AddChild(potRow);
-
-        foreach (var con in catalog.Document.Consumables)
+        var side = new VBoxContainer { CustomMinimumSize = new Vector2(252, 0) };
+        layout.AddChild(side);
+        side.AddThemeConstantOverride("separation", 8);
+        var profile = new HBoxContainer();
+        profile.AddThemeConstantOverride("separation", 10);
+        side.AddChild(profile);
+        profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GD.Load<Texture2D>("res://assets/sprites/haru-portrait.png"), 76));
+        var identity = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        profile.AddChild(identity);
+        identity.AddChild(Caption($"하루  Lv.{prog.Level}  {stats.ClassName}", "f4f6ff", 17));
+        var wallet = new HBoxContainer();
+        wallet.AddChild(ItemArt.Picture(ItemArt.Icon("purse"), 32));
+        wallet.AddChild(Caption($"{prog.Gold:N0} G", "ffcf78", 19));
+        identity.AddChild(wallet);
+        side.AddChild(Caption($"공격 {stats.Attack}     방어 {stats.Defense}     HP {hero?.MaxHp ?? stats.MaxHp}", "99e1e8", 16));
+        side.AddChild(new HSeparator());
+        string EquippedKey(string kind) => kind switch
         {
-            var btn = new Button
-            {
-                Text = $"{con.Name} ({con.Price:N0}G)",
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            };
-            string key = con.keySafe();
+            "weapon" => prog.EquippedWeaponKey,
+            "armor" => prog.EquippedArmorKey,
+            _ => prog.EquippedAccessoryKey,
+        };
+        (string Id, string Label)[] slots = [("weapon", "무기"), ("armor", "방어구"), ("accessory", "장신구")];
+        foreach (var (id, label) in slots)
+        {
+            var item = catalog.FindEquipment(EquippedKey(id));
+            var row = new HBoxContainer();
+            side.AddChild(row);
+            row.AddThemeConstantOverride("separation", 10);
+            var art = ItemArt.Picture(ItemArt.Icon(item?.Key ?? id), 64, item == null);
+            if (item != null) art.SelfModulate = ItemArt.Tint(item.Key);
+            row.AddChild(art);
+            if (item?.Key == _flashKey) ItemArt.Flash(art);
+            var title = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            row.AddChild(title);
+            title.AddChild(Caption(label, "9aabce", 14));
+            title.AddChild(Caption(item?.Name ?? "미장착", item == null ? "8190ac" : "ffe0a1", 15));
+        }
+        side.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var swap = new Button
+        {
+            Text = shop ? "내 가방 보기" : "상점 가기",
+            Icon = shop ? GD.Load<Texture2D>("res://tiles/backpack_LVL_03.png") : ItemArt.Icon("shop"),
+            TextureFilter = TextureFilterEnum.Nearest,
+            CustomMinimumSize = new(0, 48),
+        };
+        swap.AddThemeConstantOverride("icon_max_width", 36);
+        CombatHudController.StyleRpgButton(swap, new Color("392f25"), new Color("cd9c57"));
+        swap.Pressed += () => SwitchTab(shop ? MenuTab.GearAndVillage : MenuTab.Shop);
+        side.AddChild(swap);
+
+        var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        right.AddThemeConstantOverride("separation", 10);
+        layout.AddChild(right);
+        var supplies = new HBoxContainer();
+        supplies.AddThemeConstantOverride("separation", 10);
+        right.AddChild(supplies);
+        // A save stores only two charge counters. Sell the cheapest version of each charge.
+        foreach (var con in catalog.Document.Consumables.OrderBy(c => c.Price).DistinctBy(c => c.HealHp > 0))
+        {
+            bool hp = con.HealHp > 0;
+            int count = hp ? prog.HpPotions : prog.MpPotions;
+            string name = hp ? "HP 물약" : "검기 물약";
+            string action = shop ? $"구매   {con.Price:N0} G" : hp ? $"사용   +{Math.Max(45 + prog.Level * 6, (hero?.MaxHp ?? 0) / 3)} HP" : "사용   +40 검기";
+            bool full = hero is null || (hp ? hero.CurrentHp >= hero.MaxHp : hero.Swordsmanship.SwordAura >= HaruSwordsmanship.MaxSwordAura);
+            var btn = ItemButton(hp ? "hp" : "mp", $"{name}    ×{count}\n{action}", hp ? "d88188" : "6eb1dc",
+                shop ? prog.Gold < con.Price : count == 0 || full);
+            btn.AccessibilityName = $"{name} {(shop ? "구매" : "사용")}";
+            supplies.AddChild(btn);
             btn.Pressed += () =>
             {
-                prog.TryBuyPotion(catalog, key, out string msg);
-                GameState.Instance?.SaveCampaignProgress();
-                GameState.Instance?.NotifyProgressionChanged();
-                ProgressionChanged?.Invoke();
-                Refresh(msg);
+                if (shop)
+                {
+                    bool bought = prog.TryBuyPotion(catalog, con.Key, out string msg);
+                    AfterTransaction(bought, bought ? $"{name} 구매 완료" : msg);
+                }
+                else if (hero != null && (hp ? hero.TryUseHpPotion() : hero.TryUseAuraPotion()))
+                    Refresh(hp ? $"HP {hero.CurrentHp}/{hero.MaxHp}" : $"검기 {(int)hero.Swordsmanship.SwordAura}/100");
             };
-            potRow.AddChild(btn);
         }
 
-        // 확정형 장비 (무기·방어구·장신구)
-        foreach (var (kind, label) in new[] { ("weapon", "무기"), ("armor", "방어구"), ("accessory", "장신구") })
+        var filters = new HBoxContainer();
+        right.AddChild(filters);
+        foreach (var (id, label) in slots.Prepend(("", "전체")))
         {
-            var eqHeader = new Label { Text = $"■ {label} (실패·파괴 없는 확정 제작/구매)" };
-            eqHeader.AddThemeFontSizeOverride("font_size", 17);
-            _contentBox.AddChild(eqHeader);
+            var tab = new Button { Text = label, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(0, 42) };
+            CombatHudController.StyleRpgButton(tab, new Color(_gearFilter == id ? "234050" : "182039"),
+                new Color(_gearFilter == id ? "79d3d8" : "425575"));
+            filters.AddChild(tab);
+            tab.Pressed += () => { _gearFilter = id; Refresh(); };
+        }
 
-            var items = catalog.Document.Equipment
-                .Where(e => e.Kind == kind && e.ReqLevel <= prog.Level + 15)
-                .Take(6)
-                .ToList();
-
-            foreach (var item in items)
+        var list = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = true,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        right.AddChild(list);
+        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", 10);
+        list.AddChild(grid);
+        var items = catalog.Document.Equipment
+            .Where(e => (_gearFilter == "" || e.Kind == _gearFilter) && (shop
+                ? !prog.OwnedEquipmentKeys.Contains(e.Key) && e.ReqLevel <= prog.Level + 15 && e.Atk + e.Def + e.Hp + e.Crit > 0
+                : prog.OwnedEquipmentKeys.Contains(e.Key)))
+            .OrderBy(e => e.ReqLevel > prog.Level).ThenBy(e => e.Price);
+        foreach (var item in items)
+        {
+            var equipped = catalog.FindEquipment(EquippedKey(item.Kind));
+            bool active = equipped?.Key == item.Key;
+            bool locked = item.ReqLevel > prog.Level;
+            bool expensive = shop && item.Price > prog.Gold;
+            string action = active ? "장착 중" : locked ? $"Lv.{item.ReqLevel} 필요" : shop ?
+                $"{item.Price:N0} G   {(expensive ? "골드 부족" : "구매")}" : "장착";
+            var (rank, accent) = item.Tier switch
             {
-                bool equipped = item.Key == prog.EquippedWeaponKey
-                    || item.Key == prog.EquippedArmorKey
-                    || item.Key == prog.EquippedAccessoryKey;
-                bool owned = prog.OwnedEquipmentKeys.Contains(item.Key);
-                string statText = $"공격+{item.Atk} 방어+{item.Def} HP+{item.Hp} 치명+{item.Crit}%";
-                string action = equipped ? "[장착 중]" : owned ? "[장착]" : $"[{item.Price:N0}G]";
-
-                var btn = new Button
-                {
-                    Text = $"{action} {item.Name} (Lv.{item.ReqLevel}) · {statText}",
-                    Disabled = equipped,
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                };
-                string key = item.Key;
-                btn.Pressed += () =>
-                {
-                    prog.TryBuyAndEquip(catalog, key, out string msg);
-                    GameState.Instance?.SaveCampaignProgress();
-                    GameState.Instance?.NotifyProgressionChanged();
-                    ProgressionChanged?.Invoke();
-                    Refresh(msg);
-                };
-                _contentBox.AddChild(btn);
-            }
+                "legend" => ("전설", "ebb763"),
+                "epic" => ("영웅", "bb93ee"),
+                "rare" => ("희귀", "6faadd"),
+                _ => ("일반", "71839e"),
+            };
+            string line = CompareStats(item, equipped);
+            var button = ItemButton(item.Key, $"{item.Name}\n{line}\n{rank}   {action}", active ? "eac375" : accent,
+                active || locked || expensive);
+            button.AccessibilityName = $"{item.Name} {line} {action}";
+            button.TooltipText = $"{item.Name}   Lv.{item.ReqLevel}\n{line}\n{(shop ? $"가격 {item.Price:N0} G" : action)}";
+            grid.AddChild(button);
+            button.Pressed += () =>
+            {
+                bool ok = prog.TryBuyAndEquip(catalog, item.Key, out string msg);
+                if (ok) _flashKey = item.Key;
+                AfterTransaction(ok, msg);
+            };
+        }
+        if (grid.GetChildCount() == 0)
+        {
+            var empty = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsVertical = SizeFlags.ExpandFill };
+            grid.AddChild(empty);
+            var art = ItemArt.Picture(ItemArt.Icon("shop"), 88);
+            art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            empty.AddChild(art);
+            empty.AddChild(Caption(shop ? "현재 구매할 수 있는 장비가 없습니다." : "보유 장비가 없습니다. 상점에서 장비를 골라 보세요.", "a4b7d9", 16));
         }
     }
-}
 
-internal static class ConsumableKeyExt
-{
-    public static string keySafe(this ConsumableDefinition c) => c.Key;
+    private void AfterTransaction(bool success, string msg)
+    {
+        if (success)
+        {
+            GameState.Instance?.SaveCampaignProgress();
+            GameState.Instance?.NotifyProgressionChanged();
+            ProgressionChanged?.Invoke();
+        }
+        Refresh(msg);
+    }
+
+    private static Label Caption(string text, string color, int size)
+    {
+        var label = new Label { Text = text };
+        label.AddThemeColorOverride("font_color", new Color(color));
+        label.AddThemeFontSizeOverride("font_size", size);
+        return label;
+    }
+
+    private static Button ItemButton(string key, string text, string color, bool disabled)
+    {
+        var button = new Button
+        {
+            Icon = ItemArt.Icon(key), TextureFilter = TextureFilterEnum.Nearest,
+            Alignment = HorizontalAlignment.Left, IconAlignment = HorizontalAlignment.Left,
+            Text = text, Disabled = disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new(0, 84),
+        };
+        CombatHudController.StyleRpgButton(button, new Color("19243c"), new Color(color));
+        button.AddThemeStyleboxOverride("disabled", button.GetThemeStylebox("normal"));
+        button.AddThemeColorOverride("font_disabled_color", new Color("a2aec8"));
+        var tint = ItemArt.Tint(key);
+        foreach (var state in new[] { "normal", "hover", "pressed", "focus", "disabled" })
+            button.AddThemeColorOverride($"icon_{state}_color", state == "disabled" ? tint * new Color("dbe1f0") : tint);
+        button.AddThemeFontSizeOverride("font_size", 16);
+        button.AddThemeConstantOverride("h_separation", 10);
+        button.AddThemeConstantOverride("line_spacing", 3);
+        return button;
+    }
+
+    private static string CompareStats(EquipmentDefinition item, EquipmentDefinition? worn)
+    {
+        var values = new List<string>();
+        void Add(string stat, int value, int before, string unit = "")
+        {
+            if (value == 0 && before == 0) return;
+            int diff = value - before;
+            string change = worn == null || diff == 0 ? "" : $" ({diff:+0;-0}{unit})";
+            values.Add($"{stat} {value}{unit}{change}");
+        }
+        Add("공격", item.Atk, worn?.Atk ?? 0);
+        Add("방어", item.Def, worn?.Def ?? 0);
+        Add("체력", item.Hp, worn?.Hp ?? 0);
+        Add("치명", item.Crit, worn?.Crit ?? 0, "%");
+        return values.Count == 0 ? "추가 효과 없음" : string.Join("  ", values);
+    }
 }

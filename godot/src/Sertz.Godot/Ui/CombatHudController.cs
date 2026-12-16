@@ -24,6 +24,7 @@ public partial class CombatHudController : Control
     public event Action? ActMercyButtonPressed;
     public event Action? JournalButtonPressed;
     public event Action? MmoHubButtonPressed;
+    public event Action? PauseRequested;
 
     private ProgressBar _hpBar = null!;
     private Label _hpLabel = null!;
@@ -276,7 +277,7 @@ public partial class CombatHudController : Control
 
             lbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             lbl.HorizontalAlignment = HorizontalAlignment.Left;
-            lbl.AddThemeFontSizeOverride("font_size", 12);
+            lbl.AddThemeFontSizeOverride("font_size", 13);
             lbl.AddThemeColorOverride("font_color", new Color("f4f6ff"));
             hbox.AddChild(lbl);
 
@@ -322,9 +323,9 @@ public partial class CombatHudController : Control
             Name = "RpgActionDock",
         };
         _dockPanel.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        _dockPanel.OffsetLeft = -336;
+        _dockPanel.OffsetLeft = -370;
         _dockPanel.OffsetTop = -74;
-        _dockPanel.OffsetRight = 336;
+        _dockPanel.OffsetRight = 370;
         _dockPanel.OffsetBottom = -10;
         _dockPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.05f, 0.06f, 0.12f, 0.92f), new Color("d8b26a"), 2, 8, 5));
         AddChild(_dockPanel);
@@ -359,6 +360,7 @@ public partial class CombatHudController : Control
         ActionButton("마을", "key/h", () => VillageReturnButtonPressed?.Invoke());
         ActionButton("교감", "key/t", () => ActMercyButtonPressed?.Invoke());
         ActionButton("MMO", "key/p", () => MmoHubButtonPressed?.Invoke());
+        ActionButton("설정", "key/esc", () => PauseRequested?.Invoke());
     }
 
     private void RefreshControllerIcons()
@@ -367,9 +369,10 @@ public partial class CombatHudController : Control
         {
             iconRect.Texture = ControllerIconHelper.ResolveIcon(this, actionPath);
         }
+        bool touchVisible = GetNodeOrNull<Control>("VirtualTouchControls") is { Visible: true };
         foreach (var (btn, iconPath) in _iconButtons)
         {
-            if (GetNode<Control>("VirtualTouchControls").Visible) { btn.Icon = null; continue; }
+            if (touchVisible) { btn.Icon = null; continue; }
             ControllerIconHelper.ApplyToButton(btn, iconPath, 18);
         }
     }
@@ -399,7 +402,7 @@ public partial class CombatHudController : Control
     {
         _hpBar.MaxValue = maxHp;
         _hpBar.Value = hp;
-        _hpLabel.Text = shield > 0 ? $"HP {hp}/{maxHp} (+{shield})" : $"HP {hp}/{maxHp} · 검기 {(int)swordAura}%";
+        _hpLabel.Text = shield > 0 ? $"HP {hp}/{maxHp} (+{shield}) · 검기 {(int)swordAura}" : $"HP {hp}/{maxHp} · 검기 {(int)swordAura}";
 
         _auraBar.MaxValue = HaruSwordsmanship.MaxSwordAura;
         _auraBar.Value = swordAura;
@@ -421,30 +424,27 @@ public partial class CombatHudController : Control
                 : $"하루 [{clsName}] · {gold:N0}G");
     }
 
+    private readonly (int Tenths, int Cost, bool Ready)?[] _skillDisplay = new (int, int, bool)?[4];
+
     public void UpdateSkillCooldowns(HaruSwordsmanship sword)
     {
-        var names = GameState.Instance?.GetEffectiveCombatStats().SkillNames;
-        string s1 = names is { Count: > 0 } ? names[0] : HaruSwordsmanship.Skills[HaruSkillId.CrimsonSlash].Name;
-        string s2 = names is { Count: > 1 } ? names[1] : HaruSwordsmanship.Skills[HaruSkillId.StarlightBrand].Name;
-        string s3 = names is { Count: > 2 } ? names[2] : HaruSwordsmanship.Skills[HaruSkillId.ResonanceDetonate].Name;
-        string s4 = names is { Count: > 3 } ? names[3] : HaruSwordsmanship.Skills[HaruSkillId.Issen].Name;
+        UpdateSlot(0, _skill1Label, HaruSkillId.CrimsonSlash, "열상", sword.Style.FrostSlash ? "출혈·냉기" : "출혈 +2");
+        UpdateSlot(1, _skill2Label, HaruSkillId.StarlightBrand, "낙인", "출혈 연계");
+        UpdateSlot(2, _skill3Label, HaruSkillId.ResonanceDetonate, "기폭", "감전 폭발");
+        UpdateSlot(3, _skill4Label, HaruSkillId.Issen, "일섬", "출혈·낙인");
 
-        int[] cds =
-        [
-            sword.GetCooldownMs(HaruSkillId.CrimsonSlash),
-            sword.GetCooldownMs(HaruSkillId.StarlightBrand),
-            sword.GetCooldownMs(HaruSkillId.ResonanceDetonate),
-            sword.GetCooldownMs(HaruSkillId.Issen),
-        ];
-
-        _skill1Label.Text = FormatSkillName(s1, cds[0]);
-        _skill2Label.Text = FormatSkillName(s2, cds[1]);
-        _skill3Label.Text = FormatSkillName(s3, cds[2]);
-        _skill4Label.Text = FormatSkillName(s4, cds[3]);
-
-        for (int i = 0; i < _skillSlots.Count && i < cds.Length; i++)
+        void UpdateSlot(int index, Label label, HaruSkillId id, string title, string effect)
         {
-            _skillSlots[i].Card.Modulate = cds[i] > 0 ? new Color(0.65f, 0.68f, 0.76f, 0.9f) : Colors.White;
+            int tenths = (sword.GetCooldownMs(id) + 99) / 100;
+            int cost = sword.AuraCost(id);
+            bool ready = sword.SwordAura >= cost;
+            if (_skillDisplay[index] == (tenths, cost, ready)) return;
+            _skillDisplay[index] = (tenths, cost, ready);
+            string resource = cost == 0 ? "+18" : $"−{cost}";
+            string hint = tenths > 0 ? $"{tenths / 10.0:0.0}초" : ready ? effect : "검기 부족";
+            label.Text = $"{title} {resource}\n{hint}";
+            _skillSlots[index].Card.Modulate = tenths > 0 ? new Color("9299af") :
+                ready ? Colors.White : new Color("ffb79a");
         }
     }
 
@@ -480,15 +480,21 @@ public partial class CombatHudController : Control
     public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen)
     {
         _bossPanel.Visible = hp > 0;
-        _bossNameLabel.Text = $"✦ {bossName}  [Phase {phase}]  ({hp:N0} / {maxHp:N0})";
+        _bossNameLabel.Text = $"{bossName}  ·  {phase}단계  ·  {hp:N0}/{maxHp:N0}";
         _bossHpBar.MaxValue = maxHp;
         _bossHpBar.Value = hp;
         _bossPatternLabel.Text = counterOpen
             ? "★ 반격 기회! 지금 공격·기폭 시 추가 피해 ★"
-            : (string.IsNullOrEmpty(patternName) ? "전조를 주시하세요" : $"⚠ 패턴: {patternName}");
+            : (string.IsNullOrEmpty(patternName) ? "전조를 주시하세요" : $"⚠ {patternName}");
     }
 
     public void HideBossBar() => _bossPanel.Visible = false;
+
+    public void ClearBanner()
+    {
+        _bannerTimer = 0;
+        _synergyBanner.Visible = false;
+    }
 
     public void ShowSynergyBanner(string title, string subtitle)
     {
@@ -525,13 +531,7 @@ public partial class CombatHudController : Control
         _potionButton.Disabled = hpPots <= 0;
     }
 
-    private static string FormatSkillName(string name, int cooldownMs)
-    {
-        if (cooldownMs <= 0) return $"{name}\n준비됨";
-        return $"{name}\n{cooldownMs / 1000.0:0.0}초";
-    }
-
-    private static StyleBoxFlat MakeRpgPanel(Color bg, Color border, int borderW, int radius, int margin = 8)
+    internal static StyleBoxFlat MakeRpgPanel(Color bg, Color border, int borderW, int radius, int margin = 8)
     {
         var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
         sb.SetBorderWidthAll(borderW);
@@ -568,9 +568,9 @@ public partial class CombatHudController : Control
         };
         _comboLabel.SetAnchorsPreset(LayoutPreset.TopRight);
         _comboLabel.OffsetLeft = -260;
-        _comboLabel.OffsetTop = 128;
+        _comboLabel.OffsetTop = 254;
         _comboLabel.OffsetRight = -24;
-        _comboLabel.OffsetBottom = 180;
+        _comboLabel.OffsetBottom = 302;
         _comboLabel.AddThemeFontSizeOverride("font_size", 32);
         _comboLabel.AddThemeColorOverride("font_color", new Color("ffe168"));
         _comboLabel.AddThemeColorOverride("font_outline_color", new Color("1a0a1e"));

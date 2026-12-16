@@ -93,7 +93,8 @@ func _ready() -> void:
 	
 	get_tree().scene_changed.connect(_on_scene_change)
 	current_scene = get_tree().current_scene
-	current_scene.tree_exiting.connect(_on_old_scene_exiting)
+	if current_scene != null:
+		current_scene.tree_exiting.connect(_on_old_scene_exiting)
 	
 	randomize()
 	synced_time = randf_range(0, 1000)

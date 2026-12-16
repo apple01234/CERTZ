@@ -39,6 +39,8 @@ public partial class WorldController : Node2D
     private MemoryJournalOverlay _journal = null!;
     private float _mercyCooldown;
     private MmoChatBox _mmoChat = null!;
+    private DesktopMenu _desktop = null!;
+    private double _perfTimer;
     private MmoPartyFrame _partyFrame = null!;
     private MmoSocialOverlay _mmoSocial = null!;
     private readonly Dictionary<string, MmoAdventurer2D> _remoteAvatars = [];
@@ -97,6 +99,10 @@ public partial class WorldController : Node2D
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_journal);
         _mmoChat = new MmoChatBox { Name = "MmoChatBox" };
         _mmoChat.LocalChatSent += text => _player.ShowSpeechBubble(text);
+        _mmoChat.TypingChanged += typing => _player.IsTyping = typing;
+        _desktop = new DesktopMenu { Name = "DesktopMenu" };
+        GetNode<CanvasLayer>("OverlayLayer").AddChild(_desktop);
+        _hud.PauseRequested += _desktop.Open;
         GetNode<CanvasLayer>("HudLayer").AddChild(_mmoChat);
 
         _partyFrame = new MmoPartyFrame { Name = "MmoPartyFrame" };
@@ -125,7 +131,8 @@ public partial class WorldController : Node2D
                 _playerLight.Set("range", berserker ? 340f : 260f);
             }
         };
-        _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", "검기 +25 · 공명 +20 · 반격 강화");
+        _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", GameState.Instance?.Progression.HasSword == true
+            ? "일섬 준비 · 검기 +40 · 공명 +20 · 반격 2.4초" : "검기 +25 · 공명 +20 · 반격 2.4초");
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
         _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
@@ -199,8 +206,9 @@ public partial class WorldController : Node2D
         }
 
         if (_mercyCooldown > 0f) _mercyCooldown = Mathf.Max(0f, _mercyCooldown - (float)delta);
-        if (_perfOverlay is not null && _perfOverlay.Visible)
+        if (_perfOverlay is not null && _perfOverlay.Visible && (_perfTimer -= delta) <= 0)
         {
+            _perfTimer = .25;
             double fps = Engine.GetFramesPerSecond();
             double ms = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
             int nodes = (int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
@@ -222,23 +230,24 @@ public partial class WorldController : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_transitioning || GetTree().Paused || GameState.Instance?.RunMode != GameRunMode.StoryCampaign) return;
-        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+        if (_transitioning || GetTree().Paused || _mmoChat.IsTyping) return;
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo || key.AltPressed || key.CtrlPressed || key.MetaPressed) return;
+        if (key.Keycode is Key.Escape or Key.F1)
+        {
+            _desktop.Open();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (GameState.Instance?.RunMode != GameRunMode.StoryCampaign) return;
+        if (WorldMenuOverlay.Shortcut(key.Keycode) is { } tab)
+        {
+            _worldMenu.Open(tab);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
 
         switch (key.Keycode)
         {
-            case Key.M:
-                _worldMenu.Open(WorldMenuOverlay.MenuTab.Warp);
-                GetViewport().SetInputAsHandled();
-                break;
-            case Key.K:
-                _worldMenu.Open(WorldMenuOverlay.MenuTab.ClassJob);
-                GetViewport().SetInputAsHandled();
-                break;
-            case Key.B:
-                _worldMenu.Open(WorldMenuOverlay.MenuTab.GearAndVillage);
-                GetViewport().SetInputAsHandled();
-                break;
             case Key.C:
                 OnUsePotion();
                 GetViewport().SetInputAsHandled();
@@ -326,7 +335,7 @@ public partial class WorldController : Node2D
         string header = StoryProgressionEngine.FormatStageBadge(stage);
         gs.AdvanceWave(Math.Max(1, stage.ChapterNumber), header);
         AudioManager.Instance?.PlayBgm(StoryAtmosphere.ResolveBgmPath(stage));
-        _atmosphere.ApplyMood(StoryAtmosphere.ResolveMood(stage), stage.Name, stage.Subtitle);
+        _atmosphere.ApplyMood(StoryAtmosphere.ResolveMood(stage));
         _player.RefreshNameplate();
         RebuildLocalMmoAvatars();
 
@@ -390,7 +399,8 @@ public partial class WorldController : Node2D
             if (stage.Id is StoryProgressionEngine.LilacStartId or CharacterProgression.TrainingGround
                 || talkOnly
                 || stage.EnemyRoles.Count == 0 && !stage.IsBoss
-                || stage.IsBoss && gs.Progression.AreCombatQuestsCleared(gs.Catalog, stage.Id))
+                || (stage.IsBoss || stage.Quests.Any(q => q.Type is "hunt" or "collect" or "level"))
+                   && gs.Progression.AreCombatQuestsCleared(gs.Catalog, stage.Id))
             {
                 if (LessonId(gs.Progression) == "mission") SpawnRat();
                 RefreshCampaignHud();
@@ -425,7 +435,7 @@ public partial class WorldController : Node2D
             return;
         }
 
-        SpawnFieldWave(stage.EnemyRoles, Math.Max(stage.EntranceLevel, gs.Progression.Level));
+        SpawnFieldWave(gs.Progression.FieldWave(stage), Math.Max(stage.EntranceLevel, gs.Progression.Level));
         RefreshCampaignHud();
     }
 
@@ -576,6 +586,7 @@ public partial class WorldController : Node2D
         _cameraRig?.SetBossFocus(null);
         _hud.HideBossBar();
         _player.GlobalPosition = Vector2.Zero;
+        _cameraRig?.ResetLimits();
         _player.FullRestore();
 
         ApplyStageTerrain(region.Terrain, "#141824");
@@ -608,7 +619,8 @@ public partial class WorldController : Node2D
 
         if (_worldMenu.InChallenge)
         {
-            string tip = _worldMenu.ChallengeUnderway ? "모든 적을 쓰러뜨리세요" : "돌파 완료 · 도전 메뉴에서 계속하세요";
+            string tip = !_worldMenu.ChallengeUnderway ? "돌파 완료 · 도전 메뉴에서 계속하세요"
+                : _rush != null ? "붉은 전조를 피하고 금빛 고리가 보이면 반격하세요" : "모든 적을 쓰러뜨리세요";
             _hud.UpdateCampaignHud(tip, new PortalPreview("", "", true, ""), true);
             return;
         }
@@ -741,28 +753,15 @@ public partial class WorldController : Node2D
 
     private void ApplyStageTerrain(string terrainKey, string bgHex)
     {
-        string phaserGround = terrainKey switch
-        {
-            "forest" => "res://assets/tiles/ground_forest.png",
-            "grass" => "res://assets/tiles/ground_meadow.png",
-            "earth" or "wood" => "res://assets/tiles/ground_dirt.png",
-            "castle" or "machine" => "res://assets/tiles/ground_slate.png",
-            "ruin" or "rock" => "res://assets/tiles/ground_cavern.png",
-            "astral" or "water" => "res://assets/tiles/ground_violet.png",
-            "snow" => "res://assets/tiles/ground_snow.png",
-            "sand" => "res://assets/tiles/ground_sand.png",
-            "volcano" => "res://assets/tiles/ground_lava.png",
-            _ => "res://assets/tiles/ground_ash.png",
-        };
-        string fallbackPath = $"res://assets/tiles/terrain_{terrainKey}.png";
-        string chosen = ResourceLoader.Exists(phaserGround) ? phaserGround : fallbackPath;
-        if (ResourceLoader.Exists(chosen))
-        {
-            _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(chosen);
-        }
+        string tilePath = $"res://assets/tiles/terrain_{terrainKey}.png";
+        if (!ResourceLoader.Exists(tilePath)) tilePath = "res://assets/tiles/terrain_castle.png";
+        _arenaFloor.Texture = ResourceLoader.Load<Texture2D>(tilePath);
+        // Keep one source pixel at two world units and let the background soften the seams.
+        _arenaFloor.Scale = Vector2.One * 2;
+        _arenaFloor.Size = new Vector2(1600, 1200);
         _arenaFloor.TextureFilter = TextureFilterEnum.Nearest;
-        _arenaFloor.Modulate = new Color(0.88f, 0.88f, 0.92f);
-        RenderingServer.SetDefaultClearColor(Color.FromHtml(bgHex));
+        _arenaFloor.Modulate = new Color(.95f, 1f, 1.22f, .22f);
+        RenderingServer.SetDefaultClearColor(terrainKey == "castle" ? new Color("22263a") : Color.FromHtml(bgHex));
         PopulateArenaProps(terrainKey);
     }
 
@@ -932,17 +931,11 @@ public partial class WorldController : Node2D
         if (SaveManager.Instance is not null)
         {
             var prev = SaveManager.Instance.CurrentSave;
-            var unlocked = prev.UnlockedRelicIds
-                .Concat(GameState.Instance?.EquippedRelics.Select(r => r.Id) ?? [])
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
             SaveManager.Instance.Save(prev with
             {
                 RunsCompleted = prev.RunsCompleted + 1,
                 BestWaveReached = Math.Max(prev.BestWaveReached, 4),
                 BossDioDefeated = true,
-                UnlockedRelicIds = unlocked,
             });
         }
 
@@ -1001,7 +994,7 @@ public partial class WorldController : Node2D
 
             if (_currentStage is not null)
             {
-                long expGain = gs.Progression.FieldExp(gs.Catalog, _currentStage);
+                long expGain = gs.Progression.FieldExp(gs.Catalog, _currentStage, _aliveEnemies + 1);
                 int goldGain = 18 + _currentStage.EntranceLevel * 4;
                 int lvs = gs.Progression.GrantRewards(gs.Catalog, expGain, goldGain);
                 gs.Progression.RecordEnemyKill(gs.Catalog, _currentStage.Id, isBossSummon: false);
@@ -1024,7 +1017,7 @@ public partial class WorldController : Node2D
                     else
                     {
                         // 아직 사냥 목표가 남았으면 추가 웨이브 소환
-                        SpawnFieldWave(_currentStage.EnemyRoles, Math.Max(_currentStage.EntranceLevel, gs.Progression.Level));
+                        SpawnFieldWave(gs.Progression.FieldWave(_currentStage), Math.Max(_currentStage.EntranceLevel, gs.Progression.Level));
                         RefreshCampaignHud();
                     }
                 }
@@ -1042,12 +1035,12 @@ public partial class WorldController : Node2D
         OpenRelicDraft();
     }
 
-    private void OpenRelicDraft()
+    private void OpenRelicDraft(bool starter = false)
     {
+        var gs = GameState.Instance!;
         _draftIndex++;
-        int seed = (GameState.Instance?.RunSeed ?? 20261213) + _draftIndex * 97;
-        var owned = GameState.Instance?.EquippedRelics.Select(r => r.Id) ?? [];
-        var offers = RelicDraftEngine.RollThreeChoices(owned, seed, 3);
+        int seed = gs.RunSeed + _draftIndex * 97;
+        var offers = RelicDraftEngine.RollThreeChoices(gs.UnlockedRelicIds, seed, equipped: gs.EquippedRelics, starter: starter);
         if (offers.Count > 0)
         {
             _relicDraft.ShowOffers(offers);
@@ -1060,12 +1053,13 @@ public partial class WorldController : Node2D
         var relic = RelicCatalog.FindById(relicId);
         if (relic is not null)
         {
-            GameState.Instance?.EquipRelic(relic);
+            GameState.Instance?.ClaimRelic(relic, _relicDraft.EquipOnClaim);
+            AudioManager.Instance?.PlaySaveStarChime();
+            _hud.ShowSynergyBanner(relic.Name, _relicDraft.EquipOnClaim ? relic.RuleSummary : "보관 완료 · 가방에서 유물을 교체할 수 있어요.");
         }
 
         if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
         {
-            GameState.Instance.SaveCampaignProgress();
             RefreshCampaignHud();
             if (_worldMenu.InChallenge) _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
             return;
@@ -1117,8 +1111,8 @@ public partial class WorldController : Node2D
 
     private void OnImpactRequested(int hitstopMs, double cameraTrauma, double flashAlpha)
     {
-        _camera.AddTrauma(cameraTrauma);
-        _flashAlpha = Mathf.Max(_flashAlpha, (float)flashAlpha);
+        _camera.AddTrauma(cameraTrauma, alreadyScaled: true);
+        _flashAlpha = Mathf.Max(_flashAlpha, Math.Min(0.26f, (float)flashAlpha));
 
         if (hitstopMs > 0)
         {
@@ -1274,8 +1268,11 @@ public partial class WorldController : Node2D
         ClearActiveMonsters();
         _cameraRig.SetBossFocus(null);
         _hud.HideBossBar();
+        _hud.ClearBanner();
         _worldMenu.ChallengeUnderway = _worldMenu.InChallenge = true;
         _player.Position = Vector2.Zero;
+        _player.Velocity = Vector2.Zero;
+        _cameraRig.ResetLimits();
         ApplyStageTerrain("castle", "#141824");
         gs.AdvanceWave(0, $"{title} · {_endgame.CurrentTier.Name}");
         RefreshCampaignHud();
@@ -1308,7 +1305,7 @@ public partial class WorldController : Node2D
         PrepareChallenge(gs, $"보스 러시 {_endgame.BossRushIndex + 1}/{gs.Catalog.Document.Bosses.Count}");
         _rush = target;
         SpawnStoryBoss(target, 12 + _endgame.BossRushIndex * 6);
-        _hud.ShowSynergyBanner(target.Name, "전조를 보고 회피한 뒤 반격하세요.");
+        RefreshCampaignHud();
     }
 
     private void TryCompleteChallenge(GameState gs)

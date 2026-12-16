@@ -82,11 +82,13 @@ public partial class TitleScreenController
     {
         float scale = Mathf.Max(Size.X / 1024, Size.Y / 571);
         _stage.Scale = Vector2.One * scale;
-        _stage.Position = (Size - new Vector2(1024, 571) * scale) * .5f;
+        Vector2 crop = (Size - new Vector2(1024, 571) * scale) * .5f;
+        // At 32:9 a centered crop cuts off the party's feet. Shift the landscape, not the logo.
+        crop.Y = Mathf.Min(crop.Y, Size.Y - 490 * scale);
+        _stage.Position = crop;
 
         // Keep the menu below the title while the landscape covers the viewport.
-        bool narrow = Size.X < Size.Y * 1.25f;
-        float center = narrow ? Size.X * .5f : Size.X * .276f;
+        float center = Mathf.Max(221, Size.X * .276f);
         float logoScale = Mathf.Min(scale, Mathf.Min((Size.Y - 405) / 232, Size.X * .44f / 388));
         float y = Mathf.Max(26, (Size.Y - 232 * logoScale - 320) * .5f);
         _logo.Position = new Vector2(center - 194 * logoScale, y);

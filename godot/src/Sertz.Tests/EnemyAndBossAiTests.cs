@@ -53,4 +53,25 @@ public sealed class EnemyAndBossAiTests
         Assert.True(p2.EnteredPhase2ThisTick);
         Assert.Equal(DioPhase.Phase2DarknessCrystal, p2.Phase);
     }
+
+    [Fact]
+    public void TelegraphEdges_RespectFacingAndSafeCenter()
+    {
+        Assert.True(AttackZone.Contains(TelegraphShape.DashLine, 210, -42, 42, 210));
+        Assert.False(AttackZone.Contains(TelegraphShape.DashLine, 211, 0, 42, 210));
+        Assert.False(AttackZone.Contains(TelegraphShape.DashLine, -1, 0, 42, 210));
+        Assert.False(AttackZone.Contains(TelegraphShape.DashLine, 80, 43, 42, 210));
+        Assert.False(AttackZone.Contains(TelegraphShape.Annulus, 77, 0, 210));
+        Assert.True(AttackZone.Contains(TelegraphShape.Annulus, 78, 0, 210));
+        Assert.True(AttackZone.Contains(TelegraphShape.AreaRing, 0, 165, 165));
+        Assert.False(AttackZone.Contains(TelegraphShape.AreaRing, 0, 166, 165));
+    }
+
+    [Fact]
+    public void Dio_WalkingIntoRangeDoesNotSkipAnAttack()
+    {
+        var boss = new BossDioAi();
+        boss.Tick(700, 1800, 1800, 550, 0);
+        Assert.Equal(DioPatternId.NobleSlash, boss.Tick(16, 1800, 1800, 80, 0).ActivePattern!.Id);
+    }
 }

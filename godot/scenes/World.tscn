@@ -17,6 +17,7 @@ offset_right = 1600.0
 offset_bottom = 1200.0
 texture = ExtResource("2_floor")
 stretch_mode = 1
+mouse_filter = 2
 
 [node name="TerrainLayer" type="TileMapLayer" parent="."]
 

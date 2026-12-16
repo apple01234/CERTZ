@@ -33,8 +33,9 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	remove_control_from_bottom_panel(dock)
-	dock.queue_free()
+	if is_instance_valid(dock):
+		remove_control_from_bottom_panel(dock)
+		dock.queue_free()
 
 
 func _handles(object) -> bool:
@@ -42,7 +43,8 @@ func _handles(object) -> bool:
 
 
 func _make_visible(visible) -> void:
-	button.visible = visible
+	if is_instance_valid(button):
+		button.visible = visible
 
 
 func _edit(object) -> void:

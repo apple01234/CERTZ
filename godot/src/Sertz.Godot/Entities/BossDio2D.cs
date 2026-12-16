@@ -103,7 +103,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             tick.TelegraphProgress01,
             (float)(tick.ActivePattern?.RadiusPx ?? 110.0),
             lockDir,
-            tick.IsCounterWindowOpen
+            tick.IsCounterWindowOpen, (float)(tick.ActivePattern?.RangePx ?? 0), fanHalf: 2
         );
 
         if (tick.ExecutedAttack && tick.ActivePattern is not null && CombatPath.Clear(this, player.GlobalPosition))
@@ -169,7 +169,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
                 var proj = new Projectile2D
                 {
                     GlobalPosition = GlobalPosition,
-                    Velocity = lockDir.Rotated(i * 0.25f) * 320f,
+                    Velocity = lockDir.Rotated(i * AttackZone.ProjectileSpacing) * 320f,
                     Damage = dmg,
                     CoreColor = new Color(0.85f, 0.22f, 0.45f),
                 };
@@ -178,8 +178,8 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             return;
         }
 
-        float hitRadius = (float)pattern.RadiusPx + 36f;
-        if (player.GlobalPosition.DistanceTo(GlobalPosition) <= hitRadius)
+        var delta = player.GlobalPosition - GlobalPosition;
+        if (AttackZone.Contains(pattern.Shape, lockDir.Dot(delta), lockDir.Cross(delta), pattern.RadiusPx, pattern.RangePx))
         {
             player.ReceiveThreat(dmg, lockDir * 260f, this);
         }

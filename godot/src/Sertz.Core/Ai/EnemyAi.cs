@@ -29,6 +29,27 @@ public enum TelegraphShape
     DashLine,
     ProjectileFan,
     AreaRing,
+    Annulus,
+}
+
+// Distances are measured from the attack origin in the locked direction.
+// The preview and hit test use the same dimensions, including safe inner space.
+public static class AttackZone
+{
+    public const float RingSafeRadius = 78f;
+    public const float ProjectileSpacing = 0.24f;
+
+    public static bool Contains(TelegraphShape shape, double forward, double lateral, double radius, double length = 0)
+    {
+        double distanceSquared = forward * forward + lateral * lateral;
+        return shape switch
+        {
+            TelegraphShape.DashLine => forward >= 0 && forward <= length && Math.Abs(lateral) <= radius,
+            TelegraphShape.AreaRing => distanceSquared <= radius * radius,
+            TelegraphShape.Annulus => distanceSquared >= RingSafeRadius * RingSafeRadius && distanceSquared <= radius * radius,
+            _ => false
+        };
+    }
 }
 
 public sealed record EnemySpec(

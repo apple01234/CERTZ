@@ -2,11 +2,28 @@ extends Node
 ## SERTZ QA/Dev Console Bridge for LimboConsole (` 키로 열기)
 
 func _ready() -> void:
+	# A checkout can be run without toggling the editor plugin that installs these.
+	_bind_missing("limbo_console_toggle", KEY_QUOTELEFT)
+	_bind_missing("limbo_auto_complete_reverse", KEY_TAB, true)
+	_bind_missing("limbo_console_search_history", KEY_R, false, true)
 	call_deferred("_register_commands")
+
+func _bind_missing(action: StringName, code: Key, shift := false, ctrl := false) -> void:
+	if InputMap.has_action(action):
+		return
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	InputMap.add_action(action)
+	InputMap.action_add_event(action, event)
 
 func _register_commands() -> void:
 	var console := get_node_or_null("/root/LimboConsole")
 	if console == null or not console.has_method("register_command"):
+		return
+	if not OS.is_debug_build():
+		console.set_process_input(false)
 		return
 	console.register_command(_cmd_heal, "sertz_heal", "하루 체력·검기·공명을 즉시 완충합니다.")
 	console.register_command(_cmd_status, "sertz_status", "현재 FPS, 노드 수, 활성 보스/플레이어 상태를 출력합니다.")

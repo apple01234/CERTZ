@@ -6454,3 +6454,16 @@ Work Log:
 - Android 버전을 0.5.14-godot48(코드 14)로 지정하고 AntialiasedLine2DTexture 자동 로드를 등록했다. Android 내보내기에서 게임이 참조하지 않는 샘플 타일셋, 이전 경로의 스프라이트 프레임과 에디터 전용 리소스를 제외했다.
 - Godot 4.8 .NET, SDK 10.0.405에서 Release 테스트 32개, SERTZ_PLAY_OK, Story route PASS(10,020틱)를 확인했다. ARM64 Release APK를 로컬 테스트 키로 서명하고 v2/v3 서명, zipalign, ZIP 무결성, 패키지 ID와 버전을 검증했다.
 - 전투 상태 전환과 Beehave 디버거 로그, 내보내기 중 대화 편집기 UID 및 종료 시 리소스 오류가 남는다. Android 실기기 실행은 미검증이다.
+
+## Task — SERTZ v6.0 Final (Godot 4.8 .NET + C# + GDScript + C++)
+
+- 전투 상태 전환(`BossStateChartBridge`, `PlayerStateChartBridge`) `../../` 형제 경로를 수정해 `StateChart` 전이 오류를 제거했다.
+- `Beehave` 헤드리스 디버거 로그(`EngineDebugger.is_active()`), `dialogue_manager` 깨진 UID(`res://addons/dialogue_manager/assets/cue.svg`), `GD-Sync` 시그널/널 참조, 미사용 `yggdrasil` 파싱 오류(`.gdignore`) 및 종료 시 `AudioManager.StopAll()` 리소스 정리를 적용했다.
+- Android 내보내기 버전을 `0.6.0-godot48`(versionCode 15)로 갱신했다.
+- `.NET 10.0.405` Release/Debug 빌드 0 오류, `Sertz.Tests` 32/32 통과, Godot 4.8 `play-smoke.gd` 풀 플레이스루 `SERTZ_PLAY_OK` 및 에디터 스크립트/파싱 오류 0건을 확인했다.
+
+## Task — 2026-12-16 전투·UI 품질 개선 및 PC 전체 화면 기본화
+
+- 전투 입력 버퍼·저스트 회피·일섬 선행 조건·다중 대상 상태이상·유물 3칸 보관/교체 및 상점/가방/전직/도전 UI(`ItemArt`, `CombatRoute`)를 반영했다.
+- PC 전용 설정/일시정지 메뉴(`DesktopMenu`), 마우스 좌/우클릭 전투·채팅 입력 격리·단축키(`O/B/I/L/K/U/M/Esc/F1/F11`), 하단 도크 `설정` 버튼(`PauseRequested`)을 연결하고 기본 창 모드를 전체 화면(`window/size/mode=3`)으로 설정했다.
+- `dotnet build` Debug/Release 0 오류, `Sertz.Tests` 65/65 통과, Godot 4.8 `play-desktop.gd`(`SERTZ_DESKTOP_OK`, 1920×1080 전체 화면), `CombatRoute`(`COMBAT_PASS`), `play-smoke.gd`(`SERTZ_PLAY_OK`), `StoryRoute`(9,558틱 `PASS`)를 확인했다.

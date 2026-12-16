@@ -151,14 +151,38 @@ public sealed class CharacterProgression
 
     public bool MarkCutsceneSeen(string cutsceneId) => SeenCutscenes.Add(cutsceneId);
 
-    public long FieldExp(WorldCatalog catalog, StageDefinition stage)
+    // Each kill advances all active hunt/collection goals. Spawn only the largest remaining quota.
+    public IReadOnlyList<string> FieldWave(StageDefinition stage)
+    {
+        var roles = stage.EnemyRoles;
+        if (roles.Count == 0) return [];
+        int remaining = -1, kills = 0;
+        foreach (var quest in stage.Quests)
+        {
+            if (quest.Type is not ("hunt" or "collect") || quest.Id == "14-hw-sword") continue;
+            string key = QuestPairKey(stage.Id, quest.Id);
+            int progress = _questProgress.GetValueOrDefault(key);
+            kills = Math.Max(kills, progress);
+            remaining = Math.Max(remaining, CompletedQuestKeys.Contains(key) ? 0 : Math.Max(1, quest.ActionNeed) - progress);
+        }
+        if (remaining < 0) return roles;
+        int start = kills / roles.Count;
+        return Enumerable.Range(0, Math.Min(remaining, roles.Count)).Select(i => roles[(i + start) % roles.Count]).ToArray();
+    }
+
+    public long FieldExp(WorldCatalog catalog, StageDefinition stage, int enemiesLeft)
     {
         long basic = 22 + stage.EntranceLevel * 8;
-        // The imported level gates all have entrance level 1. Earn at least one level
-        // per normal wave only while below this room's required level.
-        if (!stage.Quests.Any(q => q.Type == "level" && Level < q.ActionNeed)) return basic;
-        int count = Math.Max(1, stage.EnemyRoles.Count);
-        return Math.Max(basic, (catalog.ExpRequiredForLevel(Level) + count - 1) / count);
+        // Divide the exact outstanding XP across this wave, only at a local level gate.
+        if (stage.Id != CurrentStageId) return basic;
+        int goal = Level;
+        foreach (var quest in stage.Quests)
+            if (quest.Type == "level") goal = Math.Max(goal, Math.Min(220, quest.ActionNeed));
+        if (goal == Level) return basic;
+        long gap = -Exp;
+        for (int level = Level; level < goal; level++) gap += catalog.ExpRequiredForLevel(level);
+        int count = Math.Max(1, enemiesLeft);
+        return Math.Max(basic, (gap + count - 1) / count);
     }
 
     public int GrantRewards(WorldCatalog catalog, long expGain, int goldGain)

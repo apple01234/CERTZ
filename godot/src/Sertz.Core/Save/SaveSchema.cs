@@ -110,6 +110,8 @@ public static class SertzSaveStore
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new SaveLoadResult(false, null, "세이브 본문은 JSON 객체여야 합니다.", false);
 
             // 새 리메이크 엔벨로프 형식 검사
             if (root.TryGetProperty("checksumSha256", out _) && root.TryGetProperty("payload", out _))
@@ -150,6 +152,13 @@ public static class SertzSaveStore
 
     public static SaveLoadResult ImportFromLegacyWebSave(JsonElement root)
     {
+        if (root.ValueKind != JsonValueKind.Object
+            || root.TryGetProperty("stage", out var location) && location.ValueKind != JsonValueKind.String
+            || root.TryGetProperty("lv", out var level) && (level.ValueKind != JsonValueKind.Number || !level.TryGetInt32(out _))
+            || root.TryGetProperty("gold", out var money) && (money.ValueKind != JsonValueKind.Number || !money.TryGetInt32(out _))
+            || root.TryGetProperty("exp", out var xp) && (xp.ValueKind != JsonValueKind.Number || !xp.TryGetInt64(out _)))
+            return new SaveLoadResult(false, null, "이전 저장 데이터 형식 오류", false);
+
         bool cleared = root.TryGetProperty("cleared", out var c) && c.ValueKind == JsonValueKind.True;
         bool youngPrincessCleared = root.TryGetProperty("youngPrincessCleared", out var yp) && yp.ValueKind == JsonValueKind.True;
         int lv = root.TryGetProperty("lv", out var lvEl) && lvEl.TryGetInt32(out int parsedLv) ? Math.Clamp(parsedLv, 1, 220) : 1;

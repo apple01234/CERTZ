@@ -5,17 +5,13 @@ using Sertz.Core.World;
 namespace Sertz.Godot.World;
 
 /// <summary>
-/// 언더테일 감성의 시각 분위기·파티클·지역 타이틀 카드·기억의 별/메아리 꽃 문구 컨트롤러.
+/// 언더테일 감성의 시각 분위기·파티클·기억의 별/메아리 꽃 문구 컨트롤러.
 /// </summary>
 public partial class StoryAtmosphere : CanvasLayer
 {
     private ColorRect _vignette = null!;
     private ShaderMaterial _vignetteMat = null!;
     private CpuParticles2D _particles = null!;
-    private PanelContainer _titleCard = null!;
-    private Label _titleLabel = null!;
-    private Label _subtitleLabel = null!;
-    private Tween? _cardTween;
 
     public override void _Ready()
     {
@@ -58,55 +54,6 @@ public partial class StoryAtmosphere : CanvasLayer
         _particles.ColorRamp = ramp;
         AddChild(_particles);
 
-        // Fantasy Action RPG zone title banner
-        var cardStyle = new StyleBoxFlat
-        {
-            BgColor = new Color(0.055f, 0.065f, 0.13f, 0.90f),
-            BorderColor = new Color("d8b26a"),
-            ShadowColor = new Color(0f, 0f, 0f, 0.45f),
-            ShadowSize = 10,
-        };
-        cardStyle.SetBorderWidthAll(2);
-        cardStyle.SetCornerRadiusAll(8);
-        cardStyle.ContentMarginLeft = 26;
-        cardStyle.ContentMarginRight = 26;
-        cardStyle.ContentMarginTop = 10;
-        cardStyle.ContentMarginBottom = 10;
-
-        _titleCard = new PanelContainer
-        {
-            Name = "RoomTitleCard",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Modulate = new Color(1, 1, 1, 0),
-        };
-        _titleCard.AddThemeStyleboxOverride("panel", cardStyle);
-        _titleCard.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
-        _titleCard.OffsetTop = 26;
-        _titleCard.OffsetLeft = -240;
-        _titleCard.OffsetRight = 240;
-
-        var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        box.AddThemeConstantOverride("separation", 2);
-        _titleLabel = new Label
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        _titleLabel.AddThemeFontSizeOverride("font_size", 20);
-        _titleLabel.AddThemeColorOverride("font_color", new Color("fff3c4"));
-
-        _subtitleLabel = new Label
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        _subtitleLabel.AddThemeFontSizeOverride("font_size", 14);
-        _subtitleLabel.AddThemeColorOverride("font_color", new Color("d6d8ea"));
-
-        box.AddChild(_titleLabel);
-        box.AddChild(_subtitleLabel);
-        _titleCard.AddChild(box);
-        AddChild(_titleCard);
     }
 
     public static string ResolveMood(StageDefinition stage)
@@ -148,7 +95,7 @@ public partial class StoryAtmosphere : CanvasLayer
         };
     }
 
-    public void ApplyMood(string mood, string title, string subtitle)
+    public void ApplyMood(string mood)
     {
         switch (mood)
         {
@@ -189,7 +136,6 @@ public partial class StoryAtmosphere : CanvasLayer
                 break;
         }
 
-        ShowTitleCard(title, subtitle);
     }
 
     private void SetVignette(Color tint, Color warmth, float strength, float pulse)
@@ -207,19 +153,6 @@ public partial class StoryAtmosphere : CanvasLayer
         _particles.Gravity = gravity;
         _particles.ScaleAmountMin = minScale;
         _particles.ScaleAmountMax = maxScale;
-    }
-
-    private void ShowTitleCard(string title, string subtitle)
-    {
-        _cardTween?.Kill();
-        _titleLabel.Text = $"✦  {title}  ✦";
-        _subtitleLabel.Text = string.IsNullOrWhiteSpace(subtitle) ? "라일락의 기억을 따라 걷는 길" : subtitle;
-        _titleCard.Modulate = new Color(1, 1, 1, 0);
-
-        _cardTween = CreateTween().SetPauseMode(Tween.TweenPauseMode.Process);
-        _cardTween.TweenProperty(_titleCard, "modulate:a", 1.0f, 0.45f);
-        _cardTween.TweenInterval(2.4f);
-        _cardTween.TweenProperty(_titleCard, "modulate:a", 0.0f, 0.65f);
     }
 
     public static IReadOnlyList<DialogueLine> BuildSaveStarLines(StageDefinition stage)

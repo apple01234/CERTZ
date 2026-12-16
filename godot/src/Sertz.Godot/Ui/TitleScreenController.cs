@@ -5,9 +5,6 @@ namespace Sertz.Godot.Ui;
 
 public partial class TitleScreenController : Control
 {
-    private HSlider _shake = null!, _flash = null!;
-    private CheckButton _hitstop = null!;
-
     public override void _Ready()
     {
         var menu = GetNode<PanelContainer>("Menu");
@@ -19,11 +16,8 @@ public partial class TitleScreenController : Control
         var settings = options.GetNode<Button>("Footer/Settings");
         var quit = options.GetNode<Button>("Footer/Quit");
         var confirm = GetNode<ConfirmationDialog>("Overwrite");
-        var dialog = GetNode<AcceptDialog>("Settings");
-        var grid = dialog.GetNode<GridContainer>("Details/Grid");
-        _shake = grid.GetNode<HSlider>("ShakeSlider");
-        _flash = grid.GetNode<HSlider>("FlashSlider");
-        _hitstop = grid.GetNode<CheckButton>("HitstopToggle");
+        var desktop = new DesktopMenu { Name = "DesktopMenu", IsTitle = true };
+        AddChild(desktop);
 
         var save = SaveManager.Instance!.CurrentSave;
         bool hasSave = SaveManager.Instance.HasExistingSave();
@@ -61,22 +55,7 @@ public partial class TitleScreenController : Control
             EnterWorld();
         };
         quit.Pressed += () => GetTree().Quit();
-        settings.Pressed += () => dialog.PopupCentered(new Vector2I(540, 356));
-
-        // Restore before connecting signals. Opening the title must never write a save.
-        _shake.Value = save.ScreenShakeScale * 100;
-        _flash.Value = save.FlashIntensityScale * 100;
-        _hitstop.ButtonPressed = save.HitstopEnabled;
-        void ShowLevels()
-        {
-            grid.GetNode<Label>("ShakeLabel").Text = $"화면 흔들림   {_shake.Value}%";
-            grid.GetNode<Label>("FlashLabel").Text = $"피격 · 시너지 섬광   {_flash.Value}%";
-        }
-        ShowLevels();
-        _shake.ValueChanged += _ => ShowLevels();
-        _flash.ValueChanged += _ => ShowLevels();
-        dialog.Confirmed += ApplyAccessibility;
-        dialog.Canceled += ApplyAccessibility;
+        settings.Pressed += desktop.Open;
 
         AccessibilityName = "하루는 웨폰마스터가 되었다.";
         Poster();
@@ -102,16 +81,6 @@ public partial class TitleScreenController : Control
         button.AddThemeStyleboxOverride("focus", Skin("ffffff08", "ffe5a4"));
         button.AddThemeColorOverride("font_color", new Color("fff1d6"));
         button.AddThemeFontSizeOverride("font_size", primary ? 23 : size);
-    }
-
-    private void ApplyAccessibility()
-    {
-        var save = SaveManager.Instance!.CurrentSave;
-        double shake = _shake.Value / 100, flash = _flash.Value / 100;
-        bool hitstop = _hitstop.ButtonPressed;
-        if (shake == save.ScreenShakeScale && flash == save.FlashIntensityScale && hitstop == save.HitstopEnabled) return;
-        AccessibilitySettings.Instance?.Apply(shake, flash, hitstop);
-        SaveManager.Instance.Save(save with { ScreenShakeScale = shake, FlashIntensityScale = flash, HitstopEnabled = hitstop });
     }
 
     private void StartCampaign()

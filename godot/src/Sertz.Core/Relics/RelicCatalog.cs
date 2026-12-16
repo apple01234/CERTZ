@@ -46,6 +46,8 @@ public sealed record RelicDefinition(
     bool BasicComboAppliesBleed = false,
     bool DashAppliesShock = false,
     bool PerfectDodgeGrantsShield = false,
+    double MarkedMultiplier = 1.0,
+    double DodgeCounterMultiplier = 1.0,
     bool ChillOnComboFinisher = false
 );
 
@@ -66,8 +68,22 @@ public sealed record RelicBuildProfile(
     bool PerfectDodgeGrantsShield,
     bool ChillOnComboFinisher,
     IReadOnlyDictionary<RelicTag, int> TagCounts,
-    IReadOnlyList<string> ActiveSynergyNotes
-);
+    IReadOnlyList<string> ActiveSynergyNotes,
+    double MarkedMultiplier,
+    double DodgeCounterMultiplier
+)
+{
+    public int MaxHealth(int baseHp) => Math.Max(80, (int)Math.Round(baseHp * MaxHpMultiplier));
+
+    public double DamageAgainst(IReadOnlyList<ActiveStatus> beforeHit, bool afterPerfectDodge)
+    {
+        double mult = MultiplicativeDamage;
+        if (afterPerfectDodge) mult *= DodgeCounterMultiplier;
+        if (MarkedMultiplier != 1 && beforeHit.Any(s => s.Key == StatusKey.Mark && s.Stacks > 0 && s.RemainingMs > 0))
+            mult *= MarkedMultiplier;
+        return Math.Min(DamageModel.MaxRelicMultiplicative, mult);
+    }
+}
 
 public static class RelicCatalog
 {
@@ -78,7 +94,7 @@ public static class RelicCatalog
             Name: "혈액 순환의 서약",
             Rarity: RelicRarity.Oath,
             Tags: [RelicTag.Bleed, RelicTag.Mark],
-            RuleSummary: "혈액 폭발 후에도 출혈 1스택이 남아 즉시 재기폭할 수 있으며 시너지 피해 ×1.30.",
+            RuleSummary: "출혈을 쓰는 기폭 후에도 출혈 1스택 유지. 시너지 피해 ×1.30.",
             TradeoffSummary: "최대 체력이 15% 감소한다.",
             SynergyPowerMult: 1.30,
             MaxHpMultiplier: 0.85,
@@ -171,7 +187,7 @@ public static class RelicCatalog
             Tags: [RelicTag.Mark, RelicTag.GlassCannon],
             RuleSummary: "치명타 피해가 +60% 뛰고 낙인 기반 최종 피해가 ×1.30 증폭된다.",
             TradeoffSummary: "최대 체력이 22% 감소한다.",
-            MultiplicativeDamage: 1.30,
+            MarkedMultiplier: 1.30,
             MaxHpMultiplier: 0.78,
             CritDamageBonus: 0.60
         ),
@@ -192,9 +208,9 @@ public static class RelicCatalog
             Name: "거울 발걸음의 서약",
             Rarity: RelicRarity.Resonant,
             Tags: [RelicTag.Dodge, RelicTag.GlassCannon],
-            RuleSummary: "저스트 회피 판정 +80ms, 회피 직후 반격 피해가 ×1.35로 증폭된다.",
+            RuleSummary: "저스트 회피 판정 +80ms, 성공 시 보호막을 얻고 2.4초간 반격 피해 ×1.35.",
             TradeoffSummary: "최대 체력이 25% 감소한다.",
-            MultiplicativeDamage: 1.35,
+            DodgeCounterMultiplier: 1.35,
             MaxHpMultiplier: 0.75,
             ExtraPerfectDodgeWindowMs: 80,
             PerfectDodgeGrantsShield: true
@@ -334,7 +350,9 @@ public static class RelicCatalog
             PerfectDodgeGrantsShield: dodgeShield,
             ChillOnComboFinisher: chillFinisher,
             TagCounts: tagCounts,
-            ActiveSynergyNotes: notes
+            ActiveSynergyNotes: notes,
+            MarkedMultiplier: list.Aggregate(1.0, (m, r) => m * r.MarkedMultiplier),
+            DodgeCounterMultiplier: list.Aggregate(1.0, (m, r) => m * r.DodgeCounterMultiplier)
         );
     }
 

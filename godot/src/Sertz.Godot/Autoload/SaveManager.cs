@@ -56,28 +56,31 @@ public partial class SaveManager : Node
         var updated = payload with { SavedAtUtc = DateTimeOffset.UtcNow };
         string serialized = SertzSaveStore.SerializeWithIntegrity(updated);
 
-        if (!recovering && global::Godot.FileAccess.FileExists(SavePath))
+        try
         {
-            using var prev = global::Godot.FileAccess.Open(SavePath, global::Godot.FileAccess.ModeFlags.Read);
-            if (prev is not null)
+            // Never truncate the live file, and never rotate a corrupt primary into the backup.
+            string primary = ProjectSettings.GlobalizePath(SavePath);
+            string backup = ProjectSettings.GlobalizePath(BackupPath);
+            string temp = primary + ".tmp";
+            System.IO.File.WriteAllText(temp, serialized);
+            if (!recovering && System.IO.File.Exists(primary))
             {
-                using var bak = global::Godot.FileAccess.Open(BackupPath, global::Godot.FileAccess.ModeFlags.Write);
-                bak?.StoreString(prev.GetAsText());
+                string previous = System.IO.File.ReadAllText(primary);
+                if (SertzSaveStore.DeserializeAndVerify(previous).Succeeded)
+                {
+                    System.IO.File.WriteAllText(backup + ".tmp", previous);
+                    System.IO.File.Move(backup + ".tmp", backup, overwrite: true);
+                }
             }
+            System.IO.File.Move(temp, primary, overwrite: true);
+            CurrentSave = updated;
+            return true;
         }
-
-        using var file = global::Godot.FileAccess.Open(SavePath, global::Godot.FileAccess.ModeFlags.Write);
-        if (file is null)
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
-            GD.PushError($"[SaveManager] 세이브 파일 쓰기 실패: {SavePath}");
+            GD.PushError($"[SaveManager] 저장하지 못했습니다. {ex.Message}");
             return false;
         }
-
-        file.StoreString(serialized);
-        file.Flush();
-        if (file.GetError() != Error.Ok) return false;
-        CurrentSave = updated;
-        return true;
     }
 
     private static SaveLoadResult TryRead(string path)

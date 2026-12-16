@@ -94,6 +94,7 @@ public partial class StoryWorld : Node2D
             layer.TileSet = tiles;
             if (layer.Material is null && grade is not null) layer.Material = grade;
             layer.SelfModulate = name == "Border" && !data.WaterAnim ? light.Darkened(stone ? .29f : .14f) : light;
+            if (!stone) layer.SelfModulate *= new Color(1f, .88f, .98f);
             layer.Scale = _cell / (4 * 16);
             layer.ZIndex = depth;
             layer.TextureFilter = TextureFilterEnum.Nearest;
@@ -103,9 +104,29 @@ public partial class StoryWorld : Node2D
             {
                 int tileId = cells[i];
                 if (tileId < 0) continue;
+                // Overworld atlas. Keep the coast, cliff lips, path edges and collision mask intact.
+                // Use the solid grass swatch between tufts instead of tiling the same speckles.
+                if (!stone)
+                {
+                    int x = i % stride, y = i / stride;
+                    uint hash = unchecked((uint)(x * 73856093 ^ y * 19349663));
+                    if (name == "Detail" && tileId is 320 or 321 && hash % 3 != 0) continue;
+                    if (tileId is 0 or 365 or 405 && hash % 5 != 0) tileId = 1177;
+                }
                 var uv = new Vector2I(tileId % columns, tileId / columns);
                 if (!atlas.HasTile(uv)) atlas.CreateTile(uv);
                 layer.SetCell(new(i % stride, i / stride), 0, uv);
+            }
+            if (name == "Border" && data.WaterAnim)
+            {
+                // Extend water beyond the camera bounds during interpolation at the cliff.
+                var sea = new Vector2I(3, 7);
+                if (!atlas.HasTile(sea)) atlas.CreateTile(sea);
+                int height = data.Rows * 4;
+                for (int y = -10; y < height + 10; y++)
+                for (int x = -16; x < stride + 16; x++)
+                    if (x < 0 || x >= stride || y < 0 || y >= height)
+                        layer.SetCell(new(x, y), 0, sea);
             }
         }
         Layer("Border", data.Border, -10);

@@ -207,7 +207,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             decision.TelegraphProgress01,
             (float)Ai.Spec.AreaRadiusPx,
             lockDir,
-            decision.State == EnemyState.Recover
+            decision.State == EnemyState.Recover, (float)Ai.Spec.AttackTriggerRange
         );
 
         if (decision.ExecutedAttack && CombatPath.Clear(this, player.GlobalPosition))
@@ -303,7 +303,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
                 var proj = new Projectile2D
                 {
                     GlobalPosition = GlobalPosition,
-                    Velocity = lockDir.Rotated(i * 0.28f) * 290f,
+                    Velocity = lockDir.Rotated(i * AttackZone.ProjectileSpacing) * 290f,
                     Damage = dmg,
                     CoreColor = new Color(0.55f, 0.90f, 0.45f),
                 };
@@ -312,8 +312,9 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             return;
         }
 
-        float hitRadius = Archetype == EnemyArchetype.CursedWarden ? (float)Ai.Spec.AreaRadiusPx : 78f;
-        if (player.GlobalPosition.DistanceTo(GlobalPosition) <= hitRadius)
+        var delta = player.GlobalPosition - GlobalPosition;
+        if (AttackZone.Contains(Ai.Spec.TelegraphShape, lockDir.Dot(delta), lockDir.Cross(delta),
+            Ai.Spec.AreaRadiusPx, Ai.Spec.AttackTriggerRange))
         {
             player.ReceiveThreat(dmg, lockDir * 190f, this);
         }

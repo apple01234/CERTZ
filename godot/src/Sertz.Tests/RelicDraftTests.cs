@@ -1,4 +1,5 @@
 using Sertz.Core.Relics;
+using Sertz.Core.Save;
 using Xunit;
 
 namespace Sertz.Tests;
@@ -41,5 +42,69 @@ public sealed class RelicDraftTests
         Assert.Equal(3, offers.Count);
         Assert.Equal(3, offers.Select(o => o.Relic.Id).Distinct().Count());
         Assert.DoesNotContain(offers, o => owned.Contains(o.Relic.Id));
+    }
+
+    [Fact]
+    public void FirstLesson_OffersComboDodgeOrFinisherOnlyWhenCollectionIsEmpty()
+    {
+        var first = RelicDraftEngine.RollThreeChoices([], 42, starter: true);
+        Assert.Collection(first,
+            card => Assert.True(card.Relic.BasicComboAppliesBleed),
+            card => Assert.True(card.Relic.PerfectDodgeGrantsShield),
+            card => Assert.True(card.Relic.ChillOnComboFinisher));
+        string owned = first[0].Relic.Id;
+        var later = RelicDraftEngine.RollThreeChoices([owned], 42, starter: true);
+        Assert.DoesNotContain(later, card => card.Relic.Id == owned);
+    }
+
+    [Fact]
+    public void StoredRelics_AreExcludedButDoNotContributeSynergy()
+    {
+        var held = RelicCatalog.FindById("oath_crimson_circulation")!;
+        var remaining = RelicCatalog.FindById("oath_serrated_ancient_edge")!;
+        var owned = RelicCatalog.All.Select(r => r.Id).Where(id => id != remaining.Id).ToList();
+        var stored = Assert.Single(RelicDraftEngine.RollThreeChoices(owned, 9, equipped: []));
+        Assert.Equal(remaining, stored.Relic);
+        Assert.False(stored.MatchesCurrentSynergy);
+        var active = Assert.Single(RelicDraftEngine.RollThreeChoices(owned, 9, equipped: [held]));
+        Assert.Equal(RelicTag.Bleed, Assert.Single(active.MatchedTags));
+        Assert.Empty(RelicDraftEngine.RollThreeChoices(owned.Append(remaining.Id), 9));
+    }
+
+    [Fact]
+    public void ThreeSlots_AllowStorageAndSwappingWithoutLosingUnlocks()
+    {
+        var loadout = new RelicLoadout();
+        var items = RelicCatalog.All;
+        Assert.False(loadout.Toggle(items[0]));
+        Assert.True(loadout.Claim(items[0], equip: false));
+        Assert.Empty(loadout.Equipped);
+        Assert.False(loadout.Claim(items[0], equip: true));
+        foreach (var r in items.Skip(1).Take(4)) Assert.True(loadout.Claim(r, equip: true));
+        Assert.Equal(3, loadout.Equipped.Count);
+        Assert.False(loadout.Toggle(items[4]));
+        Assert.True(loadout.Toggle(items[1]));
+        Assert.True(loadout.Toggle(items[4]));
+        Assert.Contains(items[4], loadout.Equipped);
+        Assert.Equal(5, loadout.UnlockedIds.Count);
+        loadout.Restore([], []);
+        Assert.Empty(loadout.UnlockedIds);
+        Assert.Empty(loadout.Equipped);
+    }
+
+    [Fact]
+    public void SaveRoundTrip_PreservesLegacyOverfillAndExplicitEmptySlots()
+    {
+        var ids = RelicCatalog.All.Take(7).Select(r => r.Id).ToList();
+        var loadout = new RelicLoadout();
+        var save = new SertzSavePayload { UnlockedRelicIds = ids };
+        foreach (var equipped in new List<string>?[] { null, ids, [] })
+        {
+            string json = SertzSaveStore.SerializeWithIntegrity(save with { EquippedRelicIds = equipped });
+            var payload = SertzSaveStore.DeserializeAndVerify(json).Payload!;
+            loadout.Restore(payload.UnlockedRelicIds, payload.EquippedRelicIds);
+            Assert.Equal(equipped ?? ids.Take(6).ToList(), loadout.Equipped.Select(r => r.Id));
+            Assert.True(loadout.UnlockedIds.SetEquals(ids));
+        }
     }
 }

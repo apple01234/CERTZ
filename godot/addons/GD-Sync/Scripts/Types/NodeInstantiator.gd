@@ -112,7 +112,7 @@ func _ready() -> void:
 	elif spawn_type == SPAWN_TYPE.NODE_PATH:
 		target = get_node(target_location)
 	
-	target_path = str(target.get_path())
+	target_path = str(target.get_path()) if target != null else ""
 	
 	if replicate_settings == null:
 		replicate_settings = [
@@ -120,7 +120,7 @@ func _ready() -> void:
 			sync_starting_changes,
 			excluded_properties,
 			scene.resource_path if scene != null else null,
-			target.get_path(),
+			target.get_path() if target != null else NodePath(),
 			{}
 		]
 

@@ -10,6 +10,7 @@ namespace Sertz.Godot.Ui;
 public partial class MmoChatBox : Control
 {
     public event Action<string>? LocalChatSent;
+    public event Action<bool>? TypingChanged;
 
     private RichTextLabel _log = null!;
     private PanelContainer _panel = null!;
@@ -24,8 +25,8 @@ public partial class MmoChatBox : Control
         SetAnchorsPreset(LayoutPreset.BottomLeft);
         OffsetLeft = 14;
         OffsetRight = 352;
-        OffsetTop = -422;
-        OffsetBottom = -246;
+        OffsetTop = -242;
+        OffsetBottom = -66;
 
         var boxStyle = new StyleBoxFlat
         {
@@ -44,7 +45,7 @@ public partial class MmoChatBox : Control
         panel.AddThemeStyleboxOverride("panel", boxStyle);
         AddChild(panel);
         panel.Hide();
-        var toggle = new Button { Text = "채팅", Position = new Vector2(0, 182), Size = new Vector2(96, 46), FocusMode = FocusModeEnum.None };
+        var toggle = new Button { Text = "채팅  Enter", Position = new Vector2(0, 190), Size = new Vector2(108, 36), FocusMode = FocusModeEnum.None };
         CombatHudController.StyleRpgButton(toggle, new Color("171d35"), new Color("9b875c"));
         AddChild(toggle);
         toggle.Pressed += () =>
@@ -52,7 +53,7 @@ public partial class MmoChatBox : Control
             if (panel.Visible) { CloseInput(); panel.Hide(); }
             else OpenInput();
         };
-        panel.VisibilityChanged += () => toggle.Text = panel.Visible ? "접기" : "채팅";
+        panel.VisibilityChanged += () => toggle.Text = panel.Visible ? "접기  Esc" : "채팅  Enter";
 
         var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         vbox.AddThemeConstantOverride("separation", 4);
@@ -112,15 +113,18 @@ public partial class MmoChatBox : Control
         _input.Visible = true;
         _input.Text = "";
         _input.GrabFocus();
+        TypingChanged?.Invoke(true);
     }
 
     public void CloseInput()
     {
         _input.ReleaseFocus();
         _input.Visible = false;
+        _panel.Hide();
+        TypingChanged?.Invoke(false);
     }
 
-    public override void _UnhandledInput(InputEvent @event)
+    public override void _Input(InputEvent @event)
     {
         if (!_input.Visible) return;
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })

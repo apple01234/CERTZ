@@ -207,4 +207,35 @@ public partial class AudioManager : Node
     {
         PlayUiSfx("res://assets/audio/sfx_save_star.ogg", volumeDb: -6f, pitch: 1f);
     }
+
+    public void StopAll()
+    {
+        _currentBgmPath = "";
+        _fadeTween?.Kill();
+        if (IsInstanceValid(_soundManagerNode) && _soundManagerNode!.IsInsideTree())
+        {
+            if (_soundManagerNode.HasMethod("stop_music"))
+                _soundManagerNode.Call("stop_music", 0.0f);
+            foreach (var child in _soundManagerNode.FindChildren("*", "AudioStreamPlayer", true, false))
+            {
+                if (child is AudioStreamPlayer asp)
+                {
+                    asp.Stop();
+                    asp.Stream = null;
+                }
+            }
+        }
+        if (_bgmA is not null) { _bgmA.Stop(); _bgmA.Stream = null; }
+        if (_bgmB is not null) { _bgmB.Stop(); _bgmB.Stream = null; }
+        foreach (var p in _sfxPool)
+        {
+            p.Stop();
+            p.Stream = null;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        StopAll();
+    }
 }

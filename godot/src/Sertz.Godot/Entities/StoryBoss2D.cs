@@ -142,15 +142,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
-        var shape = tick.State == StoryBossState.Telegraph
-            ? (tick.Pattern switch
-            {
-                StoryBossPattern.Charge => TelegraphShape.DashLine,
-                StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => TelegraphShape.ProjectileFan,
-                _ => TelegraphShape.AreaRing,
-            })
-            : TelegraphShape.None;
-        _telegraph.UpdateTelegraph(shape, tick.TelegraphRatio, (float)tick.TelegraphRadius, lockDir, tick.State == StoryBossState.Recover);
+        var shape = tick.State == StoryBossState.Telegraph ? StoryBossAi.Shape(tick.Pattern) : TelegraphShape.None;
+        _telegraph.UpdateTelegraph(shape, tick.TelegraphRatio, (float)tick.TelegraphRadius, lockDir,
+            tick.State == StoryBossState.Recover, StoryBossAi.ChargeLength, tick.Pattern == StoryBossPattern.Wall ? 2 : 1);
 
         if (tick.TriggerAttackHitbox && CombatPath.Clear(this, player.GlobalPosition))
         {
@@ -221,7 +215,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             int half = count / 2;
             for (int i = -half; i <= half; i++)
             {
-                Vector2 dir = lockDir.Rotated(i * 0.24f);
+                Vector2 dir = lockDir.Rotated(i * AttackZone.ProjectileSpacing);
                 var proj = new Projectile2D
                 {
                     GlobalPosition = GlobalPosition,
@@ -235,7 +229,8 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             return;
         }
 
-        if (GlobalPosition.DistanceTo(player.GlobalPosition) <= Math.Max(120f, radius))
+        var delta = player.GlobalPosition - GlobalPosition;
+        if (AttackZone.Contains(StoryBossAi.Shape(pattern), lockDir.Dot(delta), lockDir.Cross(delta), radius, StoryBossAi.ChargeLength))
         {
             player.ReceiveThreat(dmg, lockDir * 240f, this);
         }
@@ -358,10 +353,11 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
     private static string FormatPatternName(StoryBossPattern p) => p switch
     {
-        StoryBossPattern.Charge => "돌진 강습",
+        StoryBossPattern.Charge => "돌진 강습 · 옆으로 회피",
+        StoryBossPattern.Ring => "공명 고리 · 안쪽 안전",
         StoryBossPattern.Summon => "사념체 소환",
         StoryBossPattern.Wall => "결계 탄막",
-        StoryBossPattern.Nova => "광역 충격파",
+        StoryBossPattern.Nova => "충격파 · 원 밖으로",
         StoryBossPattern.ProjectileBarrage => "원거리 탄막",
         _ => "",
     };

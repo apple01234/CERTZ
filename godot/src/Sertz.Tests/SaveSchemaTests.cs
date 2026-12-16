@@ -61,4 +61,16 @@ public sealed class SaveSchemaTests
         Assert.True(migrated.Payload!.BossDioDefeated);
         Assert.Equal("save", migrated.Payload.StoryChoices["three_people"]);
     }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("{\"lv\":\"invalid\"}")]
+    [InlineData("{\"stage\":{},\"lv\":7}")]
+    [InlineData("{\"lv\":9,\"exp\":null}")]
+    [InlineData("{\"stage\":\"village\",\"gold\":[]}")]
+    public void InvalidShape_FailsCleanlySoBackupCanLoad(string json)
+    {
+        Assert.False(SertzSaveStore.DeserializeAndVerify(json).Succeeded);
+    }
 }

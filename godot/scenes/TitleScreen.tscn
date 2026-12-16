@@ -72,66 +72,12 @@ theme_override_constants/separation = 9
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "설정"
+text = "설정   F1"
 
 [node name="Quit" type="Button" parent="Menu/Options/Footer" unique_id=1927480754]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "종료"
-
-[node name="Settings" type="AcceptDialog" parent="." unique_id=240926651]
-title = "조작과 설정"
-ok_button_text = "닫기"
-
-[node name="Details" type="VBoxContainer" parent="Settings" unique_id=1392473669]
-custom_minimum_size = Vector2(504, 0)
-theme_override_constants/separation = 14
-
-[node name="Controls" type="Label" parent="Settings/Details" unique_id=1746988154]
-layout_mode = 2
-theme_override_constants/line_spacing = 8
-text = "WASD 이동     G 대화 · 조사 · 차원문     H 마을 귀환
-J 또는 클릭 3단 공격     Space 회피     V 각성
-Q / E / R / F 스킬     C 물약     T 교감
-M 이동 부적     K 전직     B 정비"
-
-[node name="Divider" type="HSeparator" parent="Settings/Details" unique_id=454547974]
-layout_mode = 2
-
-[node name="Grid" type="GridContainer" parent="Settings/Details" unique_id=1260965141]
-layout_mode = 2
-theme_override_constants/v_separation = 8
-columns = 2
-
-[node name="ShakeLabel" type="Label" parent="Settings/Details/Grid" unique_id=725073034]
-custom_minimum_size = Vector2(208, 0)
-layout_mode = 2
-text = "화면 흔들림"
-
-[node name="ShakeSlider" type="HSlider" parent="Settings/Details/Grid" unique_id=507424605]
-custom_minimum_size = Vector2(236, 38)
-layout_mode = 2
-step = 5.0
-value = 100.0
-
-[node name="FlashLabel" type="Label" parent="Settings/Details/Grid" unique_id=2111614293]
-layout_mode = 2
-text = "피격 · 시너지 섬광"
-
-[node name="FlashSlider" type="HSlider" parent="Settings/Details/Grid" unique_id=1319182480]
-custom_minimum_size = Vector2(236, 38)
-layout_mode = 2
-step = 5.0
-value = 100.0
-
-[node name="HitstopLabel" type="Label" parent="Settings/Details/Grid" unique_id=1819051139]
-layout_mode = 2
-text = "타격 순간 멈춤"
-
-[node name="HitstopToggle" type="CheckButton" parent="Settings/Details/Grid" unique_id=1813978613]
-layout_mode = 2
-button_pressed = true
-text = "사용"
 
 [node name="Overwrite" type="ConfirmationDialog" parent="." unique_id=1133780905]
 title = "새 모험"

@@ -114,6 +114,10 @@ public sealed class ActionCombatController
     public void QueueInput(CombatActionType action)
     {
         if (action == CombatActionType.None) return;
+        // A held attack must not replace the player's dodge or queued skill.
+        if (BufferedAction == CombatActionType.Dash && DashCooldownTimerMs < _bufferRemainingMs) return;
+        if (action == CombatActionType.Attack && BufferedAction is >= CombatActionType.Skill1) return;
+        if (action == CombatActionType.Dash && DashCooldownTimerMs >= InputBufferWindowMs) return;
         _bufferedAction = action;
         _bufferRemainingMs = InputBufferWindowMs;
     }
@@ -199,9 +203,7 @@ public sealed class ActionCombatController
 
             if (action is CombatActionType.Skill1 or CombatActionType.Skill2 or CombatActionType.Skill3 or CombatActionType.Skill4)
             {
-                Phase = CombatPhase.AttackRecovery;
-                PhaseTimerMs = 150;
-                ComboExpireTimerMs = ComboResetWindowMs;
+                // Recovery starts only after a successful cast.
                 ConsumeBuffer();
                 return new CombatStepEvent(false, null, false, false, action);
             }
@@ -215,12 +217,13 @@ public sealed class ActionCombatController
     /// </summary>
     public PerfectDodgeResult EvaluateIncomingThreat(int extraWindowMs = 0)
     {
-        if (Phase != CombatPhase.Dashing || _perfectDodgeConsumedThisDash)
+        if (InvulnTimerMs == 0 || _perfectDodgeConsumedThisDash)
         {
             return new PerfectDodgeResult(false, 0, 0, 0, 0, 0);
         }
 
-        bool inWindow = PerfectDodgeTimerMs + Math.Max(0, extraWindowMs) > 0;
+        int elapsed = DashInvulnMs - InvulnTimerMs;
+        bool inWindow = elapsed < PerfectDodgeWindowMs + Math.Max(0, extraWindowMs);
         if (!inWindow)
         {
             return new PerfectDodgeResult(false, 0, 0, 0, 0, 0);
@@ -272,6 +275,13 @@ public sealed class ActionCombatController
     }
 
     public ComboHitSpec? CurrentComboSpec => ComboStep is >= 1 and <= 3 ? ComboSpecs[ComboStep - 1] : null;
+
+    public void StartSkillRecovery()
+    {
+        Phase = CombatPhase.AttackRecovery;
+        PhaseTimerMs = 150;
+        ComboExpireTimerMs = ComboResetWindowMs;
+    }
 
     private bool CanStartDash() =>
         DashCooldownTimerMs <= 0 &&

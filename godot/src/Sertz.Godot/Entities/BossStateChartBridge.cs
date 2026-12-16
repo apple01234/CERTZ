@@ -72,12 +72,12 @@ public sealed class BossStateChartBridge
         var p3 = CreateScriptNode("Phase3", atomicScript);
         var defeated = CreateScriptNode("Defeated", atomicScript);
 
-        AddTransition(p1, transitionScript, "ToPhase2", "../Phase2", "phase_2");
-        AddTransition(p1, transitionScript, "ToPhase3", "../Phase3", "phase_3");
-        AddTransition(p1, transitionScript, "ToDefeated", "../Defeated", "defeated");
-        AddTransition(p2, transitionScript, "ToPhase3", "../Phase3", "phase_3");
-        AddTransition(p2, transitionScript, "ToDefeated", "../Defeated", "defeated");
-        AddTransition(p3, transitionScript, "ToDefeated", "../Defeated", "defeated");
+        AddTransition(p1, transitionScript, "ToPhase2", "../../Phase2", "phase_2");
+        AddTransition(p1, transitionScript, "ToPhase3", "../../Phase3", "phase_3");
+        AddTransition(p1, transitionScript, "ToDefeated", "../../Defeated", "defeated");
+        AddTransition(p2, transitionScript, "ToPhase3", "../../Phase3", "phase_3");
+        AddTransition(p2, transitionScript, "ToDefeated", "../../Defeated", "defeated");
+        AddTransition(p3, transitionScript, "ToDefeated", "../../Defeated", "defeated");
 
         phaseRegion.AddChild(p1);
         phaseRegion.AddChild(p2);
@@ -103,7 +103,7 @@ public sealed class BossStateChartBridge
             foreach (string toName in actionStates)
             {
                 if (fromName == toName) continue;
-                AddTransition(fromNode, transitionScript, $"To{toName}", $"../{toName}", ActionEventName(toName));
+                AddTransition(fromNode, transitionScript, $"To{toName}", $"../../{toName}", ActionEventName(toName));
             }
         }
 

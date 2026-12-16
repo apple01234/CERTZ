@@ -71,7 +71,7 @@ public sealed class BossDioAi
             [DioPatternId.NobleSlash] = new(
                 DioPatternId.NobleSlash, "데스크니스 검격", DioPhase.Phase1NobleBlade,
                 1.10, TelegraphMs: 560, ExecuteMs: 220, CounterWindowMs: 420, RecoverMs: 420,
-                TelegraphShape.AreaRing, RangePx: 145, RadiusPx: 110
+                TelegraphShape.AreaRing, RangePx: 145, RadiusPx: 145
             ),
             [DioPatternId.DarkLunge] = new(
                 DioPatternId.DarkLunge, "어둠 찌르기", DioPhase.Phase1NobleBlade,
@@ -159,8 +159,9 @@ public sealed class BossDioAi
                 if (PatternCooldownMs <= 0)
                 {
                     var next = SelectNextPattern();
-                    if (dist <= next.RangePx + 40)
+                    if (dist <= (next.Shape == TelegraphShape.AreaRing ? next.RadiusPx : next.RangePx))
                     {
+                        _rotationIndex++;
                         ActivePattern = next;
                         State = DioActionState.Telegraph;
                         StateTimerMs = next.TelegraphMs;
@@ -258,7 +259,6 @@ public sealed class BossDioAi
     {
         var rotation = Phase == DioPhase.Phase2DarknessCrystal ? Phase2Rotation : Phase1Rotation;
         var id = rotation[_rotationIndex % rotation.Length];
-        _rotationIndex++;
         return Patterns[id];
     }
 }

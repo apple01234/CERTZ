@@ -184,7 +184,7 @@ public partial class DialogueOverlayController : Control
         }
         if (@event.IsActionPressed("ui_accept")
             || @event.IsActionPressed("attack")
-            || (@event is InputEventScreenTouch touch && touch.Pressed))
+            || @event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
         {
             Advance();
             GetViewport().SetInputAsHandled();

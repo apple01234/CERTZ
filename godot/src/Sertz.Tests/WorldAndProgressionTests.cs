@@ -74,9 +74,9 @@ public sealed class WorldAndProgressionTests
                 player.RecordDialogueCompleted(catalog, id);
                 for (int wave = 0; wave < 10 && !player.AreCombatQuestsCleared(catalog, id); wave++)
                 {
-                    foreach (var _ in stage.EnemyRoles)
+                    for (int left = player.FieldWave(stage).Count; left > 0; left--)
                     {
-                        player.GrantRewards(catalog, player.FieldExp(catalog, stage), 0);
+                        player.GrantRewards(catalog, player.FieldExp(catalog, stage, left), 0);
                         player.RecordEnemyKill(catalog, id, false);
                     }
                     if (player.CanDrawSword(catalog)) player.DrawSword(catalog);
@@ -409,5 +409,76 @@ public sealed class WorldAndProgressionTests
         Assert.Equal("warlord", migrated.Payload.ClassKey);
         Assert.Equal(42, migrated.Payload.Level);
         Assert.True(migrated.Payload.YoungPrincessCleared);
+    }
+
+    [Theory]
+    [InlineData("scarlet_seal", StoryBossPattern.Ring, 210)]
+    [InlineData("reversecore", StoryBossPattern.Nova, 165)]
+    [InlineData("snorikaking", StoryBossPattern.ProjectileBarrage, 115)]
+    [InlineData("dio", StoryBossPattern.Charge, 48)]
+    public void BossAttacks_PreserveTelegraphedShapeThroughImpact(string key, StoryBossPattern type, int radius)
+    {
+        var ai = new StoryBossAi(LoadWorldCatalog().FindBoss(key)!);
+        ai.Tick(.016, 1, 90, 0, false);
+        var preview = ai.Tick(.05, 1, 90, 0, false);
+        Assert.Equal(type, preview.Pattern);
+        Assert.Equal(radius, preview.TelegraphRadius);
+        for (int i = 0; i < 120; i++)
+        {
+            var attack = ai.Tick(.016, 1, 90, 0, false);
+            if (!attack.TriggerAttackHitbox) continue;
+            Assert.Equal(preview.Pattern, attack.Pattern);
+            Assert.Equal(preview.TelegraphRadius, attack.TelegraphRadius);
+            return;
+        }
+        Assert.Fail("Missing attack");
+    }
+
+    [Fact]
+    public void KillQuests_SpawnExactlyTheRemainingTargets_IncludingAfterReentry()
+    {
+        var catalog = LoadWorldCatalog();
+        int rooms = 0;
+        foreach (var stage in catalog.Document.Stages.Where(s => !s.IsBoss && s.EnemyRoles.Count > 0))
+        {
+            var objective = stage.Quests.FirstOrDefault(q => (q.Type is "hunt" or "collect") && q.Id != "14-hw-sword");
+            if (objective == null) continue;
+            var p = new CharacterProgression();
+            p.EnterStage(stage.Id);
+            int kills = 0;
+            while (kills < objective.ActionNeed)
+            {
+                var wave = p.FieldWave(stage);
+                Assert.InRange(wave.Count, 1, Math.Min(stage.EnemyRoles.Count, objective.ActionNeed - kills));
+                foreach (var role in wave)
+                {
+                    Assert.Contains(role, stage.EnemyRoles);
+                    p.RecordEnemyKill(catalog, stage.Id, false);
+                    kills++;
+                }
+            }
+            p.EnterStage(stage.Id);
+            Assert.Empty(p.FieldWave(stage));
+            rooms++;
+        }
+        Assert.Equal(38, rooms);
+    }
+
+    [Fact]
+    public void Gate_BridgesOnlyLocalXpDeficitInOneWave_ThenRestoresNormalRate()
+    {
+        var catalog = LoadWorldCatalog();
+        foreach (var stage in catalog.Document.Stages.Where(s => s.Quests.Any(q => q.Type == "level")))
+        {
+            var p = new CharacterProgression();
+            p.EnterStage(stage.Id);
+            int target = stage.Quests.Single(q => q.Type == "level").ActionNeed;
+            if (target <= p.Level) continue;
+            var wave = p.FieldWave(stage);
+            for (int left = wave.Count; left > 0; left--)
+                p.GrantRewards(catalog, p.FieldExp(catalog, stage, left), 0);
+            Assert.True(p.Level >= target);
+            Assert.Equal(22L + stage.EntranceLevel * 8, p.FieldExp(catalog, stage, 1));
+        }
     }
 }

@@ -118,6 +118,7 @@ public partial class WorldCameraRig : Node
         {
             var targets = new global::Godot.Collections.Array<Node2D> { _player, boss };
             _bossCam.Call("set_follow_targets", targets);
+            _bossCam.Call("teleport_position");
             SetPriorityIfChanged(_bossCam, 20);
         }
         else

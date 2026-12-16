@@ -55,7 +55,9 @@ public partial class GameState : Node
 
     public int RunSeed { get; private set; } = 20261213;
     public int CurrentWave { get; private set; } = 1;
-    public List<RelicDefinition> EquippedRelics { get; } = [];
+    private readonly RelicLoadout _relics = new();
+    public IReadOnlyList<RelicDefinition> EquippedRelics => _relics.Equipped;
+    public IReadOnlySet<string> UnlockedRelicIds => _relics.UnlockedIds;
     public RelicBuildProfile BuildProfile { get; private set; } = RelicCatalog.BuildProfile([]);
 
     public override void _EnterTree()
@@ -120,16 +122,9 @@ public partial class GameState : Node
 
         Challenges.Restore(save.Challenges, Catalog?.Document.Bosses.Count ?? 0);
         RestoreJournal(save.Journal);
-        EquippedRelics.Clear();
-        foreach (string relicId in save.EquippedRelicIds ?? save.UnlockedRelicIds.Take(6).ToList())
-        {
-            var r = RelicCatalog.FindById(relicId);
-            if (r is not null) EquippedRelics.Add(r);
-        }
+        _relics.Restore(save.UnlockedRelicIds, save.EquippedRelicIds);
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
-        InventoryPlugin.Sync(Progression, EquippedRelics);
-        EmitSignal(SignalName.RelicProfileUpdated);
-        EmitSignal(SignalName.ProgressionUpdated);
+        NotifyProgressionChanged();
     }
 
     public void StartNewCampaign()
@@ -159,11 +154,10 @@ public partial class GameState : Node
 
         Challenges.Restore(null, 0);
         RestoreJournal(null);
-        EquippedRelics.Clear();
+        _relics.Restore([], []);
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
         SaveCampaignProgress();
-        EmitSignal(SignalName.RelicProfileUpdated);
-        EmitSignal(SignalName.ProgressionUpdated);
+        NotifyProgressionChanged();
     }
 
     public void ContinueCampaign()
@@ -176,9 +170,9 @@ public partial class GameState : Node
     {
         RunSeed = seed ?? (int)(Time.GetUnixTimeFromSystem() % int.MaxValue);
         CurrentWave = 1;
-        EquippedRelics.Clear();
+        _relics.Restore([], []);
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
-        EmitSignal(SignalName.RelicProfileUpdated);
+        NotifyProgressionChanged();
         EmitSignal(SignalName.WaveChanged, CurrentWave, "에델리오나 외곽 — 사념체 습격");
     }
 
@@ -188,13 +182,23 @@ public partial class GameState : Node
         EmitSignal(SignalName.WaveChanged, CurrentWave, title);
     }
 
-    public void EquipRelic(RelicDefinition relic)
+    public void ClaimRelic(RelicDefinition relic, bool equip)
     {
-        if (EquippedRelics.Any(r => r.Id == relic.Id)) return;
-        EquippedRelics.Add(relic);
+        if (_relics.Claim(relic, equip)) ApplyRelicChange();
+    }
+
+    public bool ToggleRelic(RelicDefinition relic)
+    {
+        if (!_relics.Toggle(relic)) return false;
+        ApplyRelicChange();
+        return true;
+    }
+
+    private void ApplyRelicChange()
+    {
         BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
-        InventoryPlugin.Sync(Progression, EquippedRelics);
-        EmitSignal(SignalName.RelicProfileUpdated);
+        NotifyProgressionChanged();
+        SaveCampaignProgress();
     }
 
     public void NotifySynergy(string displayName, string subtitle, int bonusDamage)
@@ -204,7 +208,7 @@ public partial class GameState : Node
 
     public void NotifyProgressionChanged()
     {
-        InventoryPlugin.Sync(Progression, EquippedRelics);
+        InventoryPlugin.Sync(Progression, RelicCatalog.All.Where(r => UnlockedRelicIds.Contains(r.Id)).ToList());
         EmitSignal(SignalName.ProgressionUpdated);
         EmitSignal(SignalName.RelicProfileUpdated);
     }
@@ -233,12 +237,8 @@ public partial class GameState : Node
 
     public void SaveCampaignProgress()
     {
-        if (SaveManager.Instance is null) return;
+        if (SaveManager.Instance is null || RunMode != GameRunMode.StoryCampaign) return;
         var prev = SaveManager.Instance.CurrentSave;
-        var unlockedRelics = prev.UnlockedRelicIds
-            .Concat(EquippedRelics.Select(r => r.Id))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
 
         var updated = prev with
         {
@@ -263,7 +263,7 @@ public partial class GameState : Node
             YoungPrincessCleared = Progression.YoungPrincessCleared,
             PrologueCompleted = Progression.PrologueCompleted,
             BossDioDefeated = prev.BossDioDefeated || Progression.DefeatedBossKeys.Contains("dio"),
-            UnlockedRelicIds = unlockedRelics,
+            UnlockedRelicIds = UnlockedRelicIds.ToList(),
             EquippedRelicIds = EquippedRelics.Select(r => r.Id).ToList(),
             Challenges = Challenges.Snapshot(),
             Journal = new(SparedCount, [.. DiscoveredStars], [.. HeardFlowers]),

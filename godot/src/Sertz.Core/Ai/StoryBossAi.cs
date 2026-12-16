@@ -20,6 +20,7 @@ public enum StoryBossPattern
     Wall,
     Nova,
     ProjectileBarrage,
+    Ring,
 }
 
 public readonly record struct StoryBossDecision(
@@ -43,6 +44,25 @@ public readonly record struct StoryBossDecision(
 /// </summary>
 public sealed class StoryBossAi
 {
+    public const float ChargeLength = 270f;
+
+    public static TelegraphShape Shape(StoryBossPattern pattern) => pattern switch
+    {
+        StoryBossPattern.Charge => TelegraphShape.DashLine,
+        StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => TelegraphShape.ProjectileFan,
+        StoryBossPattern.Ring => TelegraphShape.Annulus,
+        StoryBossPattern.Nova => TelegraphShape.AreaRing,
+        _ => TelegraphShape.None
+    };
+
+    private double Radius => ActivePattern switch
+    {
+        StoryBossPattern.Nova => 165,
+        StoryBossPattern.Ring => 210,
+        StoryBossPattern.Charge => 48,
+        _ => 115
+    };
+
     public BossDefinition Definition { get; }
     public int Phase { get; private set; } = 1;
     public StoryBossState State { get; private set; } = StoryBossState.Idle;
@@ -113,12 +133,6 @@ public sealed class StoryBossAi
 
             case StoryBossState.Telegraph:
                 double ratio = PatternDuration > 0.001 ? Math.Clamp(1.0 - StateTimer / PatternDuration, 0.0, 1.0) : 1.0;
-                double radius = ActivePattern switch
-                {
-                    StoryBossPattern.Nova or StoryBossPattern.Wall => 165.0,
-                    StoryBossPattern.Charge => 125.0,
-                    _ => 115.0,
-                };
                 if (StateTimer <= 0.0)
                 {
                     State = StoryBossState.Execute;
@@ -126,7 +140,7 @@ public sealed class StoryBossAi
                     PatternDuration = StateTimer;
                     _hitFired = false;
                 }
-                return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, ratio, radius);
+                return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, ratio, Radius);
 
             case StoryBossState.Execute:
                 bool fireHit = !_hitFired && ActivePattern != StoryBossPattern.Summon;
@@ -144,7 +158,7 @@ public sealed class StoryBossAi
                         : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
                     PatternDuration = StateTimer;
                 }
-                return new StoryBossDecision(Phase, State, ActivePattern, mx, my, fireHit, fireSummon, false, 0, 0);
+                return new StoryBossDecision(Phase, State, ActivePattern, mx, my, fireHit, fireSummon, false, 0, Radius);
 
             case StoryBossState.Recover:
                 if (StateTimer <= 0.0)
@@ -202,6 +216,10 @@ public sealed class StoryBossAi
     private static StoryBossPattern MapPattern(string raw)
     {
         string key = raw.ToLowerInvariant();
+        if (key is "ring" or "ringpush" or "rosecore" or "shieldcast" or "counter") return StoryBossPattern.Ring;
+        if (key is "volley" or "inkflood") return StoryBossPattern.ProjectileBarrage;
+        if (key is "slam" or "tentacleslam" or "quake" or "corruption" or "cursefield") return StoryBossPattern.Nova;
+        if (key is "shadowcopies") return StoryBossPattern.Summon;
         if (key.Contains("summon") || key.Contains("spawn") || key.Contains("clone")) return StoryBossPattern.Summon;
         if (key.Contains("wall") || key.Contains("seal") || key.Contains("zone")) return StoryBossPattern.Wall;
         if (key.Contains("nova") || key.Contains("aoe") || key.Contains("burst") || key.Contains("wave")) return StoryBossPattern.Nova;

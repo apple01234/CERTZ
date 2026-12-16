@@ -23,6 +23,8 @@ public sealed class PlayerStateChartBridge
     private string _lastAction = "Idle";
     private bool _lastBerserker;
     private bool _defeated;
+    private bool _dodgePulse;
+    private (double Hp, double Aura, double Resonance, int Shield, int Combo, bool Rage)? _snapshot;
 
     public string ActiveActionState => _defeated ? "Defeated" : _lastAction;
     public string ActiveStanceState => _lastBerserker ? "Berserker" : "Swordsman";
@@ -84,7 +86,7 @@ public sealed class PlayerStateChartBridge
             foreach (string toName in actions)
             {
                 if (fromName == toName) continue;
-                AddTransition(fromNode, transitionScript, $"To{toName}", $"../{toName}", ActionEvent(toName));
+                AddTransition(fromNode, transitionScript, $"To{toName}", $"../../{toName}", ActionEvent(toName));
             }
         }
         rootParallel.AddChild(actionRegion);
@@ -94,8 +96,8 @@ public sealed class PlayerStateChartBridge
         stanceRegion.Set("initial_state", new NodePath("Swordsman"));
         var swordsman = CreateScriptNode("Swordsman", atomicScript);
         var berserker = CreateScriptNode("Berserker", atomicScript);
-        AddTransition(swordsman, transitionScript, "ToBerserker", "../Berserker", "stance_berserker");
-        AddTransition(berserker, transitionScript, "ToSwordsman", "../Swordsman", "stance_swordsman");
+        AddTransition(swordsman, transitionScript, "ToBerserker", "../../Berserker", "stance_berserker");
+        AddTransition(berserker, transitionScript, "ToSwordsman", "../../Swordsman", "stance_swordsman");
         stanceRegion.AddChild(swordsman);
         stanceRegion.AddChild(berserker);
         rootParallel.AddChild(stanceRegion);
@@ -125,12 +127,20 @@ public sealed class PlayerStateChartBridge
     {
         if (_defeated) return;
 
-        _chart.SetExpressionProperty("hp_ratio", Math.Clamp(hpRatio, 0.0, 1.0));
-        _chart.SetExpressionProperty("sword_aura", swordAura);
-        _chart.SetExpressionProperty("resonance", resonance);
-        _chart.SetExpressionProperty("shield", shield);
-        _chart.SetExpressionProperty("combo_step", comboStep);
-        _chart.SetExpressionProperty("berserker", berserkerActive);
+        if (_dodgePulse)
+        {
+            _chart.SetExpressionProperty("just_dodged", false);
+            _dodgePulse = false;
+        }
+        // Avoid crossing the C# / GDScript boundary for unchanged values on every physics tick.
+        var previous = _snapshot;
+        if (previous?.Hp != hpRatio) _chart.SetExpressionProperty("hp_ratio", Math.Clamp(hpRatio, 0.0, 1.0));
+        if (previous?.Aura != swordAura) _chart.SetExpressionProperty("sword_aura", swordAura);
+        if (previous?.Resonance != resonance) _chart.SetExpressionProperty("resonance", resonance);
+        if (previous?.Shield != shield) _chart.SetExpressionProperty("shield", shield);
+        if (previous?.Combo != comboStep) _chart.SetExpressionProperty("combo_step", comboStep);
+        if (previous?.Rage != berserkerActive) _chart.SetExpressionProperty("berserker", berserkerActive);
+        _snapshot = (hpRatio, swordAura, resonance, shield, comboStep, berserkerActive);
 
         if (berserkerActive != _lastBerserker)
         {
@@ -157,7 +167,7 @@ public sealed class PlayerStateChartBridge
     {
         if (_defeated) return;
         _chart.SetExpressionProperty("just_dodged", true);
-        _chart.SendEvent("perfect_dodge");
+        _dodgePulse = true;
     }
 
     public void NotifyDefeated()

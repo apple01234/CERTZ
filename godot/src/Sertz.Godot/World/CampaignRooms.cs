@@ -163,6 +163,7 @@ public partial class WorldController
                 _hud.ShowSynergyBanner("수련 보고", "48 G · EXP 40");
             }
             SaveRoom();
+            if (id == "ending") OpenRelicDraft(starter: true);
         });
     }
 
@@ -179,7 +180,7 @@ public partial class WorldController
             {
                 "talk" => "펜던트의 빛을 따라 라일락에게 다가가 말을 거세요",
                 "accept" => "레지스터에게 첫 의뢰를 받으세요",
-                "mission" => "수련용 쥐에게 다가가 공격하세요 · 붉은 전조는 회피하세요",
+                "mission" => "공격을 길게 눌러 연격 · 붉은 전조 끝에 회피하면 검기 +25",
                 _ => "레지스터에게 돌아가 보고하세요"
             };
         if (talkNpc is not null) return $"{talkNpc.Name}에게 다가가 이야기를 들으세요";
@@ -287,6 +288,8 @@ public partial class WorldController
             {
                 if (!gs.Progression.DrawSword(gs.Catalog!)) return;
                 map.Sword.Hide();
+                AudioManager.Instance?.PlaySaveStarChime();
+                _hud.ShowSynergyBanner("고대검의 반격을 배웠습니다", "저스트 회피로 일섬 대기시간 초기화 · 검기 +40");
                 SaveRoom();
             });
             return false;

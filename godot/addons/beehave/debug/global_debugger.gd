@@ -7,7 +7,8 @@ var _editor_visible: bool = false # Track editor visibility
 
 
 func _enter_tree() -> void:
-	EngineDebugger.register_message_capture("beehave", _on_debug_message)
+	if EngineDebugger.is_active() and not EngineDebugger.has_capture("beehave"):
+		EngineDebugger.register_message_capture("beehave", _on_debug_message)
 
 
 func _on_debug_message(message: String, data: Array) -> bool:

@@ -6,7 +6,7 @@ using Sertz.Godot.World;
 using System;
 using System.Linq;
 
-// Integration test, never loaded by the game. Only run inside a fresh temporary XDG_DATA_HOME.
+// Integration test. Run with a temporary Linux profile or a uniquely named test project copy.
 public partial class StoryRoute : Node
 {
     private WorldController _world = null!;
@@ -18,10 +18,13 @@ public partial class StoryRoute : Node
 
     public override void _Ready()
     {
-        if (!OS.GetUserDataDir().StartsWith("/tmp/sertz-route-", StringComparison.Ordinal)
-            || SaveManager.Instance!.HasExistingSave())
+        var profile = OS.GetUserDataDir();
+        bool isolated = profile.StartsWith("/tmp/sertz-route-", StringComparison.Ordinal)
+            || System.IO.Path.GetFileName(profile).StartsWith("sertz-route-", StringComparison.Ordinal);
+        if (!isolated || SaveManager.Instance!.HasExistingSave()
+            || Godot.FileAccess.FileExists(SaveManager.BackupPath))
         {
-            GD.PushError("Use a fresh /tmp/sertz-route-* XDG_DATA_HOME");
+            GD.PushError("Use a fresh sertz-route-* test profile");
             GetTree().Quit(1);
             return;
         }
@@ -95,6 +98,9 @@ public partial class StoryRoute : Node
                         && save.DefeatedBossKeys.Contains("dio") && p.HasSword
                         && save.VisitedStages.Contains("lilacworld3v")
                         && save.CompletedQuestKeys.Contains("lilacworld3x3:33-hw5");
+                    ok &= save.EquippedRelicIds is { Count: > 0 and <= 3 }
+                        && save.UnlockedRelicIds.Contains("oath_serrated_ancient_edge");
+                    GD.Print($"Story rewards • {save.UnlockedRelicIds.Count} unlocked, {save.EquippedRelicIds?.Count} equipped");
                     GD.Print($"Story route {(ok ? "PASS" : "FAIL")} at {_tick} ticks");
                     Finish(ok);
                 }
@@ -111,8 +117,7 @@ public partial class StoryRoute : Node
     {
         SetPhysicsProcess(false);
         _world.ProcessMode = ProcessModeEnum.Disabled;
-        foreach (var child in AudioManager.Instance!.GetChildren())
-            if (child is AudioStreamPlayer player) player.Stop();
+        AudioManager.Instance!.StopAll();
         // Let the audio mixer release its playbacks before destroying the SceneTree.
         ulong stop = Time.GetTicksMsec() + 150;
         while (Time.GetTicksMsec() < stop)

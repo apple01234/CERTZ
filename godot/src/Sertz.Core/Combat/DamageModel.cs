@@ -98,6 +98,13 @@ public static class DamageModel
         return Clean(skillBase * (1.0 + buffSum) * relicMult * statusMult * counterMult);
     }
 
+    // Diminishing returns keep early armour useful without making small hits disappear.
+    public static int IncomingDamage(int raw, int defense, double takenMultiplier)
+    {
+        double reduction = Math.Min(MaxDefenseReduction, Math.Max(0, defense) / (100.0 + Math.Max(0, defense)));
+        return Math.Max(1, (int)Math.Round(raw * (1 - reduction) * takenMultiplier, MidpointRounding.AwayFromZero));
+    }
+
     public static int MitigateEnemyDamage(double rawDamage, in DefenderStats defender, out double effectiveReductionPct)
     {
         double flat = Math.Max(0.0, defender.FlatDefense);

@@ -181,7 +181,7 @@ public static class StatusEffects
 
     public static IReadOnlyList<ActiveStatus> TickStatuses(IReadOnlyList<ActiveStatus> current, int deltaMs)
     {
-        if (deltaMs <= 0) return current.ToArray();
+        if (current.Count == 0 || deltaMs <= 0) return current;
 
         var result = new List<ActiveStatus>(current.Count);
         foreach (var item in current)

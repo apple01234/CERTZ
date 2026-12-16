@@ -14,9 +14,9 @@ public partial class CameraShake2D : Camera2D
 
     private double _trauma;
 
-    public void AddTrauma(double amount)
+    public void AddTrauma(double amount, bool alreadyScaled = false)
     {
-        double scale = AccessibilitySettings.Instance?.Current.ClampedShake ?? 1.0;
+        double scale = alreadyScaled ? 1 : AccessibilitySettings.Instance?.Current.ClampedShake ?? 1.0;
         if (scale <= 0.001) return;
         _trauma = Math.Clamp(_trauma + amount * scale, 0.0, 1.0);
     }

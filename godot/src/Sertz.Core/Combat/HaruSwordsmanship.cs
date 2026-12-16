@@ -40,9 +40,36 @@ public sealed record SkillCastOutcome(
     HaruSkillSpec Spec,
     DamageResult? Damage,
     SynergyTriggerResult? Synergy,
-    IReadOnlyList<ActiveStatus> UpdatedTargetStatuses,
-    bool BerserkerAutoAwakened
+    IReadOnlyList<ActiveStatus> UpdatedTargetStatuses
 );
+
+public readonly record struct SkillTarget(
+    IReadOnlyList<ActiveStatus> Statuses,
+    DefenderStats Defense,
+    bool CounterWindow = false,
+    double CritRoll = 0.5,
+    double DamageMultiplier = 1.0
+);
+
+public sealed record FamilyStyle(string Hint, int ExtraReach = 0, int FinisherAura = 0,
+    bool FrostSlash = false, bool DashShock = false, bool FinisherMark = false)
+{
+    public static FamilyStyle For(string family) => family switch
+    {
+        "ranger" => new("열상과 낙인의 사거리가 70 늘어납니다.", ExtraReach: 70),
+        "mage" => new("열상에 냉기가 더해져 기폭으로 과부하를 일으킵니다.", FrostSlash: true),
+        "thief" => new("회피로 스친 적을 감전시킵니다.", DashShock: true),
+        "pirate" => new("연격 막타로 검기를 24 더 얻습니다.", FinisherAura: 24),
+        _ => new("연격 막타에 낙인이 붙습니다. 기폭으로 연쇄를 노리세요.", FinisherMark: true)
+    };
+
+    public float Reach(HaruSkillId id) => id switch
+    {
+        HaruSkillId.Issen => 220,
+        HaruSkillId.CrimsonSlash or HaruSkillId.StarlightBrand => 145 + ExtraReach,
+        _ => 145
+    };
+}
 
 public sealed class HaruSwordsmanship
 {
@@ -79,6 +106,15 @@ public sealed class HaruSwordsmanship
             ),
         };
 
+    public FamilyStyle Style { get; set; } = FamilyStyle.For("warrior");
+
+    public void RewardDodge(PerfectDodgeResult dodge, bool hasSword)
+    {
+        if (!dodge.Triggered) return;
+        AddResources(dodge.SwordAuraGain + (hasSword ? 15 : 0), dodge.ResonanceGain);
+        if (hasSword) _cooldowns[HaruSkillId.Issen] = 0;
+    }
+
     public HaruJobTier JobTier { get; private set; } = HaruJobTier.Warrior;
     public double SwordAura { get; private set; }
     public double Resonance { get; private set; }
@@ -108,7 +144,7 @@ public sealed class HaruSwordsmanship
     {
         if (deltaMs <= 0) return;
 
-        foreach (var id in _cooldowns.Keys.ToArray())
+        foreach (var id in Skills.Keys)
         {
             if (_cooldowns[id] > 0)
             {
@@ -128,7 +164,7 @@ public sealed class HaruSwordsmanship
 
     public bool TryAwakenBerserker()
     {
-        if (Resonance < MaxResonance) return false;
+        if (IsBerserkerActive || Resonance < MaxResonance) return false;
         Resonance = 0.0;
         JobTier = HaruJobTier.Berserker;
         BerserkerRemainingMs = BerserkerDurationMs;
@@ -136,39 +172,58 @@ public sealed class HaruSwordsmanship
         return true;
     }
 
+    public int AuraCost(HaruSkillId id) =>
+        (int)Math.Floor(Skills[id].SwordAuraCost * (IsBerserkerActive ? 0.75 : 1));
+
     public SkillCastOutcome TryCastSkill(
-        HaruSkillId id,
-        double attackerAtk,
-        double baseCritChance,
-        double critDamageMult,
-        IReadOnlyList<ActiveStatus> targetStatuses,
-        in DefenderStats defender,
-        double relicAdditiveBonus = 0.0,
-        double relicMultiplicativeBonus = 1.0,
-        double synergyPowerMultiplier = 1.0,
-        bool preserveOneBleed = false,
-        int extraChainTargets = 0,
-        bool isCounterWindow = false,
-        double critRoll01 = 0.5)
+        HaruSkillId id, double attackerAtk, double baseCritChance, double critDamageMult,
+        IReadOnlyList<ActiveStatus> targetStatuses, in DefenderStats defender,
+        double relicAdditiveBonus = 0.0, double relicMultiplicativeBonus = 1.0,
+        double synergyPowerMultiplier = 1.0, bool preserveOneBleed = false,
+        int extraChainTargets = 0, bool isCounterWindow = false, double critRoll01 = 0.5) =>
+        TryCastGroup(id, attackerAtk, baseCritChance, critDamageMult,
+            [new(targetStatuses, defender, isCounterWindow, critRoll01, relicMultiplicativeBonus)],
+            relicAdditiveBonus, synergyPowerMultiplier, preserveOneBleed, extraChainTargets)[0];
+
+    // Every target sees the same pre-cast resources. Only the largest reaction restores
+    // resonance, so changing group order or adding weak summons cannot multiply the payout.
+    public SkillCastOutcome[] TryCastGroup(
+        HaruSkillId id, double attackerAtk, double baseCritChance, double critDamageMult,
+        IReadOnlyList<SkillTarget> targets, double relicAdditiveBonus = 0,
+        double synergyPowerMultiplier = 1, bool preserveOneBleed = false,
+        int extraChainTargets = 0, double classSkillMultiplier = 1, double cooldownMultiplier = 1)
     {
+        if (targets.Count == 0) return [];
         var spec = Skills[id];
-        if (_cooldowns[id] > 0)
+        int cost = AuraCost(id);
+        string? failure = _cooldowns[id] > 0 ? "재사용 대기 중" : SwordAura < cost ? "검기 부족" : null;
+        if (failure != null) return [new(false, failure, spec, null, null, targets[0].Statuses)];
+
+        _cooldowns[id] = Math.Max(1, (int)Math.Round(spec.CooldownMs * cooldownMultiplier * (IsBerserkerActive ? 0.8 : 1)));
+        var hits = new SkillCastOutcome[targets.Count];
+        double bestReaction = 0;
+        bool brandOnBleed = false;
+        for (int i = 0; i < targets.Count; i++)
         {
-            return new SkillCastOutcome(false, "재사용 대기 중", spec, null, null, targetStatuses, false);
+            var target = targets[i];
+            var before = StatusEffects.Aggregate(target.Statuses);
+            bool bleeding = before.ContainsKey(StatusKey.Bleed);
+            brandOnBleed |= id == HaruSkillId.StarlightBrand && bleeding;
+            hits[i] = ResolveHit(spec, target, bleeding || before.ContainsKey(StatusKey.Mark),
+                attackerAtk, baseCritChance, critDamageMult, relicAdditiveBonus, synergyPowerMultiplier,
+                preserveOneBleed, extraChainTargets, classSkillMultiplier);
+            bestReaction = Math.Max(bestReaction, hits[i].Synergy?.ResonanceGain ?? 0);
         }
+        AddResources(spec.SwordAuraGain - cost, spec.ResonanceGain + bestReaction + (brandOnBleed ? 14 : 0));
+        return hits;
+    }
 
-        double effectiveAuraCost = IsBerserkerActive ? Math.Floor(spec.SwordAuraCost * 0.75) : spec.SwordAuraCost;
-        if (SwordAura < effectiveAuraCost)
-        {
-            return new SkillCastOutcome(false, "검기 부족", spec, null, null, targetStatuses, false);
-        }
-
-        SwordAura = Math.Clamp(SwordAura - effectiveAuraCost + spec.SwordAuraGain, 0.0, MaxSwordAura);
-        _cooldowns[id] = IsBerserkerActive ? (int)Math.Round(spec.CooldownMs * 0.8) : spec.CooldownMs;
-
-        var updatedStatuses = targetStatuses;
-        var beforeAgg = StatusEffects.Aggregate(updatedStatuses);
-
+    private SkillCastOutcome ResolveHit(HaruSkillSpec spec, SkillTarget target, bool markedOrBleeding,
+        double attackerAtk, double baseCritChance, double critDamageMult, double relicAdditiveBonus,
+        double synergyPowerMultiplier, bool preserveOneBleed, int extraChainTargets, double classSkillMultiplier)
+    {
+        var id = spec.Id;
+        var updatedStatuses = target.Statuses;
         if (spec.InflictedStatus is StatusKey inflicted)
         {
             int stacks = IsBerserkerActive && inflicted == StatusKey.Bleed
@@ -177,38 +232,30 @@ public sealed class HaruSwordsmanship
             updatedStatuses = StatusEffects.ApplyStatus(updatedStatuses, inflicted, stacks);
         }
 
-        // 연계 보너스: 출혈 상태 대상에게 별빛 낙인 적중 시 공명 추가 수급
-        double bonusResonance = spec.ResonanceGain;
-        if (id == HaruSkillId.StarlightBrand && beforeAgg.GetValueOrDefault(StatusKey.Bleed, 0) > 0)
-        {
-            bonusResonance += 14.0;
-        }
+        if (id == HaruSkillId.CrimsonSlash && Style.FrostSlash)
+            updatedStatuses = StatusEffects.ApplyStatus(updatedStatuses, StatusKey.Chill, 1);
 
-        var afterAgg = StatusEffects.Aggregate(updatedStatuses);
-        bool markedOrBleeding = afterAgg.GetValueOrDefault(StatusKey.Mark, 0) > 0 ||
-                                afterAgg.GetValueOrDefault(StatusKey.Bleed, 0) > 0;
         double effectiveCritChance = Math.Clamp(baseCritChance + StatusEffects.CritChanceBonus(updatedStatuses), 0.0, 1.0);
-        bool isCrit = (spec.GuaranteedCritOnMarkedOrBleeding && markedOrBleeding) || critRoll01 < effectiveCritChance;
+        bool isCrit = (spec.GuaranteedCritOnMarkedOrBleeding && markedOrBleeding) || target.CritRoll < effectiveCritChance;
 
         double statusMult = StatusEffects.ReceivedDamageMultiplier(updatedStatuses);
         var dmgInput = new DamageInput(
             AtkTotal: attackerAtk,
             SkillMultiplier: spec.BaseMultiplier,
             IsSkill: true,
-            ClassSkillMultiplier: JobTier == HaruJobTier.Berserker ? 1.15 : 1.0,
+            ClassSkillMultiplier: classSkillMultiplier * (IsBerserkerActive ? 1.15 : 1.0),
             IsAwakened: IsBerserkerActive,
             SkillTier: id == HaruSkillId.Issen ? 3 : 1,
             RageMultiplier: CurrentRageMultiplier,
             ResonanceBonus: (Resonance / MaxResonance) * 0.35,
             RelicAdditiveBonus: relicAdditiveBonus,
-            RelicMultiplicativeBonus: relicMultiplicativeBonus,
+            RelicMultiplicativeBonus: target.DamageMultiplier,
             StatusReceivedMultiplier: statusMult,
             IsCritical: isCrit,
             CriticalDamageMultiplier: critDamageMult,
-            IsCounterWindow: isCounterWindow
+            IsCounterWindow: target.CounterWindow
         );
 
-        var damageResult = DamageModel.Resolve(in dmgInput, in defender);
 
         SynergyTriggerResult? synergy = null;
         if (spec.ForcesSynergyDetonation)
@@ -224,21 +271,13 @@ public sealed class HaruSwordsmanship
             if (synergy is not null)
             {
                 updatedStatuses = synergy.RemainingStatuses;
-                bonusResonance += synergy.ResonanceGain;
             }
         }
 
-        Resonance = Math.Clamp(Resonance + bonusResonance, 0.0, MaxResonance);
-        bool autoAwakened = !IsBerserkerActive && Resonance >= MaxResonance && TryAwakenBerserker();
-
-        return new SkillCastOutcome(
-            Succeeded: true,
-            FailureReason: null,
-            Spec: spec,
-            Damage: damageResult,
-            Synergy: synergy,
-            UpdatedTargetStatuses: updatedStatuses,
-            BerserkerAutoAwakened: autoAwakened
-        );
+        var defender = target.Defense with
+        {
+            ArmorShredPercent = target.Defense.ArmorShredPercent + (synergy?.ArmorShredBonus ?? 0)
+        };
+        return new(true, null, spec, DamageModel.Resolve(in dmgInput, in defender), synergy, updatedStatuses);
     }
 }
