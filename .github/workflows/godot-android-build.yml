@@ -126,7 +126,10 @@ jobs:
           grep -qx 'SERTZ_PLAY_OK' /tmp/sertz-play.log
           if grep -Eq 'SCRIPT ERROR:|Unhandled exception' /tmp/sertz-play.log; then exit 1; fi
 
-          # .NET 10 Android Release APK 내보내기 (unsigned -> 이후 zipalign + apksigner 서명)
+          # Only the next step has the signing keys. Disable Godot's own signing
+          # in this checkout so export produces the unsigned input for zipalign.
+          sed -i '/^\[preset\.0\.options\]$/,/^\[/s|^package/signed=true$|package/signed=false|' godot/export_presets.cfg
+          grep -qx 'package/signed=false' godot/export_presets.cfg
           "$GODOT_BIN" --headless --verbose --path godot \
             --export-release "Android" "build/android/SERTZ-Godot-Remake-unsigned.apk"
 

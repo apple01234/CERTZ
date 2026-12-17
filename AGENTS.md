@@ -55,6 +55,8 @@ Mark deliberate ceilings with a `ponytail:` comment naming the upgrade path.
 
 ## 이 앱
 
+- 2026-12-17: 최신 main은 SERTZ v6.0(4f422243)이다. 안드로이드 자동 빌드에서는 내보내기 때 서명하지 않고 정렬한 후 한 번만 서명·검증한다. 수동 빌드 시 릴리스 태그를 비워 설치 파일만 받는다.
+
 ### 2026-12-14 최신 결정 — 기억의 서약 C++판
 
 - 사용자가 확인한 원본 게임은 Phaser 엔진으로 만들었다. 환경 설정 → 기존 웹판 열기(`/?classic=1`)에서 원본 GameRoot와 온라인 기능을 이용한다.
