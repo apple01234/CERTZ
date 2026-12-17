@@ -6467,3 +6467,7 @@ Work Log:
 - 전투 입력 버퍼·저스트 회피·일섬 선행 조건·다중 대상 상태이상·유물 3칸 보관/교체 및 상점/가방/전직/도전 UI(`ItemArt`, `CombatRoute`)를 반영했다.
 - PC 전용 설정/일시정지 메뉴(`DesktopMenu`), 마우스 좌/우클릭 전투·채팅 입력 격리·단축키(`O/B/I/L/K/U/M/Esc/F1/F11`), 하단 도크 `설정` 버튼(`PauseRequested`)을 연결하고 기본 창 모드를 전체 화면(`window/size/mode=3`)으로 설정했다.
 - `dotnet build` Debug/Release 0 오류, `Sertz.Tests` 65/65 통과, Godot 4.8 `play-desktop.gd`(`SERTZ_DESKTOP_OK`, 1920×1080 전체 화면), `CombatRoute`(`COMBAT_PASS`), `play-smoke.gd`(`SERTZ_PLAY_OK`), `StoryRoute`(9,558틱 `PASS`)를 확인했다.
+
+## Task — 2026-12-17 v6.0 Android APK 서명 단계 수정
+
+- 4f422243 기준. 이전 실행에서 플레이 검사는 통과했지만, 키가 전달되기 전에 Godot이 자체 서명을 시도해 내보내기가 실패했다. 빌드 작업본의 Android 프리셋에서만 자체 서명을 해제하고 기존 정렬·서명·패키지 검사를 사용한다.
