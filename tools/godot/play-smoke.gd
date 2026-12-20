@@ -47,6 +47,32 @@ func defeat_with_projectile(hero: Node2D, dialogue: Node) -> void:
 	assert(paused and button(dialogue, "바로 재도전") != null)
 	assert(dialogue.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and "탄막" in l.text))
 
+func check_story_retry() -> void:
+	# The story Dio fight uses a different controller from boss rush.
+	var hero = current_scene.get_node("Entities/Player")
+	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
+	var before = save_data()
+	current_scene.call("LoadCampaignStage", "lilacworld2x3", false, false, false)
+	for i in 20:
+		if not dialogue.visible: break
+		await press(dialogue, "")
+	var boss = get_first_node_in_group("enemies")
+	assert(boss != null and boss.get_script().resource_path.ends_with("BossDio2D.cs"))
+	var first_id = boss.get_instance_id()
+	await defeat_with_projectile(hero, dialogue)
+	await press(dialogue, "바로 재도전")
+	assert(not paused and not dialogue.visible and save_data().currentStageId == "lilacworld2x3")
+	assert(get_nodes_in_group("enemies").size() == 1 and get_first_node_in_group("enemies").get_instance_id() != first_id)
+	await defeat_with_projectile(hero, dialogue)
+	await press(dialogue, "마을로 돌아가기")
+	for i in 20:
+		if not dialogue.visible: break
+		await press(dialogue, "")
+	var after = save_data()
+	assert(not paused and get_nodes_in_group("enemies").is_empty() and after.currentStageId == "village")
+	assert(after.defeatedBossKeys == before.defeatedBossKeys and after.equippedRelicIds == before.equippedRelicIds)
+	assert(after.challenges == before.challenges)
+
 func measure_field() -> void:
 	for i in 60: await process_frame
 	var samples: Array[int] = []
@@ -174,12 +200,14 @@ func play() -> void:
 	await press(overlay, "검기 물약 사용")
 	assert(save_data().mpPotions == pots - 1)
 	await press(overlay, "닫기")
+	await check_story_retry()
 	await press(hud, "도전")
 	button(overlay, "시작 화면").pressed.emit()
 	await scene_changed
 	current_scene.get_node("Menu/Options/ContinueButton").pressed.emit()
 	await scene_changed
 	assert(save_data().challenges.rushIndex == 1 and save_data().equippedRelicIds == progress.equippedRelicIds)
+	assert(save_data().currentStageId == "village")
 	assert(save_data().equippedArmorKey == "sfa_forest" and save_data().mpPotions == pots - 1)
 	await process_frame
 	await process_frame

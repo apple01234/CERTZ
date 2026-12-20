@@ -22,15 +22,14 @@ const names=['Overworld','objects','cv_torch','haru','thought','deckhand','dokka
 const load=async url=>{const image=new Image();image.src=url;await image.decode();return image};
 export async function init(prefs){
  settings=prefs;
- const [module,data]=await Promise.all([fetch(root+'engine.wasm').then(r=>r.arrayBuffer()).then(buf=>WebAssembly.instantiate(buf,{screen:{sprite,terrain,shape,sound}})),fetch(root+'world.json').then(r=>r.json())]);
+ const signal=AbortSignal.timeout(30000);
+ const [module,data,mod]=await Promise.all([
+  fetch(root+'engine.wasm',{signal}).then(r=>r.arrayBuffer()).then(buf=>WebAssembly.instantiate(buf,{screen:{sprite,terrain,shape,sound}})),
+  fetch(root+'world.json',{signal}).then(r=>r.json()),
+  fetch(root+'engine_mod.json',{signal}).then(r=>r.ok?r.json():null).catch(()=>null),
+ ]);
  engine=module.instance.exports;world=data;engine.setMotion?.(prefs.motion?1:0);
- try{
-  const modRes=await fetch(root+'engine_mod.json');
-  if(modRes.ok){
-   const mod=await modRes.json();
-   applyEngineMod(mod);
-  }
- }catch{}
+ if(mod)applyEngineMod(mod);
  installEngineTuner();
  return {engine,world};
 }

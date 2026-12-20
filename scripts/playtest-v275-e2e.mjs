@@ -47,6 +47,39 @@ async function enter(page) {
 }
 
 try {
+  /* 첫 터치가 실행 파일보다 먼저 도착해도 한 번의 입력으로 직업 선택에 진입한다. */
+  {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const { promise: waiting, resolve: release } = Promise.withResolvers();
+    await page.route('**/oath/engine.wasm', async route => {
+      await waiting;
+      await route.continue();
+    });
+    try {
+      await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120000 });
+      await page.getByRole('button', { name: '새 게임', exact: true }).tap();
+      await page.getByText('모험을 준비하고 있어요…', { exact: true }).waitFor();
+    } finally {
+      release();
+    }
+    const classes = page.getByRole('group', { name: '직업' });
+    await classes.getByRole('button', { name: '해적' }).tap();
+    assert.equal(await classes.getByRole('button', { pressed: true }).innerText(), '해적');
+    assert.match(await page.locator('.path-info').innerText(), /권총 사격/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('sertz_oath_cpp_1')), null);
+    await page.getByRole('button', { name: '해적으로 시작' }).tap();
+    for (const action of ['skip', 'answer:0', 'skip', 'skip']) {
+      await page.locator(`#overlay [data-action="${action}"]:visible`).tap();
+    }
+    results.oathTouch = await page.locator('#hud #name:visible').innerText();
+    assert.match(results.oathTouch, /해적/);
+    assert.match(await page.locator('#hud #place:visible').innerText(), /연합 거점/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+
   /* 기본 경로: 실행 파일이 누락되거나 첫 구역의 그림을 읽지 못하면 실패해야 한다. */
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -62,7 +95,7 @@ try {
     assert.equal(await link.evaluate(a => a.href), classic);
     await page.getByRole('button', { name: '닫기' }).click();
     await page.getByRole('button', { name: '새 게임', exact: true }).click();
-    for (const action of ['class:0', 'skip', 'answer:0', 'skip', 'skip']) {
+    for (const action of ['class:0', 'embark', 'skip', 'answer:0', 'skip', 'skip']) {
       await page.locator(`[data-action="${action}"]:visible`).click();
     }
     await page.locator('#field').waitFor({ state: 'visible' });

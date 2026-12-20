@@ -1,10 +1,31 @@
 import Script from 'next/script';
+import { preload } from 'react-dom';
+import type { MouseEvent } from 'react';
 import './oath.css';
 
+// The browser can display the menu before React loads. Hand off that click to
+// the same queue as client-side navigation; host.js detaches the early handler.
+const earlyMenu = `document.currentScript.parentElement.onclick = function (event) {
+  const button = event.target.closest('nav button:enabled');
+  if (button) this.dataset.pending = button.dataset.action;
+};`;
+
+function queueFirstClick(event: MouseEvent<HTMLElement>) {
+  const menu = event.currentTarget;
+  if (menu.dataset.ready || !(event.target instanceof Element)) return;
+  const button = event.target.closest<HTMLButtonElement>('nav button:enabled');
+  if (!button?.dataset.action) return;
+  event.stopPropagation();
+  menu.dataset.pending = button.dataset.action;
+}
+
 export default function Oath() {
+  preload('/oath/kingdom.webp', { as: 'image', fetchPriority: 'high' });
+  preload('/oath/inscription.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   return <main id="oath" aria-label="SERTZ 기억의 서약">
     <div id="night" aria-hidden="true"><div id="petals" /></div>
-    <section id="opening" aria-label="시작 메뉴">
+    <section id="opening" aria-label="시작 메뉴" suppressHydrationWarning onClickCapture={queueFirstClick}>
+      <script dangerouslySetInnerHTML={{ __html: earlyMenu }} />
       <div className="mast">
         <h1><span className="sr-only" translate="no">SERTZ</span><span>기억의 서약</span></h1>
         <nav aria-label="게임 메뉴">
@@ -14,6 +35,7 @@ export default function Oath() {
           <button data-action="credits">제작진</button>
         </nav>
       </div>
+      <p className="boot-note" role="status">모험을 준비하고 있어요…</p>
       <div className="key-guide"><span><kbd>↑</kbd><kbd>↓</kbd> 선택</span><span><kbd>Z</kbd> 결정</span><span><kbd>X</kbd> 취소</span></div>
     </section>
     <canvas id="field" aria-label="하루의 모험" hidden />
@@ -26,6 +48,9 @@ export default function Oath() {
     </aside>
     <div id="overlay" hidden />
     <div id="toast" role="status" aria-live="polite" hidden />
-    <Script src="/oath/host.js" type="module" />
+    <Script src="/oath/host.js" type="module" onError={() => {
+      document.getElementById('boot-retry')?.removeAttribute('hidden');
+    }} />
+    <button id="boot-retry" hidden onClick={() => window.location.reload()}>게임을 불러오지 못했어요. 다시 시도</button>
   </main>;
 }

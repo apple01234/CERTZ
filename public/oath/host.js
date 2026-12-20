@@ -30,10 +30,7 @@ function select(b,scroll=false){
  if(!b||b.disabled)return;
  const scope=screen?overlay:menu;
  scope.querySelectorAll('.chosen').forEach(el=>el.classList.remove('chosen'));b.classList.add('chosen');
- if(screen==='class'&&b.dataset.action.startsWith('class:')){
-  const j=w.classes[Number(b.dataset.action.split(':')[1])];
-  scope.querySelector('.path-info').innerHTML=`<b>${j.name}</b>　${j.desc}<small>${j.skills.map(t=>t.split(' — ')[0]).join('　·　')}</small>`;
- }
+ if(screen==='class'&&b.dataset.action.startsWith('class:'))previewClass(b);
  if(scroll){b.focus({preventScroll:true});b.scrollIntoView({block:'nearest'})}
 }
 function panel(id,title,content,back='back',wide=false){
@@ -150,8 +147,9 @@ function settings(){
  panel('settings','환경 설정',`<div class="range">${[['music','배경 음악'],['fx','효과음']].map(([key,label])=>`<label>${label} <output>${prefs[key]}</output><input type="range" min="0" max="100" data-pref="${key}" value="${prefs[key]}"></label>`).join('')}</div>`+
  btn('sound',`소리　${prefs.mute?'꺼짐':'켜짐'}`)+btn('motion',`배경 움직임　${prefs.motion?'켜짐':'꺼짐'}`)+btn('full',document.fullscreenElement?'전체 화면 해제':'전체 화면')+btn('help','조작 안내')+(!active?`<a class="classic" href="/?classic=1">기존 웹판 열기 ↗</a>`:''));
 }
+const skillCosts=[0,14,22,40];
 function journal(){
- const cl=cls();const desc=cl.skills.map((n,i)=>`<small>${['Z','A','S','D'][i]}　${n}　·　${[0,14,22,40][i]} MP</small>`).join('');
+ const cl=cls();const desc=cl.skills.map((n,i)=>`<small>${actionKeys[i]}　${n}　·　${skillCosts[i]} MP</small>`).join('');
  const list=w.relics.filter((_,i)=>r(12)&(1<<i));
  const lines=[...scene().before,...(r(43)?scene().after:[])];
  panel('journal','하루의 기록',`<h3>Lv.${r(2)}　${cl.name} · ${cl.title}</h3>
@@ -199,10 +197,20 @@ function jobs(){
  panel('jobs','전직',`<p>현재 Lv.${r(2)} · ${cls().name}</p><small>${!paths?'이 계열의 마지막 직업이에요.':scene().isVillage?'직업을 선택하면 이 계열로 성장해요.':'마을로 돌아가면 전직할 수 있어요.'}</small>${paths}`);
 }
 function help(){panel('help','조작 안내',`<p>방향키　이동<br>Space / Enter　대화 · 조사 · 출구<br>Z　기본 공격 · 연속 입력으로 3단 연격<br>X　회피 · 공격 직전 회피하면 반격 강화<br>A / S / D　직업 기술 3종<br>Q / W　체력 · 마나 물약<br>Esc　모험 메뉴　 M　지도　 I　가방<br>P　동행 수첩</p><p>금빛 화살표는 다음 목표예요. 지도에서 꽃길 안내를 켜고 하늘색 점선을 따라가 보세요. 기억의 꽃을 조사하면 체력과 마나가 회복되고, 모은 꽃의 수에 따라 펫이 찾아와요.</p><p>쓰러진 적이 남긴 골드는 다가가면 주워요. 펫과 동행하면 자동으로 줍는 범위가 넓어져요. 대공립천문대의 분홍색 책에서 스노리카로 들어갈 수 있어요.</p>${btn('back','돌아가기')}`)}
+function previewClass(button){
+ if(button.getAttribute('aria-pressed')==='true')return;
+ overlay.querySelector('.paths [aria-pressed=true]')?.setAttribute('aria-pressed','false');
+ button.setAttribute('aria-pressed','true');
+ const job=w.classes[Number(button.dataset.action.split(':')[1])];
+ const skills=job.skills.map((name,i)=>`<li><img alt="" width="42" height="42" src="${skillIcon(job,i)}"><span>${name.split(' — ')[0]}<small>${i?`MP ${skillCosts[i]}`:'기본 공격'}</small></span></li>`).join('');
+ overlay.querySelector('.path-info').innerHTML=`<p><b>${job.name} · ${job.title}</b> ${job.desc.split(' — ')[0]}</p><ul>${skills}</ul>`;
+ overlay.querySelector('[data-action=embark]').textContent=`${job.name}${job.key==='warrior'||job.key==='ranger'||job.key==='mage'?'로':'으로'} 시작`;
+}
 function newGame(){
  const paths=w.classes.map((j,i)=>j.tier===1?btn('class:'+i,
-  `<img alt="" width="98" height="121" src="/oath/art/class-${j.key}.webp"><b>${j.name}</b><small>${j.title}</small>`):'').join('');
- panel('class','첫 직업 선택',`<p>하루가 걸어갈 길을 선택하세요.</p><div class="paths">${paths}</div><div class="path-info" aria-live="polite"></div>`,'back',true);
+  `<img alt="" width="98" height="121" src="/oath/art/class-${j.key}.webp"><b>${j.name}</b>`,'aria-pressed="false"'):'').join('');
+ panel('class','첫 직업 선택',`<div class="paths" role="group" aria-label="직업">${paths}</div><div class="path-info" aria-live="polite"></div>${btn('embark','모험 시작')}`,'back',true);
+ overlay.querySelector('.paths button').focus({preventScroll:true});
 }
 function confirmStart(){
  if(valid(get(SLOT))||valid(get(BACK)))panel('confirm','새 여정을 시작할까요?',`<p>최근 기록은 직전 기록으로 옮겨져요. 새 게임에서 저장을 계속하면 직전 기록도 바뀌어요.</p>${btn('back','취소')}${btn('newok','새 게임 시작')}`);
@@ -225,7 +233,12 @@ async function run(input){
  switch(cmd){
  case 'new':confirmStart();break;
  case 'newok':newGame();break;
- case 'class':e.begin(i);start();break;
+ case 'class':select(overlay.querySelector(`[data-action="class:${i}"]`));break;
+ case 'embark':{
+  const picked=overlay.querySelector('.paths [aria-pressed=true]');
+  if(picked){e.begin(Number(picked.dataset.action.split(':')[1]));start()}
+  break;
+ }
  case 'continue':records();break;
  case 'load':if(valid(get(i?BACK:SLOT),1))start();else toast('기록을 읽을 수 없어요. 다른 기록을 선택해 주세요.');break;
   case 'import':panel('import','웹판 기록 가져오기',`<p>레벨, 직업, 골드, 호환 장비와 물약, 보유·동행 펫, 절벽에서의 선택을 복사해요. 장신구는 첫 번째만 착용하고 나머지는 가방에 넣어요. 이야기는 연합 거점에서 시작해요.</p><p>기존 웹판 기록은 그대로 두고, 현재 모험은 직전 기록으로 옮겨요.</p>${btn('continue','취소')}${btn('copy','가져와서 시작')}`);break;
@@ -289,15 +302,18 @@ bar.innerHTML=btn('use','<kbd>Space</kbd> 조사')+actionKeys.map((key,k)=>btn('
  `<div class="shortcuts">${shortcuts.map(([key,name,icon])=>btn(key,`<img width="32" height="32" alt="" src="/assets/ui/ui_${icon}.webp">${name}`)).join('')}</div>`;
 touch.innerHTML=`<div id="stick"><i id="knob"></i></div><div class="pads">${actionNames.map((v,i)=>btn('strike:'+i,v)).join('')}${btn('use','조사')}${btn('hp','HP')}${btn('mp','MP')}</div>`;
 const pad=touch.lastElementChild;
+function skillIcon(j,i){
+ const icons=j.tier===1&&j.key!=='pirate'?[1,2,5,'5b']:[1,2,3,4];
+ return i===4?'/assets/ui/union/art_speed.png':`/assets/skillicon/${j.key}_s${icons[i]}.webp`;
+}
 function skillArt(j){
  if(bar.dataset.job===j.key)return;
  bar.dataset.job=j.key;
- const icons=j.tier===1&&j.key!=='pirate'?[1,2,5,'5b']:[1,2,3,4];
  for(let i=0;i<5;i++){
-  const image=i===4?'ui/union/art_speed.png':`skillicon/${j.key}_s${icons[i]}.webp`;
+  const image=skillIcon(j,i);
   const name=i===4?'회피':j.skills[i];
   for(const b of [bar.children[i+1],pad.children[i]]){
-   b.style.setProperty('--art',`url(/assets/${image})`);
+   b.style.setProperty('--art',`url(${image})`);
    b.title=`${name} (${actionKeys[i]})`;
    b.setAttribute('aria-label',actionNames[i]+' · '+name);
   }
@@ -346,7 +362,15 @@ document.addEventListener('keydown',ev=>{
  const k=ev.code;
  if(ev.ctrlKey||ev.altKey||ev.metaKey||ev.target.matches?.('input,a')&&k!=='Escape')return;
  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','Enter','Escape','KeyQ','KeyW','KeyM','KeyI','KeyP',...Object.keys(attacks)].includes(k))return;
- ev.preventDefault();if(loading)return;unlock();
+ ev.preventDefault();
+ if(loading){
+  if(screen==='error'&&['Enter','Space','KeyZ'].includes(k)&&!ev.repeat)run('retry');
+  else if(!active&&!screen&&!ev.repeat&&['Enter','Space','KeyZ'].includes(k)){
+   menu.dataset.pending=ev.target.closest?.('nav button:enabled')?.dataset.action||menu.querySelector('nav .chosen')?.dataset.action||'new';
+  }
+  return;
+ }
+ unlock();
  if(screen||!active){
    if(ev.repeat)return;
    if((screen==='pets'&&k==='KeyP')||(screen==='map'&&k==='KeyM')){hide();return}
@@ -354,9 +378,13 @@ document.addEventListener('keydown',ev=>{
   const scope=screen?overlay:menu;
   const buttons=[...scope.querySelectorAll('button:enabled:not(header button)')];
   const i=buttons.findIndex(v=>v.classList.contains('chosen'));
-  if(k.startsWith('Arrow')){const delta=k==='ArrowUp'||k==='ArrowLeft'?-1:1;select(buttons[(i+delta+buttons.length)%buttons.length],true);sound(0)}
+  if(screen==='class'&&(k==='ArrowUp'||k==='ArrowDown')){
+   select(overlay.querySelector(k==='ArrowDown'?'[data-action=embark]':'.paths [aria-pressed=true]'),true);sound(0);
+  }
+  else if(k.startsWith('Arrow')){const delta=k==='ArrowUp'||k==='ArrowLeft'?-1:1;select(buttons[(i+delta+buttons.length)%buttons.length],true);sound(0)}
   else if(['Space','Enter','KeyZ'].includes(k)){
-   const b=ev.target.matches?.('button:focus-visible')?ev.target:buttons[Math.max(0,i)];b?.click();
+   const b=ev.target.matches?.('button:focus-visible')?ev.target:buttons[Math.max(0,i)];
+   if(screen==='class'&&b?.closest('.paths'))run('embark');else b?.click();
   }
  }else{
   held.add(k);if(ev.repeat)return;
@@ -364,8 +392,8 @@ document.addEventListener('keydown',ev=>{
  }
 });
 document.addEventListener('keyup',ev=>held.delete(ev.code));
-root.addEventListener('click',ev=>{const b=ev.target.closest('button');if(b&&!b.disabled)run(b.dataset.action)});
-root.addEventListener('pointerover',ev=>{const b=ev.target.closest('nav button,.inside button');if(b&&!b.disabled&&ev.pointerType==='mouse'&&!b.classList.contains('chosen')){select(b);sound(0)}});
+root.addEventListener('click',ev=>{const b=ev.target.closest('button[data-action]:enabled');if(b)run(b.dataset.action)});
+root.addEventListener('pointerover',ev=>{if(screen==='class')return;const b=ev.target.closest('nav button,.inside button');if(b&&!b.disabled&&ev.pointerType==='mouse'&&!b.classList.contains('chosen')){select(b);sound(0)}});
 root.addEventListener('focusin',ev=>{const b=ev.target.closest('nav button,.inside button');if(b)select(b)});
 root.addEventListener('input',ev=>{const t=ev.target;if(t.dataset.pref){t.previousElementSibling.textContent=t.value;prefs[t.dataset.pref]=Number(t.value);prefs.mute=false;changePrefs()}});
 const stick=$('stick');
@@ -396,7 +424,13 @@ for(let i=0;i<44;i++){
  const el=document.createElement('i');el.style.cssText=`left:${(i*29%76)+28}%;top:${(i*17%91)-5}%;animation-delay:-${i*1.3}s;animation-duration:${5+i%8}s`;$('petals').appendChild(el);
 }
 async function boot(){
+ if(screen==='error')hide();
  try{({engine:e,world:w}=await init(prefs));changePrefs();loading=false;hide();available()}
- catch{fail(boot)}
+ catch{fail(boot);return}
+ menu.onclick=null;
+ menu.dataset.ready='true';
+ const pending=menu.dataset.pending;
+ delete menu.dataset.pending;
+ if(pending)run(pending);
 }
 boot();requestAnimationFrame(frame);
