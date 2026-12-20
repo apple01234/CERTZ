@@ -199,12 +199,12 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             (float)(decision.MoveX * speedMult * tacticSpeedMult),
             (float)(decision.MoveY * speedMult * tacticSpeedMult)
         ) + tacticalSteer + _knockbackVel;
-        MoveAndSlide();
+        if (!decision.ExecutedAttack) MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
         _telegraph.UpdateTelegraph(
             decision.ActiveTelegraph,
-            decision.TelegraphProgress01,
+            IsInCounterWindow ? (double)Ai.StateTimerMs / Ai.Spec.RecoverMs : decision.TelegraphProgress01,
             (float)Ai.Spec.AreaRadiusPx,
             lockDir,
             decision.State == EnemyState.Recover, (float)Ai.Spec.AttackTriggerRange
@@ -316,7 +316,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         if (AttackZone.Contains(Ai.Spec.TelegraphShape, lockDir.Dot(delta), lockDir.Cross(delta),
             Ai.Spec.AreaRadiusPx, Ai.Spec.AttackTriggerRange))
         {
-            player.ReceiveThreat(dmg, lockDir * 190f, this);
+            player.ReceiveThreat(dmg, lockDir * 190f, this, Ai.Spec.TelegraphShape);
         }
     }
 

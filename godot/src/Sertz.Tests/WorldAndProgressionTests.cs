@@ -434,6 +434,31 @@ public sealed class WorldAndProgressionTests
         Assert.Fail("Missing attack");
     }
 
+    [Theory]
+    [InlineData("dio", StoryBossAi.ChargeLength)]
+    [InlineData("reversecore", 165)]
+    [InlineData("scarlet_seal", 210)]
+    public void BossClosesDistanceAndStrikesOnceOnTheAdvertisedBeat(string key, double reach)
+    {
+        var ai = new StoryBossAi(LoadWorldCatalog().FindBoss(key)!);
+        for (int i = 0; i < 20; i++)
+            Assert.Equal(StoryBossState.Chase, ai.Tick(.016, 1, reach + 1, 0, false).State);
+        var warning = ai.Tick(.016, 1, reach, 0, false);
+        Assert.Equal(StoryBossState.Telegraph, warning.State);
+        Assert.Equal(0, warning.MoveDirX);
+        var almost = ai.Tick(ai.PatternDuration - .01, 1, 0, reach, false);
+        Assert.InRange(almost.TelegraphRatio, .97, 1);
+        Assert.False(almost.TriggerAttackHitbox);
+        var strike = ai.Tick(.011, 1, 0, reach, false);
+        Assert.Equal(warning.Pattern, strike.Pattern);
+        Assert.Equal(1, ai.LockedDirX);
+        Assert.True(strike.TriggerAttackHitbox);
+        Assert.Equal(0, strike.MoveDirX);
+        for (int frame = 0; frame < 25; frame++)
+            Assert.False(ai.Tick(.016, 1, reach, 0, false).TriggerAttackHitbox);
+        Assert.Equal(StoryBossState.Recover, ai.State);
+    }
+
     [Fact]
     public void KillQuests_SpawnExactlyTheRemainingTargets_IncludingAfterReentry()
     {

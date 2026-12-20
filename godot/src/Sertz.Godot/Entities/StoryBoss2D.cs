@@ -139,11 +139,12 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         float moveSpeed = Math.Clamp(Definition.Speed * 1.55f, 110f, 220f);
         _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 780f * (float)delta);
         Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult)) + _knockbackVel;
-        MoveAndSlide();
+        if (!tick.TriggerAttackHitbox) MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
         var shape = tick.State == StoryBossState.Telegraph ? StoryBossAi.Shape(tick.Pattern) : TelegraphShape.None;
-        _telegraph.UpdateTelegraph(shape, tick.TelegraphRatio, (float)tick.TelegraphRadius, lockDir,
+        double progress = IsInCounterWindow ? Ai.StateTimer / Ai.PatternDuration : tick.TelegraphRatio;
+        _telegraph.UpdateTelegraph(shape, progress, (float)tick.TelegraphRadius, lockDir,
             tick.State == StoryBossState.Recover, StoryBossAi.ChargeLength, tick.Pattern == StoryBossPattern.Wall ? 2 : 1);
 
         if (tick.TriggerAttackHitbox && CombatPath.Clear(this, player.GlobalPosition))
@@ -232,7 +233,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         var delta = player.GlobalPosition - GlobalPosition;
         if (AttackZone.Contains(StoryBossAi.Shape(pattern), lockDir.Dot(delta), lockDir.Cross(delta), radius, StoryBossAi.ChargeLength))
         {
-            player.ReceiveThreat(dmg, lockDir * 240f, this);
+            player.ReceiveThreat(dmg, lockDir * 240f, this, StoryBossAi.Shape(pattern));
         }
         AudioManager.Instance?.PlaySfx("res://assets/audio/skl_heavydash1.ogg", -2f);
     }
@@ -337,7 +338,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             CurrentHp,
             MaxHp,
             Ai?.Phase ?? 1,
-            patternName,
+            Ai?.State == StoryBossState.Telegraph ? patternName : "",
             IsInCounterWindow
         );
     }
@@ -356,9 +357,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         StoryBossPattern.Charge => "돌진 강습 · 옆으로 회피",
         StoryBossPattern.Ring => "공명 고리 · 안쪽 안전",
         StoryBossPattern.Summon => "사념체 소환",
-        StoryBossPattern.Wall => "결계 탄막",
+        StoryBossPattern.Wall => "결계 탄막 · 다섯 갈래 사이로",
         StoryBossPattern.Nova => "충격파 · 원 밖으로",
-        StoryBossPattern.ProjectileBarrage => "원거리 탄막",
+        StoryBossPattern.ProjectileBarrage => "원거리 탄막 · 세 갈래 사이로",
         _ => "",
     };
 }

@@ -137,6 +137,16 @@ public partial class DialogueOverlayController : Control
         PlaySequenceWithChoice(lines, [], "", -1, null, onCompleted);
     }
 
+    public void ShowRetryChoice(string hint, string returnLabel, Action retry, Action leave)
+    {
+        // Reuse the portrait, keyboard shortcuts and pause handling. Resume only after the overlay closes.
+        Action next = leave;
+        PlaySequenceWithChoice([new DialogueLine("라일락", "lilac", hint)],
+            [new("retry", "바로 재도전"), new("return", returnLabel)], hint, -1,
+            id => next = id == "retry" ? retry : leave, () => next());
+        ShowChoicePrompt();
+    }
+
     public void PlaySequenceWithChoice(
         IReadOnlyList<DialogueLine> lines,
         IReadOnlyList<PrologueChoice> choices,
@@ -264,6 +274,7 @@ public partial class DialogueOverlayController : Control
 
     private void OnChoiceClicked(string choiceId)
     {
+        if (!_awaitingChoice) return;
         _awaitingChoice = false;
         _pendingChoices = [];
         _choiceAfterIndex = -1;

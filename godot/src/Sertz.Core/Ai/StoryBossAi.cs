@@ -55,7 +55,9 @@ public sealed class StoryBossAi
         _ => TelegraphShape.None
     };
 
-    private double Radius => ActivePattern switch
+    private double Radius => RadiusFor(ActivePattern);
+
+    private static double RadiusFor(StoryBossPattern pattern) => pattern switch
     {
         StoryBossPattern.Nova => 165,
         StoryBossPattern.Ring => 210,
@@ -74,7 +76,7 @@ public sealed class StoryBossAi
     public int SummonedAlive { get; set; }
 
     private int _patternCursor;
-    private bool _hitFired;
+    private StoryBossPattern _nextPattern;
 
     public StoryBossAi(BossDefinition definition)
     {
@@ -103,9 +105,8 @@ public sealed class StoryBossAi
             State = StoryBossState.PhaseTransition;
             StateTimer = 0.75;
             PatternDuration = 0.75;
-            ActivePattern = StoryBossPattern.Nova;
-            _hitFired = false;
-            return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, true, 1.0, 170.0);
+            ActivePattern = _nextPattern = StoryBossPattern.None;
+            return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, true, 0, 0);
         }
 
         StateTimer = Math.Max(0.0, StateTimer - dt);
@@ -127,7 +128,20 @@ public sealed class StoryBossAi
             case StoryBossState.Chase:
                 if (StateTimer <= 0.0 && dist <= 480.0)
                 {
-                    BeginNextPattern(nx, ny);
+                    if (_nextPattern == StoryBossPattern.None) _nextPattern = PeekPattern();
+                    var pattern = _nextPattern == StoryBossPattern.Summon && SummonedAlive >= MaxSummonCap
+                        ? StoryBossPattern.Charge : _nextPattern;
+                    double reach = pattern switch
+                    {
+                        StoryBossPattern.Charge => ChargeLength,
+                        StoryBossPattern.Nova or StoryBossPattern.Ring => RadiusFor(pattern),
+                        _ => 480
+                    };
+                    if (dist <= reach)
+                    {
+                        BeginPattern(pattern, nx, ny);
+                        return new StoryBossDecision(Phase, State, pattern, 0, 0, false, false, false, 0, Radius);
+                    }
                 }
                 return new StoryBossDecision(Phase, StoryBossState.Chase, StoryBossPattern.None, nx * 0.85, ny * 0.85, false, false, false, 0, 0);
 
@@ -138,15 +152,14 @@ public sealed class StoryBossAi
                     State = StoryBossState.Execute;
                     StateTimer = ActivePattern == StoryBossPattern.Charge ? 0.36 : 0.25;
                     PatternDuration = StateTimer;
-                    _hitFired = false;
+                    // Resolve once at the last advertised position, before the dash moves the origin.
+                    bool summon = ActivePattern == StoryBossPattern.Summon;
+                    return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, !summon,
+                        summon && SummonedAlive < MaxSummonCap, false, 1, Radius);
                 }
                 return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, ratio, Radius);
 
             case StoryBossState.Execute:
-                bool fireHit = !_hitFired && ActivePattern != StoryBossPattern.Summon;
-                bool fireSummon = !_hitFired && ActivePattern == StoryBossPattern.Summon && SummonedAlive < MaxSummonCap;
-                _hitFired = true;
-
                 double mx = ActivePattern == StoryBossPattern.Charge ? LockedDirX * 2.5 : 0;
                 double my = ActivePattern == StoryBossPattern.Charge ? LockedDirY * 2.5 : 0;
                 if (StateTimer <= 0.0)
@@ -158,7 +171,7 @@ public sealed class StoryBossAi
                         : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
                     PatternDuration = StateTimer;
                 }
-                return new StoryBossDecision(Phase, State, ActivePattern, mx, my, fireHit, fireSummon, false, 0, Radius);
+                return new StoryBossDecision(Phase, State, ActivePattern, mx, my, false, false, false, 0, Radius);
 
             case StoryBossState.Recover:
                 if (StateTimer <= 0.0)
@@ -185,7 +198,7 @@ public sealed class StoryBossAi
         return 1;
     }
 
-    private void BeginNextPattern(double nx, double ny)
+    private StoryBossPattern PeekPattern()
     {
         var list = Phase switch
         {
@@ -194,13 +207,14 @@ public sealed class StoryBossAi
             _ => Definition.P3Patterns,
         };
         string raw = list.Count > 0 ? list[_patternCursor % list.Count] : "charge";
-        _patternCursor++;
+        return MapPattern(raw);
+    }
 
-        ActivePattern = MapPattern(raw);
-        if (ActivePattern == StoryBossPattern.Summon && SummonedAlive >= MaxSummonCap)
-        {
-            ActivePattern = StoryBossPattern.Charge;
-        }
+    private void BeginPattern(StoryBossPattern pattern, double nx, double ny)
+    {
+        _patternCursor++;
+        _nextPattern = StoryBossPattern.None;
+        ActivePattern = pattern;
 
         LockedDirX = nx;
         LockedDirY = ny;

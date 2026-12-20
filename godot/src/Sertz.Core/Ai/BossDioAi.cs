@@ -110,6 +110,7 @@ public sealed class BossDioAi
     public DioActionState State { get; private set; } = DioActionState.Reposition;
     public DioPatternSpec? ActivePattern { get; private set; }
     public int StateTimerMs { get; private set; }
+    public int CounterDurationMs { get; private set; }
     public int PatternCooldownMs { get; private set; } = 600;
     public double LockedDirX { get; private set; } = -1.0;
     public double LockedDirY { get; private set; }
@@ -187,7 +188,7 @@ public sealed class BossDioAi
                 if (StateTimerMs <= 0 && ActivePattern is not null)
                 {
                     State = DioActionState.CounterWindow;
-                    StateTimerMs = ActivePattern.CounterWindowMs;
+                    StateTimerMs = CounterDurationMs = ActivePattern.CounterWindowMs;
                 }
                 break;
 
@@ -219,7 +220,7 @@ public sealed class BossDioAi
             moveX = nx * BaseMoveSpeed * speedScale;
             moveY = ny * BaseMoveSpeed * speedScale;
         }
-        else if (State == DioActionState.Executing && ActivePattern?.Shape == TelegraphShape.DashLine)
+        else if (!executedAttack && State == DioActionState.Executing && ActivePattern?.Shape == TelegraphShape.DashLine)
         {
             moveX = LockedDirX * BaseMoveSpeed * 3.6 * speedScale;
             moveY = LockedDirY * BaseMoveSpeed * 3.6 * speedScale;
@@ -251,7 +252,7 @@ public sealed class BossDioAi
         if (State is DioActionState.Executing or DioActionState.CounterWindow)
         {
             State = DioActionState.CounterWindow;
-            StateTimerMs = Math.Max(StateTimerMs, 950) + Math.Max(0, bonusCounterMs);
+            StateTimerMs = CounterDurationMs = Math.Max(StateTimerMs, 950) + Math.Max(0, bonusCounterMs);
         }
     }
 

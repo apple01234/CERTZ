@@ -35,6 +35,18 @@ func press(container: Node, text: String) -> void:
 func save_data() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string("user://sertz_save.json")).payload
 
+func defeat_with_projectile(hero: Node2D, dialogue: Node) -> void:
+	var shot = load("res://src/Sertz.Godot/Entities/Projectile2D.cs").new()
+	shot.position = hero.position + Vector2.LEFT * 38
+	shot.velocity = Vector2.RIGHT * 600
+	shot.set("Damage", 1000000)
+	hero.get_parent().add_child(shot)
+	for i in 12:
+		await physics_frame
+		if paused: break
+	assert(paused and button(dialogue, "바로 재도전") != null)
+	assert(dialogue.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and "탄막" in l.text))
+
 func measure_field() -> void:
 	for i in 60: await process_frame
 	var samples: Array[int] = []
@@ -79,12 +91,20 @@ func play() -> void:
 	await press(overlay, "보스 러시")
 	await capture("rush")
 	var hero = current_scene.get_node("Entities/Player")
-	for i in 22: await physics_frame
+	for i in 65: await physics_frame
 	await capture("telegraph")
 	assert(root.get_visible_rect().has_point(hero.get_global_transform_with_canvas().origin))
 	var boss = get_first_node_in_group("enemies")
 	assert(boss != null and boss.get_script().resource_path.ends_with("StoryBoss2D.cs"))
 	assert(boss.get("MaxHp") > 2000)
+	var first_id = boss.get_instance_id()
+	await defeat_with_projectile(hero, dialogue)
+	await capture("retry")
+	await press(dialogue, "바로 재도전")
+	assert(not paused and hero.get("CurrentHp") == hero.get("MaxHp") and hero.get("ActiveStateChartAction") != "Defeated")
+	assert(get_nodes_in_group("enemies").size() == 1 and save_data().challenges.rushIndex == 0)
+	boss = get_first_node_in_group("enemies")
+	assert(boss.get_instance_id() != first_id and boss.get("CurrentHp") == boss.get("MaxHp"))
 	await press(hud, "도전")
 	assert(button(overlay, "난이도") == null and button(overlay, "서약 탑") == null)
 	await press(overlay, "닫기")
@@ -96,6 +116,9 @@ func play() -> void:
 	assert(progress.challenges.tier == 1 and progress.equippedRelicIds.size() == 1)
 	assert(progress.currentStageId == "lilacworld1x1" and progress.defeatedBossKeys.is_empty())
 	await press(overlay, "서약 탑")
+	await defeat_with_projectile(hero, dialogue)
+	await press(dialogue, "바로 재도전")
+	assert(not paused and save_data().challenges.floor == 1 and save_data().challenges.rushIndex == 1)
 	assert(get_nodes_in_group("enemies").size() == 3)
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.call("ApplyRawDamage", 1000000)

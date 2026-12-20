@@ -29,7 +29,7 @@ public partial class Projectile2D : CharacterBody2D
         // Sweep the full projectile shape, stopping at the first wall or actor.
         var impact = MoveAndCollide(Velocity * (float)delta);
         if (impact?.GetCollider() is HaruPlayer2D haru)
-            haru.ReceiveThreat(Damage, Velocity.Normalized() * 140f);
+            haru.ReceiveThreat(Damage, Velocity.Normalized() * 140f, shape: Core.Ai.TelegraphShape.ProjectileFan);
         LifetimeSeconds -= (float)delta;
         if (impact != null || LifetimeSeconds <= 0f)
         {

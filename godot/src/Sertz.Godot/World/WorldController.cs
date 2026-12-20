@@ -310,7 +310,7 @@ public partial class WorldController : Node2D
     // ------------------------------------------------------------------
     // 정본 스토리 캠페인 모드 (116구역)
     // ------------------------------------------------------------------
-    private void LoadCampaignStage(string stageId, bool allowPrologueOpening = false, bool returning = false)
+    private void LoadCampaignStage(string stageId, bool allowPrologueOpening = false, bool returning = false, bool retryBoss = false)
     {
         var gs = GameState.Instance;
         var catalog = gs?.Catalog;
@@ -373,10 +373,10 @@ public partial class WorldController : Node2D
             return;
         }
 
-        BeginStageGameplay(stage);
+        BeginStageGameplay(stage, retryBoss);
     }
 
-    private void BeginStageGameplay(StageDefinition stage)
+    private void BeginStageGameplay(StageDefinition stage, bool retryBoss = false)
     {
         var gs = GameState.Instance;
         if (gs is null || gs.Catalog is null) return;
@@ -420,7 +420,7 @@ public partial class WorldController : Node2D
 
         if (stage.IsBoss && !string.IsNullOrEmpty(stage.BossKey))
         {
-            SpawnCanonicalBossForStage(stage);
+            SpawnCanonicalBossForStage(stage, retryBoss);
             RefreshCampaignHud();
             return;
         }
@@ -468,7 +468,7 @@ public partial class WorldController : Node2D
         }
     }
 
-    private void SpawnCanonicalBossForStage(StageDefinition stage)
+    private void SpawnCanonicalBossForStage(StageDefinition stage, bool retryBoss)
     {
         var gs = GameState.Instance;
         var bossDef = gs?.Catalog?.FindBoss(stage.BossKey);
@@ -494,6 +494,12 @@ public partial class WorldController : Node2D
             if (bossDef is null) return;
             SpawnStoryBoss(bossDef, gs?.Progression.Level ?? 1);
         };
+
+        if (retryBoss)
+        {
+            spawnAction();
+            return;
+        }
 
         var introLines = stage.BossIntroLines.Count > 0
             ? PrologueLoader.ToDialogueLines(stage.BossIntroLines)
@@ -1071,11 +1077,30 @@ public partial class WorldController : Node2D
 
     private void OnPlayerDefeated()
     {
-        if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign && GameState.Instance.Catalog is not null)
+        if (GameState.Instance is { RunMode: GameRunMode.StoryCampaign, Catalog: not null } gs)
         {
+            _hud.ResetEncounter();
+            string hint = _player.DefeatedBy switch
+            {
+                TelegraphShape.DashLine => "돌진이야. 길게 뻗은 선 옆으로 빠져나가자.",
+                TelegraphShape.AreaRing => "충격파가 닿았어. 빛이 테두리에 닿기 전에 원 밖으로 나가자.",
+                TelegraphShape.Annulus => "고리 한가운데는 안전해. 안쪽으로 파고들자.",
+                TelegraphShape.ProjectileFan => "탄막은 멀어질수록 벌어져. 한 걸음 물러나서 틈으로 피하자.",
+                _ => "금빛 고리가 줄어드는 동안이 반격할 기회야."
+            };
+            _player.FullRestore();
+            if (_worldMenu.ChallengeUnderway && (_rush != null || _tower != null))
+            {
+                _dialogue.ShowRetryChoice(hint, "본편으로 돌아가기", () =>
+                {
+                    _worldMenu.ChallengeUnderway = false;
+                    if (_rush != null) StartBossRushEncounter();
+                    else StartInfiniteTowerFloor();
+                }, () => LoadCampaignStage(gs.Progression.CurrentStageId));
+                return;
+            }
             if (_worldMenu.InChallenge || _inTrainingExpedition)
             {
-                _player.FullRestore();
                 _dialogue.PlaySequence([new DialogueLine("라일락", "lilac", "잠시 쉬자. 마지막으로 돌파한 곳에서 다시 도전할 수 있어.")],
                     () => LoadCampaignStage(GameState.Instance.Progression.CurrentStageId));
                 return;
@@ -1085,7 +1110,12 @@ public partial class WorldController : Node2D
                 GameState.Instance.Catalog,
                 GameState.Instance.Progression.CurrentStageId
             );
-            _player.FullRestore();
+            if (_currentStage is { IsBoss: true } stage)
+            {
+                _dialogue.ShowRetryChoice(hint, "마을로 돌아가기",
+                    () => LoadCampaignStage(stage.Id, retryBoss: true), () => LoadCampaignStage(safeVillage));
+                return;
+            }
             _dialogue.PlaySequence(
                 [new DialogueLine("라일락", "lilac", "무리하지 마. 가장 가까운 마을에서 정비한 뒤 다시 도전하자.")],
                 () => LoadCampaignStage(safeVillage)

@@ -82,7 +82,11 @@ public sealed class PlayerStateChartBridge
 
         foreach (var (fromName, fromNode) in actionNodes)
         {
-            if (fromName == "Defeated") continue;
+            if (fromName == "Defeated")
+            {
+                AddTransition(fromNode, transitionScript, "Revive", "../../Idle", "player_revived");
+                continue;
+            }
             foreach (string toName in actions)
             {
                 if (fromName == toName) continue;
@@ -176,6 +180,15 @@ public sealed class PlayerStateChartBridge
         _defeated = true;
         _chart.SetExpressionProperty("hp_ratio", 0.0);
         _chart.SendEvent(ActionEvent("Defeated"));
+    }
+
+    public void NotifyRevived()
+    {
+        if (!_defeated) return;
+        _defeated = false;
+        _lastAction = "Idle";
+        _snapshot = null;
+        _chart.SendEvent("player_revived");
     }
 
     private static Node CreateScriptNode(string name, GDScript script)

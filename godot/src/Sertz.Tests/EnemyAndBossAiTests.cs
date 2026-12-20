@@ -18,6 +18,8 @@ public sealed class EnemyAndBossAiTests
         Assert.Equal(TelegraphShape.DashLine, t1.ActiveTelegraph);
         var t2 = thought.Tick(600, 160, 0);
         Assert.True(t2.ExecutedAttack);
+        Assert.Equal(0, t2.MoveX);
+        Assert.True(thought.Tick(16, 160, 0).MoveX > 0);
 
         // 도깨비: 너무 가까우면 후퇴(Retreat)
         var dRetreat = dokkaebi.Tick(16, 50, 0);
@@ -47,6 +49,8 @@ public sealed class EnemyAndBossAiTests
         dio.OnPlayerPerfectDodged(500);
         var counter = dio.Tick(16, 1800, 1800, 120, 0);
         Assert.True(counter.IsCounterWindowOpen);
+        Assert.Equal(1450, dio.CounterDurationMs);
+        Assert.Equal(dio.CounterDurationMs - 16, dio.StateTimerMs);
 
         // HP 55% 이하 → Phase 2 다크니스 크리스탈 전환
         var p2 = dio.Tick(16, 950, 1800, 120, 0);

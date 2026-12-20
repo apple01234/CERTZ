@@ -210,7 +210,7 @@ public sealed class EnemyAiMachine
             moveX = -nx * Spec.MoveSpeed * 0.9;
             moveY = -ny * Spec.MoveSpeed * 0.9;
         }
-        else if (State == EnemyState.ExecuteAttack && Spec.Archetype == EnemyArchetype.Thought)
+        else if (!executedAttack && State == EnemyState.ExecuteAttack && Spec.Archetype == EnemyArchetype.Thought)
         {
             // 사념체 돌진 실행
             moveX = LockedDirX * Spec.MoveSpeed * 3.1;

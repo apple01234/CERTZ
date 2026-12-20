@@ -207,7 +207,7 @@ public partial class CombatHudController : Control
         _bossPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.14f, 0.03f, 0.07f, 0.94f), new Color("ff5c72"), 2, 8, 10));
         _bossNameLabel.AddThemeFontSizeOverride("font_size", 17);
         _bossNameLabel.AddThemeColorOverride("font_color", new Color("ffe8b8"));
-        _bossPatternLabel.AddThemeFontSizeOverride("font_size", 13);
+        _bossPatternLabel.AddThemeFontSizeOverride("font_size", 16);
         _bossPatternLabel.AddThemeColorOverride("font_color", new Color("ffc4d0"));
 
         // 4) Bottom-Center Elemental Skill Cards with AAA Skill Art + ControllerIcons Badge
@@ -477,18 +477,38 @@ public partial class CombatHudController : Control
         _portalButton.Text = $" {label}";
     }
 
+    private (string Name, int Hp, int MaxHp, int Phase, string Pattern, bool Counter)? _lastBoss;
+
     public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen)
     {
+        var next = (bossName, hp, maxHp, phase, patternName, counterOpen);
+        if (_lastBoss == next) return;
+        if (_lastBoss?.Counter != counterOpen)
+            _bossPatternLabel.AddThemeColorOverride("font_color", new Color(counterOpen ? "ffda75" : "ffc4d0"));
+        _lastBoss = next;
         _bossPanel.Visible = hp > 0;
         _bossNameLabel.Text = $"{bossName}  ·  {phase}단계  ·  {hp:N0}/{maxHp:N0}";
         _bossHpBar.MaxValue = maxHp;
         _bossHpBar.Value = hp;
         _bossPatternLabel.Text = counterOpen
-            ? "★ 반격 기회! 지금 공격·기폭 시 추가 피해 ★"
-            : (string.IsNullOrEmpty(patternName) ? "전조를 주시하세요" : $"⚠ {patternName}");
+            ? "반격 기회 · 금빛 고리가 사라지기 전에 공격하세요"
+            : (string.IsNullOrEmpty(patternName) ? "다음 공격을 주시하세요" : patternName);
     }
 
-    public void HideBossBar() => _bossPanel.Visible = false;
+    public void HideBossBar()
+    {
+        _lastBoss = null;
+        _bossPanel.Visible = false;
+    }
+
+    public void ResetEncounter()
+    {
+        HideBossBar();
+        ClearBanner();
+        _comboLabel.Visible = false;
+        _comboCount = 0;
+        _comboDecayTimer = 0;
+    }
 
     public void ClearBanner()
     {

@@ -47,10 +47,14 @@ public partial class TelegraphRing2D : Node2D
 
         if (_isCounterWindow)
         {
-            var goldOuter = new Color(0.85f, 0.70f, 0.42f, alphaBase);
-            var goldInner = new Color(1.0f, 0.88f, 0.35f, alphaBase * 0.45f);
-            DrawArc(Vector2.Zero, 48f, 0f, Mathf.Tau, 48, goldOuter, 3.5f, antialiased: true);
-            DrawArc(Vector2.Zero, 38f, 0f, Mathf.Tau, 40, goldInner, 2.0f, antialiased: true);
+            // The tip ends at the feet, where the sprite cannot hide the last moment to strike.
+            float end = Mathf.Pi / 2 + Mathf.Tau * _progress;
+            var tip = Vector2.FromAngle(end) * 48f;
+            var gold = new Color("ffda75", alphaBase);
+            DrawArc(Vector2.Zero, 48, 0, Mathf.Tau, 48, new Color("281b35", alphaBase), 7, true);
+            DrawArc(Vector2.Zero, 48, Mathf.Pi / 2, end, 48, gold, 4, true);
+            DrawColoredPolygon([tip + Vector2.Up * 6, tip + Vector2.Right * 5,
+                tip + Vector2.Down * 6, tip + Vector2.Left * 5], new Color("fff4ce", alphaBase));
             return;
         }
 
@@ -63,6 +67,7 @@ public partial class TelegraphRing2D : Node2D
         switch (_shape)
         {
             case TelegraphShape.AreaRing:
+                DrawCircle(Vector2.Zero, _radius, new Color(dangerFill, alphaBase * 0.13f));
                 DrawCircle(Vector2.Zero, _radius * _progress, dangerFill);
                 DrawArc(Vector2.Zero, _radius, 0f, Mathf.Tau, 56, dangerEdge, 2.8f, antialiased: true);
                 DrawArc(Vector2.Zero, _radius * _progress, 0f, Mathf.Tau, 48, dangerCore, 1.8f, antialiased: true);
@@ -93,7 +98,7 @@ public partial class TelegraphRing2D : Node2D
                 break;
 
             case TelegraphShape.ProjectileFan:
-                const float fanLength = 260f;
+                float fanLength = Math.Max(260f, _length);
                 float spread = AttackZone.ProjectileSpacing * _fanHalf;
                 Vector2 leftEdge = _direction.Rotated(-spread) * fanLength;
                 Vector2 rightEdge = _direction.Rotated(spread) * fanLength;
@@ -101,6 +106,7 @@ public partial class TelegraphRing2D : Node2D
                 for (int i = -_fanHalf; i <= _fanHalf; i++)
                 {
                     Vector2 ray = _direction.Rotated(i * AttackZone.ProjectileSpacing) * fanLength;
+                    DrawLine(Vector2.Zero, ray, dangerCore, 1.3f, antialiased: true);
                     DrawLine(Vector2.Zero, ray * _progress, dangerEdge, 3.0f, antialiased: true);
                 }
                 break;

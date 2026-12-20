@@ -100,7 +100,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         _telegraph.UpdateTelegraph(
             activeShape,
-            tick.TelegraphProgress01,
+            tick.IsCounterWindowOpen ? (double)Ai.StateTimerMs / Ai.CounterDurationMs : tick.TelegraphProgress01,
             (float)(tick.ActivePattern?.RadiusPx ?? 110.0),
             lockDir,
             tick.IsCounterWindowOpen, (float)(tick.ActivePattern?.RangePx ?? 0), fanHalf: 2
@@ -181,7 +181,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         var delta = player.GlobalPosition - GlobalPosition;
         if (AttackZone.Contains(pattern.Shape, lockDir.Dot(delta), lockDir.Cross(delta), pattern.RadiusPx, pattern.RangePx))
         {
-            player.ReceiveThreat(dmg, lockDir * 260f, this);
+            player.ReceiveThreat(dmg, lockDir * 260f, this, pattern.Shape);
         }
     }
 
@@ -264,7 +264,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             CurrentHp,
             MaxHp,
             (int)Ai.Phase,
-            patternName,
+            Ai.State == DioActionState.Telegraph ? patternName : "",
             Ai.State == DioActionState.CounterWindow
         );
     }

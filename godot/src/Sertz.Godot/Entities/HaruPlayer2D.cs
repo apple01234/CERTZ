@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.Ai;
 using Sertz.Core.Combat;
 using Sertz.Godot.Autoload;
 
@@ -39,8 +40,9 @@ public partial class HaruPlayer2D : CharacterBody2D
     [Export] public int BaseMaxHp { get; set; } = 220;
     [Export] public double BaseAtk { get; set; } = 42.0;
 
-    public ActionCombatController Combat { get; } = new();
-    public HaruSwordsmanship Swordsmanship { get; } = new();
+    public ActionCombatController Combat { get; private set; } = new();
+    public HaruSwordsmanship Swordsmanship { get; private set; } = new();
+    public TelegraphShape DefeatedBy { get; private set; }
 
     public int MaxHp { get; private set; } = 220;
     public int CurrentHp { get; private set; } = 220;
@@ -192,7 +194,8 @@ public partial class HaruPlayer2D : CharacterBody2D
         EmitStats();
     }
 
-    public void ReceiveThreat(int rawDamage, Vector2 knockback, IDamageableActor? attacker = null)
+    public void ReceiveThreat(int rawDamage, Vector2 knockback, IDamageableActor? attacker = null,
+        TelegraphShape shape = TelegraphShape.None)
     {
         if (CurrentHp <= 0) return;
 
@@ -239,6 +242,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             EmitImpact(35, 0.30, 0.40, knockback.Length());
             if (CurrentHp <= 0)
             {
+                DefeatedBy = shape;
                 AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_die.ogg", -2f);
                 _stateChart?.NotifyDefeated();
                 EmitSignal(SignalName.PlayerDefeated);
@@ -257,6 +261,14 @@ public partial class HaruPlayer2D : CharacterBody2D
 
     public void FullRestore()
     {
+        if (CurrentHp <= 0)
+        {
+            Velocity = Vector2.Zero;
+            Combat = new();
+            Swordsmanship = new() { Style = Swordsmanship.Style };
+            _shockedThisDash.Clear();
+            _stateChart?.NotifyRevived();
+        }
         CurrentHp = MaxHp;
         Swordsmanship.AddResources(40.0, 20.0);
         EmitStats();
