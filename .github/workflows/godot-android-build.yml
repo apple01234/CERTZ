@@ -154,7 +154,7 @@ jobs:
           ALIGNED="godot/build/android/SERTZ-Godot-Remake-aligned.apk"
           SIGNED="godot/build/android/${APK_NAME}"
 
-          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$BUILD_TOOLS_DIR/zipalign" -f -P 16 4 "$UNSIGNED" "$ALIGNED"
 
           if [ -n "${SERTZ_KEYSTORE_BASE64:-}" ] && [ -n "${SERTZ_KEYSTORE_PASSWORD:-}" ]; then
             printf '%s' "$SERTZ_KEYSTORE_BASE64" | base64 -d > /tmp/sertz-release.keystore
@@ -179,10 +179,11 @@ jobs:
           fi
 
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$SIGNED"
+          "$BUILD_TOOLS_DIR/zipalign" -c -P 16 4 "$SIGNED"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$SIGNED" > /tmp/sertz-apk-badging.txt
           grep -E "^package: name='com\.sertz\.godot\.remake' " /tmp/sertz-apk-badging.txt
           grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" /tmp/sertz-apk-badging.txt
-          sha256sum "$SIGNED" > "godot/build/android/${APK_NAME}.sha256"
+          (cd godot/build/android && sha256sum "$APK_NAME" | tee "${APK_NAME}.sha256")
           ls -lh "$SIGNED"
 
       - name: Upload APK artifact
