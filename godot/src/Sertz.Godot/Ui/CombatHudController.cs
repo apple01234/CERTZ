@@ -505,7 +505,8 @@ public partial class CombatHudController : Control
     {
         HideBossBar();
         ClearBanner();
-        _comboLabel.Visible = false;
+        if (_comboLabel is not null)
+            _comboLabel.Visible = false;
         _comboCount = 0;
         _comboDecayTimer = 0;
     }
