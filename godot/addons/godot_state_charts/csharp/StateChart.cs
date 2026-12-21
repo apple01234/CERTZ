@@ -77,7 +77,7 @@ namespace GodotStateCharts
         /// <param name="name">the name of the proeprty to read. This is case sensitive. </param>
         /// <param name="defaultValue">the default value to be returned if no such property exists</param>
         /// <returns>the value of the property</returns>
-        public T GetExpressionProperty<[MustBeVariant]T>(string name, T defaultValue = default)
+        public T GetExpressionProperty<[MustBeVariant]T>(string name, T defaultValue = default!)
         {
             return Call(MethodName.GetExpressionProperty, name, Variant.From(defaultValue)).As<T>();
         }
