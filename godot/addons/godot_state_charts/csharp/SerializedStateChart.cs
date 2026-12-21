@@ -75,14 +75,14 @@ namespace GodotStateCharts
             set => Wrapped.Set("transitions_processing_active", value);
         }
 
-        public SerializedStateChartState State
+        public SerializedStateChartState? State
         {
             get
             {
                 var stateRes = Wrapped.Get("state").As<Resource>();
                 return stateRes != null ? SerializedStateChartState.Of(stateRes) : null;
             }
-            set => Wrapped.Set("state", value?.Wrapped);
+            set => Wrapped.Set("state", value is not null ? Variant.From(value.Wrapped) : default);
         }
     }
 }
