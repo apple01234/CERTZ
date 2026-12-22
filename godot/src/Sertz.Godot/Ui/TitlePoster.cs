@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.Narrative;
 using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
@@ -77,9 +78,9 @@ public partial class TitleScreenController
             box.SetContentMarginAll(5);
             return box;
         }
-        void ShowLook(BattleLook chosen)
+        void ShowLook(BattleLook chosen, bool interactive = false)
         {
-            _hero.Pose(chosen);
+            _hero.Pose(chosen, interactive ? Live2DReaction.Happy : Live2DReaction.Idle);
             _costume.Text = $"전투 외형   ·   {chosen.Name}";
             foreach (Button item in _looks.GetChildren())
             {
@@ -106,7 +107,8 @@ public partial class TitleScreenController
             item.Pressed += () =>
             {
                 if (GameState.Instance!.Look != look) settings.ChooseBattleLook(look);
-                ShowLook(look);
+                ShowLook(look, interactive: true);
+                AudioManager.Instance?.PlayVoiceBlip(look.Name);
             };
             _looks.AddChild(item);
         }
@@ -142,5 +144,18 @@ public partial class TitleScreenController
         _logo.Position = new Vector2(center - 194 * logoScale, y);
         _logo.Scale = Vector2.One * logoScale;
         GetNode<PanelContainer>("Menu").Position = new Vector2(center - 195, y + 232 * logoScale + 22).Round();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click
+            && _hero.TryTap(click.Position))
+        {
+            if (_hero.CurrentLook is BattleLook active)
+            {
+                AudioManager.Instance?.PlayVoiceBlip(active.Name);
+            }
+            GetViewport().SetInputAsHandled();
+        }
     }
 }

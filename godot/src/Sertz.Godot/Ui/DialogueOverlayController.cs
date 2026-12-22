@@ -131,6 +131,7 @@ public partial class DialogueOverlayController : Control
             _revealedChars++;
             char ch = _fullText[_revealedChars - 1];
             _bodyLabel.VisibleCharacters = _revealedChars;
+            if (_actor.Visible) _actor.PulseSpeech(ch);
 
             if (ch is '.' or '!' or '?' or '…')
             {
@@ -226,6 +227,7 @@ public partial class DialogueOverlayController : Control
         _typing = false;
         _revealedChars = _fullText.Length;
         _bodyLabel.VisibleCharacters = -1;
+        _actor.SetSpeaking(false);
     }
 
     private void Advance()
@@ -264,6 +266,7 @@ public partial class DialogueOverlayController : Control
     {
         _awaitingChoice = true;
         _typing = false;
+        _actor.SetSpeaking(false);
         _bodyLabel.Visible = false;
         _nextButton.Visible = false;
         _choicePromptLabel.Visible = !string.IsNullOrWhiteSpace(_choicePrompt);
@@ -328,6 +331,7 @@ public partial class DialogueOverlayController : Control
     private void FinishSequence()
     {
         _typing = false;
+        _actor.SetSpeaking(false);
         Visible = false;
         GetTree().Paused = false;
         var cb = _onCompleted;
@@ -346,8 +350,16 @@ public partial class DialogueOverlayController : Control
             : line.PortraitId;
         var look = isNarration ? null : BattleLook.Find(key);
         _shade.Visible = look is not null;
-        if (look is not null) _actor.Pose(look);
-        else _actor.Hide();
+        if (look is not null)
+        {
+            _actor.Pose(look, Live2DCharacterProfile.InferFromDialogue(line.Text));
+            _actor.SetSpeaking(true);
+        }
+        else
+        {
+            _actor.SetSpeaking(false);
+            _actor.Hide();
+        }
         ArrangeSpeaker();
         _speakerLabel.Text = isNarration ? $"✦ {line.Speaker}" : line.Speaker;
         _speakerLabel.AddThemeColorOverride("font_color",

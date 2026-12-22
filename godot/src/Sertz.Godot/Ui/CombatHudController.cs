@@ -1,5 +1,6 @@
 using Godot;
 using Sertz.Core.Combat;
+using Sertz.Core.Narrative;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 
@@ -54,6 +55,15 @@ public partial class CombatHudController : Control
     private Label? _comboLabel;
     private int _comboCount;
     private float _comboDecayTimer;
+
+    private TextureRect? _battlePortrait;
+    private ShaderMaterial? _battlePortraitMat;
+    private int _lastHp = -1;
+    private float _portraitTime;
+    private float _portraitPulse;
+    private float _portraitSway;
+    private float _portraitHurtTimer;
+    private Color _portraitBaseRim = new("e2bcff");
 
     private Label _questSummaryLabel = null!;
     private Button _portalButton = null!;
@@ -166,14 +176,25 @@ public partial class CombatHudController : Control
         var portraitStack = new Control { CustomMinimumSize = new Vector2(68, 68) };
         portraitFrame.AddChild(portraitStack);
 
+        var activeLook = GameState.Instance!.Look;
         var portrait = new TextureRect
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             TextureFilter = TextureFilterEnum.Linear,
-            Texture = GameState.Instance!.Look.Face,
+            Texture = activeLook.Face,
+            PivotOffset = new Vector2(34, 34),
             Name = "BattlePortrait",
         };
+        _battlePortrait = portrait;
+        _portraitBaseRim = Live2DCharacterProfile.For(activeLook.Id).RimColor;
+        if (ResourceLoader.Exists("res://assets/shaders/live2d_portrait.gdshader"))
+        {
+            _battlePortraitMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/live2d_portrait.gdshader") };
+            _battlePortraitMat.SetShaderParameter("rim_color", _portraitBaseRim);
+            _battlePortraitMat.SetShaderParameter("rim_strength", 0.30f);
+            portrait.Material = _battlePortraitMat;
+        }
         portraitStack.AddChild(portrait);
         portrait.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -402,6 +423,70 @@ public partial class CombatHudController : Control
                 _synergyBanner.Visible = false;
             }
         }
+        UpdateBattlePortraitLive2D((float)delta);
+    }
+
+    private void UpdateBattlePortraitLive2D(float dt)
+    {
+        if (_battlePortraitMat is null || _battlePortrait is null) return;
+        var look = GameState.Instance?.Look;
+        var profile = Live2DCharacterProfile.For(look?.Id ?? "lilac");
+        _portraitBaseRim = profile.RimColor;
+        _portraitTime += Mathf.Clamp(dt, 0.001f, 0.05f);
+        _portraitPulse = Mathf.MoveToward(_portraitPulse, 0f, dt * 1.8f);
+        _portraitSway = Mathf.MoveToward(_portraitSway, 0f, dt * 3.4f);
+        _portraitHurtTimer = Mathf.MoveToward(_portraitHurtTimer, 0f, dt);
+
+        float breath = 0.5f + 0.5f * Mathf.Sin(_portraitTime * profile.BreathSpeed);
+        float groove = Mathf.Sin(_portraitTime * profile.RhythmTempo) * profile.RhythmAmplitude * 0.45f;
+        float flashScale = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1.0);
+        Color rim = _portraitHurtTimer > 0f ? new Color("ff5c7c") : _portraitBaseRim;
+
+        _battlePortraitMat.SetShaderParameter("time_sec", _portraitTime);
+        _battlePortraitMat.SetShaderParameter("breath", breath);
+        _battlePortraitMat.SetShaderParameter("rhythm_sway", groove + _portraitSway);
+        _battlePortraitMat.SetShaderParameter("hair_sway", _portraitSway);
+        _battlePortraitMat.SetShaderParameter("angle_x", _portraitSway * 0.45f);
+        _battlePortraitMat.SetShaderParameter("reaction_pulse", _portraitPulse * Mathf.Clamp(flashScale, 0.2f, 1.0f));
+        _battlePortraitMat.SetShaderParameter("rim_color", rim);
+        _battlePortraitMat.SetShaderParameter("rim_strength", (0.28f + _portraitPulse * 0.35f) * Mathf.Clamp(flashScale, 0.2f, 1.0f));
+    }
+
+    private void TriggerBattlePortraitReaction(Live2DReaction reaction)
+    {
+        if (_battlePortrait is null || reaction == Live2DReaction.Idle) return;
+        float shake = (float)(AccessibilitySettings.Instance?.ScreenShakeScale ?? 1.0);
+        switch (reaction)
+        {
+            case Live2DReaction.Hurt:
+                _portraitHurtTimer = 0.38f;
+                _portraitPulse = 0.95f;
+                _portraitSway = -0.9f;
+                _battlePortrait.Scale = new Vector2(0.92f, 1.08f);
+                _battlePortrait.RotationDegrees = -6f * shake;
+                break;
+            case Live2DReaction.Awaken:
+                _portraitPulse = 1.0f;
+                _portraitSway = 0.85f;
+                _battlePortrait.Scale = new Vector2(1.18f, 1.18f);
+                _battlePortrait.RotationDegrees = 0f;
+                break;
+            case Live2DReaction.Happy:
+                _portraitPulse = 0.85f;
+                _portraitSway = 0.65f;
+                _battlePortrait.Scale = new Vector2(1.12f, 1.12f);
+                _battlePortrait.RotationDegrees = 3.5f * shake;
+                break;
+            case Live2DReaction.Focus:
+                _portraitPulse = 0.55f;
+                _portraitSway = 0.42f;
+                _battlePortrait.Scale = new Vector2(1.07f, 1.07f);
+                _battlePortrait.RotationDegrees = 2f * shake;
+                break;
+        }
+        var tw = _battlePortrait.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        tw.TweenProperty(_battlePortrait, "scale", Vector2.One, 0.22);
+        tw.TweenProperty(_battlePortrait, "rotation_degrees", 0f, 0.22);
     }
 
     private bool _awakened;
@@ -415,15 +500,37 @@ public partial class CombatHudController : Control
         var tint = new Color(actor.Color);
         Vector2[] points = [new(0, -58), new(395, -81), new(302, 57), new(0, 73)];
         strip.AddChild(new Polygon2D { Polygon = points, Color = new Color("231b43") });
-        strip.AddChild(new Polygon2D {
+        var cutinPortrait = new Polygon2D {
             Polygon = points, Texture = GD.Load<Texture2D>($"res://assets/illustrations/{actor.Id}.webp"),
             TextureFilter = TextureFilterEnum.Linear,
             UV = points.Select(p => p * .9f + new Vector2(197, 296)).ToArray(),
-        });
+        };
+        if (ResourceLoader.Exists("res://assets/shaders/live2d_portrait.gdshader"))
+        {
+            var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/live2d_portrait.gdshader") };
+            mat.SetShaderParameter("rim_color", tint);
+            mat.SetShaderParameter("rim_strength", 0.52f);
+            mat.SetShaderParameter("reaction_pulse", 1.0f);
+            mat.SetShaderParameter("hair_sway", 0.85f);
+            mat.SetShaderParameter("angle_x", 0.35f);
+            cutinPortrait.Material = mat;
+        }
+        strip.AddChild(cutinPortrait);
         strip.AddChild(new Line2D { Points = [points[0], points[1], points[2], points[3]], Width = 4, DefaultColor = tint });
         strip.AddChild(new Line2D { Points = [new(0,-68), new(416,-92), new(348,6)], Width = 2, DefaultColor = Colors.Cornsilk });
         var tween = strip.CreateTween();
         tween.TweenProperty(strip, "position:x", 0, .15).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        if (cutinPortrait.Material is ShaderMaterial sm)
+        {
+            var fxTween = cutinPortrait.CreateTween();
+            fxTween.TweenMethod(Callable.From<float>(t =>
+            {
+                sm.SetShaderParameter("time_sec", t * 3.5f);
+                sm.SetShaderParameter("breath", 0.5f + 0.5f * Mathf.Sin(t * 7f));
+                sm.SetShaderParameter("hair_sway", Mathf.Cos(t * 9f) * 0.9f);
+                sm.SetShaderParameter("reaction_pulse", Mathf.Clamp(1.1f - t, 0f, 1f));
+            }), 0f, 1f, .76);
+        }
         tween.TweenProperty(strip, "position:x", -16, .42);
         tween.TweenProperty(strip, "modulate:a", 0, .19);
         tween.Parallel().TweenProperty(strip, "position:x", -105, .19);
@@ -448,7 +555,14 @@ public partial class CombatHudController : Control
         int gold = gs?.Progression.Gold ?? 0;
         string clsName = stats?.ClassName ?? "전사";
         string actor = gs?.Look.Name ?? "하루";
-        if (berserker && !_awakened && gs is not null) ShowAwakening(gs.Look);
+        bool tookDamage = _lastHp >= 0 && hp < _lastHp;
+        _lastHp = hp;
+        bool newlyAwakened = berserker && !_awakened;
+        if (newlyAwakened && gs is not null) ShowAwakening(gs.Look);
+        if (newlyAwakened || tookDamage)
+        {
+            TriggerBattlePortraitReaction(Live2DProfileCatalog.SelectCombatReaction(_comboCount, false, false, tookDamage, newlyAwakened));
+        }
         _awakened = berserker;
 
         _levelBadgeLabel.Text = $"Lv.{lv}";
@@ -563,6 +677,7 @@ public partial class CombatHudController : Control
     private void OnSynergyTriggered(string displayName, string subtitle, int bonusDamage)
     {
         ShowSynergyBanner($"{displayName} (+{bonusDamage})", subtitle);
+        TriggerBattlePortraitReaction(Live2DProfileCatalog.SelectCombatReaction(_comboCount, false, synergyTriggered: true, false, false));
     }
 
     private void RefreshRelicSummary()
@@ -646,5 +761,7 @@ public partial class CombatHudController : Control
         _comboLabel.Scale = new Vector2(1.26f, 1.26f);
         var tw = _comboLabel.CreateTween();
         tw.TweenProperty(_comboLabel, "scale", Vector2.One, 0.14f);
+        var reaction = Live2DProfileCatalog.SelectCombatReaction(_comboCount, isCritical, false, false, false);
+        if (reaction != Live2DReaction.Idle) TriggerBattlePortraitReaction(reaction);
     }
 }

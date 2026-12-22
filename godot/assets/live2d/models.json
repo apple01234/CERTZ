@@ -1,0 +1,29 @@
+{
+  "sdk": "GDCubism (Live2D Cubism SDK 4/5 for Godot 4)",
+  "referenceDirection": "PLATiNA :: LAB style real-time reaction, rhythm sway, gaze tracking, speech lip-sync",
+  "fallbackMode": "2.5D shader rig (res://assets/shaders/live2d_portrait.gdshader) on 900x880 .webp illustrations",
+  "standardParameters": [
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ",
+    "ParamBodyAngleX",
+    "ParamEyeBallX",
+    "ParamEyeBallY",
+    "ParamEyeLOpen",
+    "ParamEyeROpen",
+    "ParamMouthOpenY",
+    "ParamBreath",
+    "ParamHairFront",
+    "ParamHairSide",
+    "ParamHairBack"
+  ],
+  "motionGroups": ["Idle", "Talk", "Happy", "Surprise", "Focus", "Sad", "TapBody", "Awaken", "Hurt"],
+  "expressions": ["exp_normal", "exp_happy", "exp_surprise", "exp_focus", "exp_sad", "exp_smile", "exp_awaken", "exp_hurt"],
+  "characters": [
+    { "id": "lilac", "name": "라일락", "model": "res://assets/live2d/lilac/lilac.model3.json", "rimColor": "#e2bcff" },
+    { "id": "vellica", "name": "벨리카", "model": "res://assets/live2d/vellica/vellica.model3.json", "rimColor": "#84e7ff" },
+    { "id": "lucy", "name": "루시", "model": "res://assets/live2d/lucy/lucy.model3.json", "rimColor": "#c1ffb2" },
+    { "id": "scarlet", "name": "스칼렛", "model": "res://assets/live2d/scarlet/scarlet.model3.json", "rimColor": "#ff99ab" },
+    { "id": "haru", "name": "하루", "model": "res://assets/live2d/haru/haru.model3.json", "rimColor": "#92d4ff" }
+  ]
+}
