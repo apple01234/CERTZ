@@ -6,30 +6,42 @@ namespace Sertz.Tests;
 public sealed class PostProcessingProfileTests
 {
     [Fact]
-    public void DesktopProfile_EnablesGlowAcesAdjustmentsAndChromaticPulse()
+    public void DesktopDefault_UsesHighQualityWithBloomAcesAndChromaticPulse()
     {
-        var p = PostProcessingProfile.For(isMobile: false);
+        var p = PostProcessingProfile.DefaultFor(isMobile: false);
 
-        Assert.Equal(RuntimePlatformKind.Desktop, p.Kind);
-        Assert.True(p.GlowEnabled);
-        Assert.True(p.GlowIntensity > 0f && p.GlowBloom > 0f);
-        Assert.True(p.TonemapAces);
-        Assert.True(p.AdjustmentsEnabled);
+        Assert.Equal(PostProcessingQuality.High, p.Quality);
+        Assert.True(p.Enabled);
+        Assert.True(p.BloomEnabled);
+        Assert.True(p.BloomIntensity > 0f && p.BloomRadius > 1f);
+        Assert.True(p.TonemapBlend > 0.5f);
         Assert.True(p.ChromaticAberrationEnabled);
-        Assert.True(p.VignetteStrength > PostProcessingProfile.Mobile.VignetteStrength);
+        Assert.True(p.MaxPulseChromaticOffset > 0f);
     }
 
     [Fact]
-    public void MobileProfile_UsesLowOverheadSafePreset()
+    public void MobileDefault_UsesLowQualitySingleFetchPreset()
     {
-        var p = PostProcessingProfile.For(isMobile: true);
+        var p = PostProcessingProfile.DefaultFor(isMobile: true);
 
-        Assert.Equal(RuntimePlatformKind.Mobile, p.Kind);
-        Assert.False(p.GlowEnabled);
-        Assert.False(p.TonemapAces);
-        Assert.False(p.AdjustmentsEnabled);
+        Assert.Equal(PostProcessingQuality.Low, p.Quality);
+        Assert.True(p.Enabled);
+        Assert.False(p.BloomEnabled);
+        Assert.Equal(0f, p.BloomIntensity);
         Assert.False(p.ChromaticAberrationEnabled);
         Assert.Equal(0f, p.MaxPulseChromaticOffset);
-        Assert.True(p.VignetteStrength > 0f);
+        Assert.True(p.TonemapBlend > 0f);
+        Assert.True(p.VignetteStrength > 0f && p.VignetteStrength < PostProcessingProfile.High.VignetteStrength);
+    }
+
+    [Fact]
+    public void OffQuality_DisablesPostProcessingCompletely()
+    {
+        var p = PostProcessingProfile.ForQuality(PostProcessingQuality.Off);
+
+        Assert.False(p.Enabled);
+        Assert.False(p.BloomEnabled);
+        Assert.Equal(0f, p.VignetteStrength);
+        Assert.Equal("끄기", PostProcessingProfile.LabelFor(PostProcessingQuality.Off));
     }
 }

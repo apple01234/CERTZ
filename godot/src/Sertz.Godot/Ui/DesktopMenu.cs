@@ -16,6 +16,8 @@ public partial class DesktopMenu : Control
     private readonly List<Control> _focusRing = [];
     private Button _resume = null!, _limit = null!;
     private Button? _screen;
+    private Button? _postBtn;
+    private PostProcessingQuality _postQuality;
     private Label _note = null!;
     private Control? _previousFocus;
     private bool _dirty;
@@ -55,6 +57,12 @@ public partial class DesktopMenu : Control
             access.Apply(Percent("shake", access.ScreenShakeScale * 100) / 100,
                 Percent("flash", access.FlashIntensityScale * 100) / 100,
                 _settings.GetValue("pc", "hitstop", access.HitstopEnabled).AsBool());
+        var defaultPost = PostProcessingProfile.DefaultFor(VirtualTouchControls.Enabled).Quality;
+        int savedPost = _settings.GetValue("pc", "post_process", (int)defaultPost).AsInt32();
+        _postQuality = Enum.IsDefined(typeof(PostProcessingQuality), savedPost)
+            ? (PostProcessingQuality)savedPost
+            : defaultPost;
+        PostProcessingRig.Instance?.SetQuality(_postQuality);
     }
 
     private double Percent(string key, double fallback) =>
@@ -258,6 +266,14 @@ public partial class DesktopMenu : Control
         Remember("fps", Engine.MaxFps);
     }
 
+    private void CyclePostQuality()
+    {
+        _postQuality = (PostProcessingQuality)(((int)_postQuality + 1) % 3);
+        PostProcessingRig.Instance?.SetQuality(_postQuality);
+        if (_postBtn is not null) _postBtn.Text = PostProcessingProfile.LabelFor(_postQuality);
+        Remember("post_process", (int)_postQuality);
+    }
+
     private static VBoxContainer Section(HBoxContainer columns, string heading, string icon)
     {
         var background = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -318,6 +334,8 @@ public partial class DesktopMenu : Control
         Setting("최대 프레임", _limit);
         if (_platform.ShowVsyncToggle)
             Setting("수직 동기화", Switch("vsync", "수직 동기화", DisplayServer.WindowGetVsyncMode() != DisplayServer.VSyncMode.Disabled, SetVsync));
+        _postBtn = ActionButton("PostProcess", PostProcessingProfile.LabelFor(_postQuality), CyclePostQuality);
+        Setting("후처리 품질", _postBtn);
         settings.AddChild(new HSeparator());
         Setting("전체 음량", Slider("volume", "전체 음량", Percent("volume", 100), SetVolume));
         Setting("음소거", Switch("mute", "음소거", AudioManager.Instance!.Muted, on => AudioManager.Instance.SetMuted(on)));
