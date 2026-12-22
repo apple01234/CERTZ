@@ -173,8 +173,8 @@ public partial class StoryAtmosphere : CanvasLayer
 
         return
         [
-            new DialogueLine("기억의 별", opening, ""),
-            new DialogueLine("기억의 별", "작은 펜던트의 온기가 당신을 결의로 채웠다. (체력과 검기가 완전히 회복되고 기록이 저장되었다.)", ""),
+            new DialogueLine("기억의 별", PortraitId: "", Text: opening),
+            new DialogueLine("기억의 별", PortraitId: "", Text: "작은 펜던트의 온기가 당신을 결의로 채웠다. (체력과 검기가 회복되고 기록이 저장되었다.)"),
         ];
     }
 
@@ -195,6 +195,6 @@ public partial class StoryAtmosphere : CanvasLayer
             _ => $"푸른 메아리 꽃이 {stage.Name}의 오래된 기억을 나지막이 되뇌인다. \"……괜찮아. 너는 이미 잘 해내고 있어.\"",
         };
 
-        return [new DialogueLine("메아리 꽃", whisper, "")];
+        return [new DialogueLine("메아리 꽃", PortraitId: "", Text: whisper)];
     }
 }

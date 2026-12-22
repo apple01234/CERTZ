@@ -122,7 +122,10 @@ jobs:
 
           # Exercise the compiled game with an isolated save before producing the APK.
           XDG_DATA_HOME="$(mktemp -d)" "$GODOT_BIN" --headless --path godot \
-            --scene res://scenes/TitleScreen.tscn --script "$PWD/tools/godot/play-smoke.gd" --quit-after 650 2>&1 | tee /tmp/sertz-play.log
+            --scene res://scenes/TitleScreen.tscn --script "$PWD/tools/godot/play-smoke.gd" --quit-after 950 -- --simulate-mobile 2>&1 | tee /tmp/sertz-play.log
+          grep -qx 'SERTZ_TOUCH_OK' /tmp/sertz-play.log
+          grep -qx 'SERTZ_EPILOGUE_OK' /tmp/sertz-play.log
+          grep -qx 'SERTZ_JOURNAL_OK' /tmp/sertz-play.log
           grep -qx 'SERTZ_PLAY_OK' /tmp/sertz-play.log
           if grep -Eq 'SCRIPT ERROR:|Unhandled exception' /tmp/sertz-play.log; then exit 1; fi
 

@@ -72,9 +72,9 @@ public partial class MmoNetworkManager : Node
 
     public static readonly PartyCompanionSpec[] AllCompanions =
     [
-        new("arin", "수호기사 아린", "탱커", "라일락 기사단", "union_guide.png", "전열은 저에게 맡기세요!"),
-        new("yuna", "성녀 유나", "힐러", "별빛 수호대", "lucy.png", "다치지 않게 빛으로 감싸드릴게요."),
-        new("seren", "궁수 세렌", "원거리", "자유의 여행자", "fiona.png", "후방 지원 준비 완료!"),
+        new("arin", "수호기사 아린", "탱커", "라일락 기사단", "arin.png", "전열은 저에게 맡기세요!"),
+        new("yuna", "성녀 유나", "힐러", "별빛 수호대", "yuna.png", "다치지 않게 빛으로 감싸드릴게요."),
+        new("seren", "궁수 세렌", "원거리", "자유의 여행자", "seren.png", "후방 지원 준비 완료!"),
     ];
 
     public static readonly string[] ChannelNames = ["", "Ch.1 라일락", "Ch.2 칼리야", "Ch.3 별빛"];

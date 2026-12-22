@@ -30,9 +30,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
-    private float _animTimer;
-    private int _animCol;
-    private StoryBossState _lastVisualState = StoryBossState.Chase;
+    private CastAnimation _cast = null!;
     private Vector2 _knockbackVel;
     private bool _dying;
 
@@ -64,15 +62,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         MotionMode = MotionModeEnum.Floating;
         CollisionLayer = 1 << 2; // Enemy
         CollisionMask = (1 << 0) | (1 << 1); // World | Player
-        _sprite = new Sprite2D
-        {
-            Hframes = 4,
-            Vframes = 4,
-            Scale = Vector2.One * 0.65f,
-            Position = Vector2.Zero,
-            Offset = new Vector2(0, -86),
-            TextureFilter = TextureFilterEnum.Nearest,
-        };
+        _sprite = new Sprite2D();
+        // Encounter identity distinguishes all three Scarlet forms and the two former desknis skins.
+        _cast = new CastAnimation(_sprite, $"boss-{Definition.Key}", 1.5f);
         _telegraph = new TelegraphRing2D();
         var col = new CollisionShape2D { Shape = new CircleShape2D { Radius = 30f } };
 
@@ -80,23 +72,6 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         StoryWorld.AddShadow(this, new Vector2(0.84f, 0.50f));
         AddChild(_sprite);
         AddChild(col);
-
-        string texPath = $"res://assets/bosses/{Definition.SpriteKey}.png";
-        if (!ResourceLoader.Exists(texPath))
-        {
-            texPath = "res://assets/sprites/dio.png";
-        }
-        var tex = ResourceLoader.Load<Texture2D>(texPath);
-        if (tex is not null)
-        {
-            _sprite.Texture = tex;
-            // 일부 보스 시트는 4x4가 아닐 수 있어 정사각 분할 자동 보정
-            if (tex.GetWidth() < 128 || tex.GetHeight() < 128)
-            {
-                _sprite.Hframes = 1;
-                _sprite.Vframes = 1;
-            }
-        }
 
         _stateChart = BossStateChartBridge.Attach(this);
         EmitBossStats("");
@@ -164,7 +139,16 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             tick.State == StoryBossState.Recover,
             FormatPatternName(tick.Pattern)
         );
-        UpdateVisuals((float)delta, toPlayer, tick.State);
+        var attack = tick.Pattern switch
+        {
+            StoryBossPattern.Charge => CastPose.Attack,
+            StoryBossPattern.Ring or StoryBossPattern.Nova => CastPose.Skill1,
+            _ => CastPose.Skill2,
+        };
+        _cast.TickEnemy(delta, toPlayer, tick.State == StoryBossState.Chase, attack, lockDir,
+            tick.State == StoryBossState.Telegraph, tick.TelegraphRatio,
+            tick.TriggerAttackHitbox || tick.TriggerSummon, _flashTimer > 0);
+        UpdateVisuals((float)delta);
         EmitBossStats(FormatPatternName(tick.Pattern));
     }
 
@@ -184,7 +168,6 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
         _knockbackVel = knockback * 0.25f;
-        _sprite.Scale = new Vector2(0.74f, 0.56f);
         _flashTimer = 0.09f;
         if (GetParent() is Node parent)
         {
@@ -274,13 +257,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             }
             var tw = CreateTween();
             tw.SetParallel(true);
-            tw.TweenProperty(this, "scale", Vector2.One * 0.25f, 0.32f);
+            _cast.Fall(tw, .32f);
             tw.TweenProperty(this, "modulate:a", 0f, 0.32f);
             tw.Chain().TweenCallback(Callable.From(QueueFree));
         }
     }
 
-    private void UpdateVisuals(float dt, Vector2 toPlayer, StoryBossState state)
+    private void UpdateVisuals(float dt)
     {
         if (_flashTimer > 0f)
         {
@@ -296,38 +279,6 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
             _sprite.Modulate = Colors.White;
         }
 
-        if (_sprite.Hframes >= 4 && _sprite.Vframes >= 4)
-        {
-            if (state != _lastVisualState)
-            {
-                _lastVisualState = state;
-                _animCol = 0;
-                _animTimer = 0f;
-            }
-
-            float stepDur = state is StoryBossState.Execute or StoryBossState.Telegraph ? 0.11f : 0.18f;
-            _animTimer += dt;
-            if (_animTimer >= stepDur)
-            {
-                _animTimer = 0f;
-                if (state is StoryBossState.Execute or StoryBossState.Telegraph)
-                    _animCol = Math.Min(3, _animCol + 1);
-                else
-                    _animCol = (_animCol + 1) % 4;
-            }
-            int row = state switch
-            {
-                StoryBossState.Chase => 1,
-                StoryBossState.Execute => 2,
-                StoryBossState.Telegraph or StoryBossState.PhaseTransition => 3,
-                _ => 0,
-            };
-            _sprite.FlipH = toPlayer.X < 0;
-            _sprite.FrameCoords = new Vector2I(_animCol, row);
-            _sprite.Position = state == StoryBossState.Chase
-                ? new Vector2(0f, (_animCol % 2 == 1) ? -2.5f : 0f)
-                : Vector2.Zero;
-        }
     }
 
     private void EmitBossStats(string patternName)

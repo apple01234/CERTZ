@@ -24,7 +24,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     public bool TrainingRat { get; set; }
     public bool ThoughtSkin { get; set; }
 
-    private Texture2D[]? _ratFrames;
+    private CastAnimation _cast = null!;
 
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
@@ -34,10 +34,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
     private Label? _statusLabel;
     private float _bleedTickAccum;
     private float _flashTimer;
-    private float _animTimer;
     private float _smoothClock;
-    private int _animCol;
-    private EnemyState _lastVisualState = EnemyState.Idle;
     private Vector2 _knockbackVel;
     private bool _dying;
 
@@ -89,8 +86,6 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         SafeMargin = 0.08f;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
-        _sprite.Offset = new Vector2(0, -26);
-        _sprite.TextureFilter = TextureFilterEnum.Nearest;
         StoryWorld.AddShadow(this);
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
         _hpBar = GetNode<ProgressBar>("HpBar");
@@ -100,25 +95,14 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             Configure((EnemyArchetype)Math.Clamp(ArchetypeIndex, 0, 2));
         }
 
-        string texPath = (ThoughtSkin ? EnemyArchetype.Thought : Archetype) switch
+        string id = (ThoughtSkin ? EnemyArchetype.Thought : Archetype) switch
         {
-            EnemyArchetype.Thought => "res://assets/sprites/thought.png",
-            EnemyArchetype.Dokkaebi => "res://assets/sprites/dokkaebi.png",
-            _ => "res://assets/sprites/deckhand.png",
+            EnemyArchetype.Thought => "thought",
+            EnemyArchetype.Dokkaebi => "dokkaebi",
+            _ => "deckhand",
         };
-        if (TrainingRat)
-        {
-            CurrentHp = MaxHp = 45;
-            _sprite.Hframes = _sprite.Vframes = 1;
-            _sprite.Offset = new Vector2(0, -24);
-            _ratFrames = new[] { "idle0", "idle1", "run0", "run1", "atk0", "atk0", "run2", "run3" }
-                .Select(frame => GD.Load<Texture2D>($"res://assets/story/lil_rat_{frame}.png")).ToArray();
-            _sprite.Texture = _ratFrames[0];
-        }
-        else if (ResourceLoader.Exists(texPath))
-        {
-            _sprite.Texture = ResourceLoader.Load<Texture2D>(texPath);
-        }
+        if (TrainingRat) CurrentHp = MaxHp = 45;
+        _cast = new CastAnimation(_sprite, TrainingRat ? "rat" : id, 1f);
 
         _hpBar.OffsetTop = -76;
         _hpBar.OffsetBottom = -68;
@@ -216,6 +200,9 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         }
 
         UpdateStatusBadge();
+        _cast.TickEnemy(delta, toPlayer, decision.State is EnemyState.Approach or EnemyState.Retreat,
+            CastPose.Attack, lockDir, decision.State == EnemyState.Telegraph, decision.TelegraphProgress01,
+            decision.ExecutedAttack, _flashTimer > 0);
         UpdateVisuals((float)delta, toPlayer);
     }
 
@@ -230,7 +217,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
         _knockbackVel = knockback * 0.85f;
-        _sprite.Scale = new Vector2(1.42f, 1.04f);
+        _sprite.Scale = new Vector2(1.12f, 0.83f);
         _flashTimer = 0.10f;
         if (GetParent() is Node p)
         {
@@ -334,7 +321,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
             SpawnDeathBurst();
             var tw = CreateTween();
             tw.SetParallel(true);
-            tw.TweenProperty(this, "scale", Vector2.One * 0.2f, 0.18f);
+            _cast.Fall(tw, .18f);
             tw.TweenProperty(this, "modulate:a", 0f, 0.18f);
             tw.Chain().TweenCallback(Callable.From(QueueFree));
         }
@@ -342,34 +329,6 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
 
     private void UpdateVisuals(float delta, Vector2 toPlayer)
     {
-        if (Ai.State != _lastVisualState)
-        {
-            _lastVisualState = Ai.State;
-            _animCol = 0;
-            _animTimer = 0f;
-        }
-
-        float stepDur = Ai.State is EnemyState.Approach or EnemyState.Retreat ? 0.14f : 0.24f;
-        _animTimer += delta;
-        if (_animTimer >= stepDur)
-        {
-            _animTimer = 0f;
-            _animCol = (_animCol + 1) % 4;
-        }
-
-        _sprite.FlipH = TrainingRat ? toPlayer.X > 0 : toPlayer.X < 0;
-        // thought/dokkaebi/deckhand: idle 0–1, run 2–3 / 6–7, telegraph 4, strike 5.
-        int frame = Ai.State switch
-        {
-            EnemyState.Telegraph => 4,
-            EnemyState.ExecuteAttack => 5,
-            EnemyState.Approach or EnemyState.Retreat => _animCol < 2 ? 2 + _animCol : 4 + _animCol,
-            _ => _animCol % 2,
-        };
-
-        if (_ratFrames != null) _sprite.Texture = _ratFrames[frame];
-        else _sprite.Frame = frame;
-
         _smoothClock += delta;
         Vector2 targetScale = new Vector2(1.25f, 1.25f);
         Vector2 targetPos = Vector2.Zero;
@@ -399,7 +358,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
         }
 
         float blend = Mathf.Clamp(delta * 18f, 0f, 1f);
-        _sprite.Scale = _sprite.Scale.Lerp(targetScale, blend);
+        _sprite.Scale = _sprite.Scale.Lerp(targetScale * .8f, blend);
         _sprite.Position = _sprite.Position.Lerp(targetPos, blend);
 
         if (_flashTimer > 0f)

@@ -53,7 +53,7 @@ public partial class DialogueOverlayController : Control
         vbox.MoveChild(_choicesBox, vbox.GetChildCount() - 2);
 
         StyleButton(_nextButton);
-        ControllerIconHelper.ApplyToButton(_nextButton, "ui_accept", 20);
+        if (!VirtualTouchControls.Enabled) ControllerIconHelper.ApplyToButton(_nextButton, "ui_accept", 20);
         _nextButton.Pressed += Advance;
         Visible = false;
         ProcessMode = ProcessModeEnum.Always;
@@ -85,7 +85,7 @@ public partial class DialogueOverlayController : Control
             if (dmLine is null) break;
             if (!string.IsNullOrWhiteSpace(dmLine.Text))
             {
-                collected.Add(new DialogueLine(dmLine.Character ?? "", dmLine.Text, ""));
+                collected.Add(new DialogueLine(dmLine.Character ?? "", PortraitId: "", Text: dmLine.Text));
             }
             if (string.IsNullOrEmpty(dmLine.NextId)) break;
             nextId = dmLine.NextId;
@@ -319,8 +319,7 @@ public partial class DialogueOverlayController : Control
     {
         var line = _lines[_index];
         _currentSpeaker = line.Speaker;
-        bool isNarration = string.IsNullOrWhiteSpace(line.Speaker)
-            || line.Speaker is "기억의 별" or "메아리 꽃" or "나레이션";
+        bool isNarration = PortraitResolver.IsNarration(line.Speaker);
 
         _speakerLabel.Text = isNarration ? $"✦ {line.Speaker}" : line.Speaker;
         _speakerLabel.AddThemeColorOverride("font_color",
@@ -352,9 +351,7 @@ public partial class DialogueOverlayController : Control
         string portraitPath = $"res://assets/portraits/{key}.png";
         if (!ResourceLoader.Exists(portraitPath))
         {
-            portraitPath = key == "dio"
-                ? "res://assets/sprites/dio-portrait.png"
-                : "res://assets/sprites/haru-portrait.png";
+            portraitPath = $"res://assets/portraits/{PortraitResolver.ResolvePortraitKey(line.Speaker)}.png";
         }
         if (ResourceLoader.Exists(portraitPath))
         {

@@ -366,7 +366,8 @@ public partial class WorldController : Node2D
 
         // 미열람 구역 정본 컷씬 재생
         string cutsceneKey = $"stage:{stage.Id}";
-        if (stage.IntroLines.Count > 0 && gs.Progression.MarkCutsceneSeen(cutsceneKey))
+        // 리안의 마지막 회상은 입장 대사와 같아 그림 앞에서 대화할 때 한 번만 재생한다.
+        if (stage.Id != StoryProgressionEngine.FinalStageId && stage.IntroLines.Count > 0 && gs.Progression.MarkCutsceneSeen(cutsceneKey))
         {
             var lines = PrologueLoader.ToDialogueLines(stage.IntroLines);
             _dialogue.PlaySequence(lines, () => BeginStageGameplay(stage));
@@ -431,7 +432,7 @@ public partial class WorldController : Node2D
             gs.Progression.RecordDialogueCompleted(gs.Catalog, stage.Id);
             gs.SaveCampaignProgress();
             RefreshCampaignHud();
-            _hud.ShowSynergyBanner(stage.Name, "평온한 구간 · [G] 버튼으로 다음 구역으로 이동하세요");
+            _hud.ShowSynergyBanner(stage.Name, VirtualTouchControls.Enabled ? "평온한 구간 · 위쪽 이동 버튼을 눌러 주세요" : "평온한 구간 · [G] 버튼으로 다음 구역으로 이동하세요");
             return;
         }
 
@@ -1008,7 +1009,8 @@ public partial class WorldController : Node2D
                 gs.SaveCampaignProgress();
                 if (lvs > 0)
                 {
-                    _hud.ShowSynergyBanner($"레벨 업! Lv.{gs.Progression.Level}", "전직(K) 메뉴에서 새 전직을 확인해 보세요.");
+                    string jobs = VirtualTouchControls.Enabled ? "전직" : "전직(K)";
+                    _hud.ShowSynergyBanner($"레벨 업! Lv.{gs.Progression.Level}", $"{jobs} 메뉴에서 새 전직을 확인해 보세요.");
                 }
 
                 if (_aliveEnemies == 0)
@@ -1163,6 +1165,12 @@ public partial class WorldController : Node2D
 
     private void ClearActiveMonsters()
     {
+        // A retry can replace a paused fight before the last impact's slow motion expires.
+        if (_hitstopEndUsec != 0)
+        {
+            _hitstopEndUsec = 0;
+            Engine.TimeScale = 1.0;
+        }
         _worldMenu.ChallengeUnderway = _worldMenu.InChallenge = false;
         _tower = null;
         _rush = null;
@@ -1239,9 +1247,9 @@ public partial class WorldController : Node2D
         {
             (string Name, string Guild, int Lv, string Sprite, Vector2 Offset)[] hubPlayers =
             [
-                ("시온", "라일락 기사단", baseLv + 4, "harold.png", new Vector2(-120, -68)),
-                ("루나", "별빛 수호대", baseLv + 2, "riel.png", new Vector2(130, 62)),
-                ("카이", "자유의 여행자", Math.Max(1, baseLv), "navigator.png", new Vector2(-80, 96)),
+                ("시온", "라일락 기사단", baseLv + 4, "sion.png", new Vector2(-120, -68)),
+                ("루나", "별빛 수호대", baseLv + 2, "luna.png", new Vector2(130, 62)),
+                ("카이", "자유의 여행자", Math.Max(1, baseLv), "kai.png", new Vector2(-80, 96)),
             ];
             foreach (var hp in hubPlayers)
             {

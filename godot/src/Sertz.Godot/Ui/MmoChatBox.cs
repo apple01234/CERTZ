@@ -45,7 +45,10 @@ public partial class MmoChatBox : Control
         panel.AddThemeStyleboxOverride("panel", boxStyle);
         AddChild(panel);
         panel.Hide();
-        var toggle = new Button { Text = "채팅  Enter", Position = new Vector2(0, 190), Size = new Vector2(108, 36), FocusMode = FocusModeEnum.None };
+        bool touch = VirtualTouchControls.Enabled;
+        string open = touch ? "채팅" : "채팅  Enter";
+        string close = touch ? "접기" : "접기  Esc";
+        var toggle = new Button { Text = open, Position = new Vector2(0, 190), Size = new Vector2(108, 36), FocusMode = FocusModeEnum.None };
         CombatHudController.StyleRpgButton(toggle, new Color("171d35"), new Color("9b875c"));
         AddChild(toggle);
         toggle.Pressed += () =>
@@ -53,7 +56,7 @@ public partial class MmoChatBox : Control
             if (panel.Visible) { CloseInput(); panel.Hide(); }
             else OpenInput();
         };
-        panel.VisibilityChanged += () => toggle.Text = panel.Visible ? "접기  Esc" : "채팅  Enter";
+        panel.VisibilityChanged += () => toggle.Text = panel.Visible ? close : open;
 
         var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         vbox.AddThemeConstantOverride("separation", 4);
@@ -61,7 +64,7 @@ public partial class MmoChatBox : Control
 
         _channelBadge = new Label
         {
-            Text = "✦ Ch.1 라일락 · [Enter] 채팅 · [P] MMO 허브",
+            Text = touch ? "✦ Ch.1 라일락 · 채팅" : "✦ Ch.1 라일락 · [Enter] 채팅 · [P] MMO 허브",
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _channelBadge.AddThemeFontSizeOverride("font_size", 12);
@@ -138,7 +141,8 @@ public partial class MmoChatBox : Control
     {
         var net = MmoNetworkManager.Instance;
         if (net is null) return;
-        _channelBadge.Text = $"✦ {net.StatusText} ({net.GetOnlineDisplayCount()}명) · [Enter] 채팅 · [P] MMO";
+        _channelBadge.Text = $"✦ {net.StatusText} ({net.GetOnlineDisplayCount()}명)" +
+            (VirtualTouchControls.Enabled ? " · 채팅" : " · [Enter] 채팅 · [P] MMO");
     }
 
     private void OnTextSubmitted(string raw)

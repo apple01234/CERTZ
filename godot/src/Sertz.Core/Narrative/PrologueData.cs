@@ -96,6 +96,26 @@ public static class PortraitResolver
 {
     private static readonly (string Token, string PortraitKey)[] SpeakerMappings =
     [
+        ("라일락 연합의 기록자", "recorder"),
+        ("라일락 연합", "union_guide"),
+        ("시스터즈", "sisters"),
+        ("제니퍼", "jennifer"),
+        ("리엘의 스승", "master"),
+        ("아이리스", "iris"),
+        ("엘버트", "elbert"),
+        ("패트릭", "patrick"),
+        ("리안", "rian"),
+        ("제르", "zer"),
+        ("클로체스", "snorikaking"),
+        ("체스", "chess"),
+        ("컨트롤타워", "aicore"),
+        ("간호사", "nurse"),
+        ("칼리야 주민", "resident"),
+        ("보급관", "quartermaster"),
+        ("천문대 연구원", "researcher"),
+        ("에벤트 수련생", "trainee"),
+        ("주막 손님", "guest"),
+        ("게이트 파수꾼", "star_keeper"),
         ("하루", "haru"),
         ("라일락", "lilac"),
         ("디오", "dio"),
@@ -111,11 +131,13 @@ public static class PortraitResolver
         ("해롤드", "harold"),
         ("라시온", "rasion"),
         ("페르온", "feron"),
+        ("페르슈타인", "feron"),
         ("스칼렛", "scarlet"),
         ("데스크니스", "desknis"),
         ("리틀스타", "littlestar"),
         ("제이드", "jade"),
         ("파비안", "fabian"),
+        ("파비앙", "fabian"),
         ("피오나", "fiona"),
         ("기록관", "archivist"),
         ("서기관", "scribe"),
@@ -129,9 +151,13 @@ public static class PortraitResolver
         ("뱃사공", "sky_ferryman"),
     ];
 
-    public static string ResolvePortraitKey(string speaker)
+    public static bool IsNarration(string speaker) => string.IsNullOrWhiteSpace(speaker)
+        || speaker is "기억의 별" or "메아리 꽃" or "나레이션" or "제조연구 일지";
+
+    public static string ResolvePortraitKey(string speaker, string fallback = "haru")
     {
-        if (string.IsNullOrWhiteSpace(speaker)) return "haru";
+        if (string.IsNullOrWhiteSpace(speaker)) return fallback;
+        if (speaker == "란") return "ran";
         foreach (var (token, key) in SpeakerMappings)
         {
             if (speaker.Contains(token, StringComparison.Ordinal))
@@ -139,6 +165,6 @@ public static class PortraitResolver
                 return key;
             }
         }
-        return "haru";
+        return fallback;
     }
 }

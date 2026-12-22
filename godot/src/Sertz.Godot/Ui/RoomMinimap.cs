@@ -136,7 +136,8 @@ public partial class RoomMinimap : Control
         var font = ThemeDB.FallbackFont;
         if (font is not null)
         {
-            string title = string.IsNullOrEmpty(_roomTitle) ? "미니맵 [Tab]" : $"{_roomTitle} [Tab]";
+            string title = string.IsNullOrEmpty(_roomTitle) ? "미니맵" : _roomTitle;
+            if (!VirtualTouchControls.Enabled) title += " [Tab]";
             DrawString(font, new Vector2(10, 17), title, HorizontalAlignment.Left, Size.X - 20, 12, new Color("fff1c2"));
         }
     }

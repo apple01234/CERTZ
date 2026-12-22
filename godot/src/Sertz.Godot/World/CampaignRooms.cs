@@ -185,7 +185,10 @@ public partial class WorldController
             };
         if (talkNpc is not null) return $"{talkNpc.Name}에게 다가가 이야기를 들으세요";
         if (_currentStage is not null && p.PendingInspection(_currentStage) is { } inspection) return inspection.Desc;
-        if (_canLeave && p.CurrentStageId == StoryProgressionEngine.FinalStageId) return "빛나는 차원문에서 여정을 마무리하세요";
+        if (_canLeave && p.CurrentStageId == StoryProgressionEngine.FinalStageId)
+            return p.SeenCutscenes.Contains(StoryProgressionEngine.EndingMemory)
+                ? "서약을 완수했어요. 지도에서 다시 갈 곳을 골라 보세요."
+                : "빛나는 차원문에서 여정을 마무리하세요";
         if (_canLeave) return _room.Description;
         if (_room.Sword is { Visible: true } && p.CanDrawSword(gs.Catalog!)) return "펜던트의 빛을 따라 검을 뽑으세요";
         if (_currentStage!.IsBoss)
@@ -215,10 +218,11 @@ public partial class WorldController
 
         bool nearStar = map.SaveStarPos is Vector2 star && Near(star, 82);
         bool nearFlower = map.MemoryFlowerPos is Vector2 flower && Near(flower, 82);
+        string exitLabel = _currentStage?.Id != StoryProgressionEngine.FinalStageId ? "다음 구역" :
+            gs?.Progression.SeenCutscenes.Contains(StoryProgressionEngine.EndingMemory) == true ? "에필로그 다시 보기" : "여정 마무리";
         _hud.SetInteraction(atEntry ? "이전 구역" : nearNpc ? "대화하기" :
             inspection != null && Near(map.Focus) ? $"{inspection.TargetLabel} 조사" :
-            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ?
-            (_currentStage?.Id == StoryProgressionEngine.FinalStageId ? "여정 마무리" : "다음 구역") :
+            sword && Near(map.Focus) ? "검 뽑기" : _canLeave && Near(map.Exit) ? exitLabel :
             nearStar ? "기억의 별" : nearFlower ? "메아리 꽃" : "길 확인");
         map.Marker.Visible = !_dialogue.Visible && (_canLeave || teacher || talkNpc is not null || sword || inspection != null || _rat != null);
         if (!map.Marker.Visible) return;
@@ -298,8 +302,7 @@ public partial class WorldController
         {
             if (stage.Id == StoryProgressionEngine.FinalStageId)
             {
-                gs.Progression.MarkCutsceneSeen("ending:neocity");
-                SaveRoom();
+                if (gs.Progression.MarkCutsceneSeen(StoryProgressionEngine.EndingMemory)) SaveRoom();
                 _worldMenu.Open(WorldMenuOverlay.MenuTab.Ending);
                 return false;
             }

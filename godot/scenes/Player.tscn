@@ -1,7 +1,7 @@
 [gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Entities/HaruPlayer2D.cs" id="1_haru"]
-[ext_resource type="Texture2D" path="res://assets/sprites/haru.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/cast/haru.png" id="2_tex"]
 [ext_resource type="Script" path="res://src/Sertz.Godot/World/CameraShake2D.cs" id="3_cam"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_body"]
@@ -18,9 +18,9 @@ script = ExtResource("1_haru")
 [node name="Sprite2D" type="Sprite2D" parent="."]
 texture_filter = 1
 texture = ExtResource("2_tex")
-offset = Vector2(0, -36)
-hframes = 4
-vframes = 4
+offset = Vector2(0, -38)
+hframes = 12
+vframes = 12
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
 position = Vector2(0, 14)

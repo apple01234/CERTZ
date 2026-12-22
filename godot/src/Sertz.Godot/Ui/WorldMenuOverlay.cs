@@ -336,9 +336,17 @@ public partial class WorldMenuOverlay : Control
         if (ending)
         {
             _headerLabel.Text = "에필로그 · 네오시티";
-            Line("기억의 서약", 36, "ffe2a0");
-            Line("“이 그림은 과거를 보여줘. 미래를 보여주는 그림은 아니야.”\n리안과 할아버지의 기억 · 그랜드 플레닛 기록 끝", 19, "e1eaff");
-            Line($"방문 {p.VisitedStages.Count}구역   ·   격퇴한 보스 {p.DefeatedBossKeys.Count}종   ·   유물 {gs.UnlockedRelicIds.Count}개", 17, "8be3ef");
+            _contentBox.AddChild(new TextureRect
+            {
+                Texture = GD.Load<Texture2D>("res://assets/cast/neocity-memory.png"),
+                TextureFilter = TextureFilterEnum.Nearest,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(0, 125),
+            });
+            Line("기억의 서약", 28, "ffe2a0");
+            Line("“이 그림은 과거를 보여줘. 미래를 보여주는 그림은 아니야.”  — 리안", 18, "e1eaff");
+            Line($"방문한 구역 {p.VisitedStages.Count}/{gs.Catalog!.Document.Stages.Count}   ·   격퇴한 보스 {p.DefeatedBossKeys.Count}/{gs.Catalog.Document.Bosses.Count}   ·   발견한 유물 {gs.UnlockedRelicIds.Count}개", 17, "8be3ef");
             ActionRow("모험 계속하기", () => { });
             ActionRow("세계 지도 열기", () => Open(MenuTab.Warp));
             ActionRow("도전 모드 열기", () => Open(MenuTab.Challenge));
@@ -356,6 +364,8 @@ public partial class WorldMenuOverlay : Control
             ActionRow("다음 난이도로 변경", () => { TierRequested?.Invoke(); Open(MenuTab.Challenge); }, ChallengeUnderway, "resonant_executioner_brand");
             ActionRow("망토 · 날개 · 왕관 바꾸기", () => AccessoryRequested?.Invoke(), art: "armor_1");
             if (InChallenge) ActionRow("본편으로 돌아가기", () => StageWarpRequested?.Invoke(p.CurrentStageId));
+            else if (p.SeenCutscenes.Contains(StoryProgressionEngine.EndingMemory))
+                ActionRow("에필로그 다시 보기", () => Open(MenuTab.Ending));
         }
         ActionRow("저장 후 시작 화면으로", () =>
         {
@@ -686,7 +696,7 @@ public partial class WorldMenuOverlay : Control
         var profile = new HBoxContainer();
         profile.AddThemeConstantOverride("separation", 10);
         side.AddChild(profile);
-        profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GD.Load<Texture2D>("res://assets/sprites/haru-portrait.png"), 76));
+        profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GD.Load<Texture2D>("res://assets/portraits/haru.png"), 76));
         var identity = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         profile.AddChild(identity);
         identity.AddChild(Caption($"하루  Lv.{prog.Level}  {stats.ClassName}", "f4f6ff", 17));

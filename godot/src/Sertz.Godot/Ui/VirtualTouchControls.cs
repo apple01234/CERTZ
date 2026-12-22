@@ -10,6 +10,10 @@ namespace Sertz.Godot.Ui;
 /// </summary>
 public partial class VirtualTouchControls : Control
 {
+    public static bool MobileRendering { get; } = OS.HasFeature("mobile") || OS.HasFeature("android") ||
+        OS.HasFeature("ios") || OS.GetCmdlineUserArgs().Contains("--simulate-mobile");
+    public static bool Enabled { get; } = MobileRendering || DisplayServer.IsTouchscreenAvailable();
+
     private readonly record struct TouchActionButton(
         string ActionName,
         string Label,
@@ -39,10 +43,9 @@ public partial class VirtualTouchControls : Control
 
     public override void _Ready()
     {
-        bool isMobile = OS.HasFeature("android") || OS.HasFeature("ios") || DisplayServer.IsTouchscreenAvailable();
-        Visible = isMobile;
+        Visible = Enabled;
         // Android also sends mouse clicks for touches on menus and on the stick.
-        if (OS.HasFeature("android") || OS.HasFeature("ios"))
+        if (MobileRendering)
             foreach (var click in InputMap.ActionGetEvents("attack").OfType<InputEventMouseButton>())
                 InputMap.ActionEraseEvent("attack", click);
         MouseFilter = MouseFilterEnum.Ignore;
@@ -95,8 +98,14 @@ public partial class VirtualTouchControls : Control
         if (!Visible) return;
 
         // 좌측 가상 조이스틱
-        DrawCircle(_stickOrigin, StickMaxRadius, new Color(0.12f, 0.14f, 0.20f, 0.42f));
-        DrawArc(_stickOrigin, StickMaxRadius, 0f, Mathf.Tau, 32, new Color(0.85f, 0.90f, 1.0f, 0.55f), 2.5f);
+        DrawCircle(_stickOrigin, StickMaxRadius, new Color("101429aa"));
+        DrawArc(_stickOrigin, StickMaxRadius, 0f, Mathf.Tau, 48, new Color("efcb89d0"), 2.5f);
+        for (int i = 0; i < 4; i++)
+        {
+            var axis = Vector2.Up.Rotated(i * Mathf.Pi / 2);
+            DrawPolyline([_stickOrigin + axis * 43 - axis.Orthogonal() * 7, _stickOrigin + axis * 50,
+                _stickOrigin + axis * 43 + axis.Orthogonal() * 7], new Color("fff0bf"), 3);
+        }
         Vector2 knobPos = _stickTouchIndex >= 0 ? _stickCurrent : _stickOrigin;
         DrawCircle(knobPos, 26f, new Color(0.88f, 0.92f, 1.0f, 0.65f));
 
@@ -107,19 +116,21 @@ public partial class VirtualTouchControls : Control
         {
             Vector2 center = br + btn.OffsetFromBottomRight;
             bool pressed = _activeButtonTouches.ContainsValue(btn.ActionName);
-            Color fill = pressed ? btn.AccentColor.Lightened(0.25f) : btn.AccentColor;
-            DrawCircle(center, btn.Radius, fill);
-            DrawArc(center, btn.Radius, 0f, Mathf.Tau, 28, new Color(1f, 1f, 1f, 0.7f), 2f);
+            var accent = new Color(btn.AccentColor.Lightened(.25f), 1f);
+            DrawCircle(center, btn.Radius, new Color("101429e6").Lerp(accent, pressed ? .6f : .17f));
+            DrawArc(center, btn.Radius, 0f, Mathf.Tau, 48, new Color("141222"), 5f);
+            DrawArc(center, btn.Radius, 0f, Mathf.Tau, 48, pressed ? Colors.White : accent, 2.5f);
+            DrawArc(center, btn.Radius - 5, 0f, Mathf.Tau, 48, new Color(accent, .52f), 1f);
 
             if (font is not null)
             {
                 DrawString(
                     font,
-                    center + new Vector2(-btn.Radius * 0.72f, 5f),
+                    center + new Vector2(-btn.Radius * 0.72f, 7f),
                     btn.Label,
                     HorizontalAlignment.Center,
                     btn.Radius * 1.44f,
-                    18,
+                    19,
                     Colors.White
                 );
             }
@@ -129,7 +140,7 @@ public partial class VirtualTouchControls : Control
     private void UpdateStickOrigin()
     {
         var size = GetViewportRect().Size;
-        _stickOrigin = new Vector2(135f, Math.Max(200f, size.Y - 135f));
+        _stickOrigin = new Vector2(135f, Math.Max(200f, size.Y - 155f));
         if (_stickTouchIndex < 0)
         {
             _stickCurrent = _stickOrigin;
@@ -158,7 +169,7 @@ public partial class VirtualTouchControls : Control
             }
 
             // 좌측 하단 영역 터치 시 가상 스틱 활성화
-            if (_stickTouchIndex < 0 && pos.DistanceTo(_stickOrigin) <= StickMaxRadius * 1.55f && pos.Y > _stickOrigin.Y - 60f)
+            if (_stickTouchIndex < 0 && pos.DistanceTo(_stickOrigin) <= StickMaxRadius * 1.45f)
             {
                 _stickTouchIndex = touch.Index;
                 UpdateStickPosition(pos);

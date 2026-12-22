@@ -25,7 +25,7 @@ public interface IDamageableActor
 /// 주인공 [하루] 네이티브 Godot CharacterBody2D 컨트롤러.
 /// - Sertz.Core의 ActionCombatController(3단 콤보, 150ms 입력 버퍼, 대시 캔슬, 저스트 회피)
 /// - HaruSwordsmanship(전사→버서커, 검기/공명, 출혈→낙인→기폭→일섬)
-/// - 자체 제작 haru.png (96x96 스프라이트 시트) 사용
+/// - 펜던트와 카타나를 든 하루의 방향별 이동·검술 시트
 /// </summary>
 public partial class HaruPlayer2D : CharacterBody2D
 {
@@ -59,8 +59,8 @@ public partial class HaruPlayer2D : CharacterBody2D
     private int _lastLevel;
     private readonly HashSet<IDamageableActor> _shockedThisDash = [];
     private (int Hp, int Max, int Shield, double Aura, double Resonance, bool Rage)? _lastStats;
-    private float _animTimer;
-    private int _animFrame;
+    private CastAnimation _cast = null!;
+    private float _windup;
     private float _smoothClock;
     private float _ghostCooldown;
     private Label? _nameplate;
@@ -91,8 +91,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             footCircle.Radius = 14f;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
-        _sprite.Offset = new Vector2(0, -36);
-        _sprite.TextureFilter = TextureFilterEnum.Nearest;
+        _cast = new CastAnimation(_sprite, "haru");
         World.StoryWorld.AddShadow(this);
         _attackHitbox = GetNode<Area2D>("AttackHitbox");
 
@@ -147,6 +146,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
         if (step.AttackStarted && step.ActiveComboHit is not null)
         {
+            _windup = 0;
             _hitAppliedThisSwing = false;
             string sfx = step.ActiveComboHit.Step switch
             {
@@ -174,6 +174,7 @@ public partial class HaruPlayer2D : CharacterBody2D
 
         if (Combat.Phase == CombatPhase.AttackActive && !_hitAppliedThisSwing && Combat.CurrentComboSpec is not null)
         {
+            _cast.Strike(CastPose.Attack, Facing);
             _hitAppliedThisSwing = true;
             PerformComboHitCheck(Combat.CurrentComboSpec);
         }
@@ -310,7 +311,8 @@ public partial class HaruPlayer2D : CharacterBody2D
     // Only clicks that have passed GUI dispatch reach the combat buffer.
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (IsTyping || @event is not InputEventMouseButton { Pressed: true } mouse) return;
+        if (IsTyping || Ui.VirtualTouchControls.MobileRendering || @event.Device == global::Godot.InputEvent.DeviceIdEmulation ||
+            @event is not InputEventMouseButton { Pressed: true } mouse) return;
         if (mouse.ButtonIndex == MouseButton.Left) _mouseHeld = _mouseAttack = true;
         else if (mouse.ButtonIndex == MouseButton.Right) _mouseDodge = true;
         else return;
@@ -436,6 +438,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             profile?.SynergyPowerMultiplier ?? 1, profile?.PreserveOneBleedOnDetonate ?? false,
             profile?.ExtraChainTargets ?? 0, stats?.SkillMultiplier ?? 1, stats?.CooldownMultiplier ?? 1);
         if (!hits[0].Succeeded) return;
+        _cast.Strike(skillId is HaruSkillId.CrimsonSlash or HaruSkillId.Issen ? CastPose.Skill1 : CastPose.Skill2, Facing);
         Combat.StartSkillRecovery();
 
         if (skillId == HaruSkillId.Issen) MoveAndCollide(Facing * 120f);
@@ -625,39 +628,17 @@ public partial class HaruPlayer2D : CharacterBody2D
         MoveAndSlide();
         _attackHitbox.Position = Facing * 42f;
 
-        // haru.png 4x4 (96x96) 스프라이트 시트: 4스텝 자연 보행 + 호흡 + 공격/대시/경직 포즈
         bool moving = Velocity.LengthSquared() > 25f;
         bool attacking = Combat.Phase is CombatPhase.AttackActive or CombatPhase.AttackStartup;
         bool staggered = Combat.Phase == CombatPhase.Staggered;
         bool dashing = Combat.Phase == CombatPhase.Dashing;
 
         _smoothClock += delta;
-        float frameInterval = moving ? 0.085f : 0.28f;
-        _animTimer += delta;
-        if (_animTimer >= frameInterval)
-        {
-            _animTimer = 0f;
-            _animFrame = (_animFrame + 1) % 4;
-        }
-
-        int row = Math.Abs(Facing.X) >= Math.Abs(Facing.Y) ? 1 : (Facing.Y < 0 ? 2 : 0);
-        int col = moving
-            ? (_animFrame switch { 0 => 0, 1 => 2, 2 => 1, _ => 3 })
-            : (_animFrame % 2);
-
-        if (staggered)
-        {
-            row = 3;
-            col = 2;
-        }
-        else if (attacking)
-        {
-            row = 3;
-            col = Combat.Phase == CombatPhase.AttackStartup ? 1 : 3;
-        }
-
-        _sprite.FlipH = (row == 1 || row == 3) && Facing.X < 0;
-        _sprite.FrameCoords = new Vector2I(col, row);
+        if (staggered) _cast.Loop(CastPose.Hit, delta, 28, Facing.X < 0);
+        else if (dashing) _cast.Loop(CastPose.Dash, delta, 48, Facing.X < 0);
+        else if (Combat.Phase == CombatPhase.AttackStartup)
+            _cast.Charge(CastPose.Attack, Facing, (_windup += delta) / .10);
+        else if (!_cast.Recover(delta)) _cast.Move(delta, Facing, moving);
 
         // 60 FPS 연속 보행 바운스·호흡·공격 예비/돌진·대시 잔상 (선명한 픽셀 유지)
         Vector2 targetScale = Vector2.One;

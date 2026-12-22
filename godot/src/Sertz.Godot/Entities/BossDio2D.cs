@@ -8,7 +8,7 @@ namespace Sertz.Godot.Entities;
 
 /// <summary>
 /// 보스 [디오] 2페이즈 네이티브 Godot CharacterBody2D 컨트롤러.
-/// - dio.png (256x256, 4x4 스프라이트 시트) 사용
+/// - 본편·러시 공통 다크니스 크리스탈 시트 사용
 /// - Phase 1 (데스크니스 검술) → Phase 2 (다크니스 크리스탈 해방)
 /// - 저스트 회피 성공 시 반격 윈도우가 확장되고 황금 링으로 시각화된다.
 /// </summary>
@@ -29,9 +29,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
-    private float _animTimer;
-    private int _animCol;
-    private DioActionState _lastVisualState = DioActionState.Reposition;
+    private CastAnimation _cast = null!;
 
     public Vector2 ActorPosition => GlobalPosition;
     public bool IsAlive => CurrentHp > 0;
@@ -46,9 +44,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         MotionMode = MotionModeEnum.Floating;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
-        _sprite.Offset = new Vector2(0, -86);
-        _sprite.Scale = Vector2.One * 0.65f;
-        _sprite.TextureFilter = TextureFilterEnum.Nearest;
+        _cast = new CastAnimation(_sprite, "boss-dio", 1.5f);
         StoryWorld.AddShadow(this, new Vector2(0.84f, 0.50f));
         if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
             GetNode<CollisionShape2D>("CollisionShape2D").Shape = new CircleShape2D { Radius = 30 };
@@ -118,7 +114,11 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             tick.IsCounterWindowOpen,
             tick.ActivePattern?.Name ?? ""
         );
-        UpdateVisuals((float)delta, toPlayer, tick.State);
+        CastPose pose = tick.ActivePattern?.Id == DioPatternId.ThoughtWave ? CastPose.Skill2 :
+            Ai.Phase == DioPhase.Phase2DarknessCrystal ? CastPose.Skill1 : CastPose.Attack;
+        _cast.TickEnemy(delta, toPlayer, tick.State == DioActionState.Reposition, pose, lockDir,
+            tick.State == DioActionState.Telegraph, tick.TelegraphProgress01, tick.ExecutedAttack, _flashTimer > 0);
+        UpdateVisuals((float)delta);
         EmitBossStats(tick.ActivePattern?.Name ?? "");
     }
 
@@ -198,40 +198,8 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         }
     }
 
-    private void UpdateVisuals(float delta, Vector2 toPlayer, DioActionState state)
+    private void UpdateVisuals(float delta)
     {
-        if (state != _lastVisualState)
-        {
-            _lastVisualState = state;
-            _animCol = 0;
-            _animTimer = 0f;
-        }
-
-        float stepDur = state is DioActionState.Executing or DioActionState.Telegraph ? 0.11f : 0.18f;
-        _animTimer += delta;
-        if (_animTimer >= stepDur)
-        {
-            _animTimer = 0f;
-            if (state is DioActionState.Executing or DioActionState.Telegraph)
-                _animCol = Math.Min(3, _animCol + 1);
-            else
-                _animCol = (_animCol + 1) % 4;
-        }
-
-        int row = state switch
-        {
-            DioActionState.Reposition => 1,
-            DioActionState.Executing => 2,
-            DioActionState.Telegraph or DioActionState.PhaseTransition => 3,
-            _ => 0,
-        };
-
-        _sprite.FlipH = toPlayer.X < 0;
-        _sprite.FrameCoords = new Vector2I(_animCol, row);
-        _sprite.Position = state == DioActionState.Reposition
-            ? new Vector2(0f, (_animCol % 2 == 1) ? -2.5f : 0f)
-            : Vector2.Zero;
-
         if (_flashTimer > 0f)
         {
             _flashTimer -= delta;

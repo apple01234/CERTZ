@@ -263,6 +263,48 @@ public sealed class WorldAndProgressionTests
     }
 
     [Fact]
+    public void StoryDialogue_ResolvesEverySpeakerWithoutUsingTheHeroAsFallback()
+    {
+        var root = Path.Combine(FindGodotRoot(), "assets", "portraits");
+        var lines = LoadWorldCatalog().Document.Stages.SelectMany(stage => stage.IntroLines
+            .Concat(stage.BossIntroLines)
+            .Concat(stage.VillageNpcs.SelectMany(npc => npc.Lines))
+            .Concat(stage.Quests.SelectMany(q => q.Lines)))
+            .Concat(LoadPrologue().Steps.SelectMany(step => step.Lines));
+        foreach (string speaker in lines.Select(l => l.Speaker).Distinct())
+        {
+            if (PortraitResolver.IsNarration(speaker)) continue;
+            string key = PortraitResolver.ResolvePortraitKey(speaker, "");
+            Assert.True(File.Exists(Path.Combine(root, key + ".png")), speaker);
+        }
+        Assert.Equal("recorder", PortraitResolver.ResolvePortraitKey("라일락 연합의 기록자"));
+    }
+
+    [Fact]
+    public void CastCoversEveryEncounterAndNamedMapActor()
+    {
+        var root = Path.Combine(FindGodotRoot(), "assets");
+        var catalog = LoadWorldCatalog();
+        foreach (var boss in catalog.Document.Bosses)
+            Assert.True(File.Exists(Path.Combine(root, "cast", $"boss-{boss.Key}.png")), boss.Key);
+        foreach (var stage in catalog.Document.Stages)
+        {
+            using var map = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "story", stage.Id + ".json")));
+            if (!map.RootElement.TryGetProperty("Npcs", out var actors)) continue;
+            foreach (var actor in actors.EnumerateArray())
+            {
+                string name = actor.GetProperty("Name").GetString()!;
+                string key = PortraitResolver.ResolvePortraitKey(name, Path.GetFileNameWithoutExtension(actor.GetProperty("Sprite").GetString()!));
+                Assert.True(File.Exists(Path.Combine(root, "portraits", key + ".png")), name);
+                Assert.True(File.Exists(Path.Combine(root, "cast", key + ".png")), name);
+            }
+        }
+        Assert.Equal("snorikaking", PortraitResolver.ResolvePortraitKey("클로체스"));
+        Assert.Equal("chess", PortraitResolver.ResolvePortraitKey("체스"));
+        Assert.All(CanonLore.OpeningCutscene, line => Assert.Equal(PortraitResolver.ResolvePortraitKey(line.Speaker), line.PortraitId));
+    }
+
+    [Fact]
     public void StoryProgression_EnforcesGrandPlanetLockAndVillageOrdering()
     {
         var catalog = LoadWorldCatalog();

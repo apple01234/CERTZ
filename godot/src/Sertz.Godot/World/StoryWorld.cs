@@ -3,6 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using Sertz.Godot.Ui;
+using Sertz.Core.Narrative;
+using Sertz.Godot.Entities;
 
 namespace Sertz.Godot.World;
 
@@ -65,7 +68,10 @@ public partial class StoryWorld : Node2D
 
         var light = new Color(string.IsNullOrEmpty(data.AmbientLight) ? "fff9ee" : data.AmbientLight);
         var stone = string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
-        var grade = stone ? null : new ShaderMaterial { Shader = GD.Load<Shader>(Art + "Meadow.gdshader") };
+        // Android GLES can lose all three lit receivers together. Keep the atlas and tint,
+        // but let native canvas tiles draw independently of the light buffers on mobile.
+        bool plainTiles = VirtualTouchControls.MobileRendering;
+        var grade = stone || plainTiles ? null : new ShaderMaterial { Shader = GD.Load<Shader>(Art + "Meadow.gdshader") };
         RenderingServer.SetDefaultClearColor(stone ? new Color("100f1b") : new Color(data.Background).Darkened(.75f));
 
         var atlas = new TileSetAtlasSource
@@ -89,7 +95,7 @@ public partial class StoryWorld : Node2D
         }
         void Layer(string name, int[] cells, int depth)
         {
-            var layer = LitLightingHelper.CreateTileMapLayer();
+            var layer = plainTiles ? new TileMapLayer() : LitLightingHelper.CreateTileMapLayer();
             layer.Name = name;
             layer.TileSet = tiles;
             if (layer.Material is null && grade is not null) layer.Material = grade;
@@ -158,18 +164,13 @@ public partial class StoryWorld : Node2D
                     _ => Start
                 };
                 var pos = SafePoint(anchor + new Vector2(spec.OffsetX, spec.OffsetY));
-                var actor = new Sprite2D
-                {
-                    Texture = GD.Load<Texture2D>(Art + spec.Sprite),
-                    Hframes = 4, Vframes = 4, Position = pos, Offset = new(0, -36),
-                    TextureFilter = TextureFilterEnum.Nearest,
-                };
+                var actor = new Sprite2D { Position = pos };
+                string model = PortraitResolver.ResolvePortraitKey(spec.Name, Path.GetFileNameWithoutExtension(spec.Sprite));
+                _ = new CastAnimation(actor, model);
                 AddChild(actor);
                 AddShadow(actor);
                 Caption(actor, spec.Name, -96);
-                var idle = actor.CreateTween().SetLoops();
-                idle.TweenInterval(.52);
-                idle.TweenCallback(Callable.From(() => actor.Frame = 1 - actor.Frame));
+                actor.CreateTween().SetLoops().TweenProperty(actor, "frame", 11, 1.5).From(0);
                 _npcs.Add(new StoryNpc(spec.Id, spec.Name, spec.Kind, spec.QuestId, spec.VillageNpcIndex, pos));
             }
             Npc = _npcs[0].Position;

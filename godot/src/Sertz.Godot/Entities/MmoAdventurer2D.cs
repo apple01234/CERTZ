@@ -22,9 +22,7 @@ public partial class MmoAdventurer2D : Node2D
     private Label _bubbleLabel = null!;
     private Vector2 _targetPos;
     private Vector2 _facing = Vector2.Down;
-    private float _animTimer;
-    private int _animStep;
-    private float _attackPoseTimer;
+    private CastAnimation _cast = null!;
     private float _actionTimer;
     private float _bubbleTimer;
     private float _wanderTimer;
@@ -53,17 +51,11 @@ public partial class MmoAdventurer2D : Node2D
         _targetPos = startPos;
         _homePos = startPos;
 
-        string path = $"res://assets/story/{spriteFile}";
-        if (!ResourceLoader.Exists(path)) path = "res://assets/story/union_guide.png";
-
-        _sprite = new Sprite2D
-        {
-            Texture = GD.Load<Texture2D>(path),
-            Hframes = 4,
-            Vframes = 4,
-            Offset = new Vector2(0, -36),
-            TextureFilter = TextureFilterEnum.Nearest,
-        };
+        string id = Path.GetFileNameWithoutExtension(spriteFile);
+        if (id is not ("arin" or "yuna" or "seren" or "sion" or "luna" or "kai" or "lilac" or "haru"
+            or "lucy" or "fiona" or "harold" or "riel" or "navigator")) id = "union_guide";
+        _sprite = new Sprite2D();
+        _cast = new CastAnimation(_sprite, id);
         AddChild(_sprite);
         StoryWorld.AddShadow(this);
 
@@ -124,9 +116,6 @@ public partial class MmoAdventurer2D : Node2D
         float dt = (float)delta;
         Vector2 prevPos = Position;
 
-        if (_attackPoseTimer > 0f)
-            _attackPoseTimer = Mathf.Max(0f, _attackPoseTimer - dt);
-
         if (_bubbleTimer > 0f)
         {
             _bubbleTimer -= dt;
@@ -166,39 +155,7 @@ public partial class MmoAdventurer2D : Node2D
         bool moving = moved.LengthSquared() > 0.04f;
         if (moving) _facing = moved.Normalized();
 
-        float interval = moving ? 0.12f : 0.45f;
-        _animTimer += dt;
-        if (_animTimer >= interval)
-        {
-            _animTimer = 0f;
-            _animStep = (_animStep + 1) % 4;
-        }
-
-        int row = Math.Abs(_facing.X) >= Math.Abs(_facing.Y) ? 1 : (_facing.Y < 0 ? 2 : 0);
-        int col = moving
-            ? (_animStep switch { 0 => 0, 1 => 2, 2 => 1, _ => 3 })
-            : (_animStep % 2);
-
-        if (_attackPoseTimer > 0f)
-        {
-            row = 3;
-            col = 3;
-            _sprite.Scale = new Vector2(1.06f, 0.95f);
-            _sprite.Position = Vector2.Zero;
-        }
-        else if (moving)
-        {
-            _sprite.Scale = Vector2.One;
-            _sprite.Position = new Vector2(0f, (_animStep % 2 == 1) ? -1.8f : 0f);
-        }
-        else
-        {
-            _sprite.Scale = Vector2.One;
-            _sprite.Position = Vector2.Zero;
-        }
-
-        _sprite.FlipH = (row == 1 || row == 3) && _facing.X < 0;
-        _sprite.FrameCoords = new Vector2I(col, row);
+        if (!_cast.Recover(dt)) _cast.Move(dt, _facing, moving);
     }
 
     private void TickPartyCompanion(float dt)
@@ -228,6 +185,7 @@ public partial class MmoAdventurer2D : Node2D
         if (CompanionRole == "힐러" && player.CurrentHp < player.MaxHp)
         {
             _actionTimer = 4.2f;
+            _cast.Strike(CastPose.Skill2, player.GlobalPosition - GlobalPosition);
             player.HealAmount(28);
             if (GetParent() is Node p)
             {
@@ -241,7 +199,7 @@ public partial class MmoAdventurer2D : Node2D
         {
             _actionTimer = CompanionRole == "원거리" ? 1.35f : 1.15f;
             _facing = (enemy.ActorPosition - GlobalPosition).Normalized();
-            _attackPoseTimer = 0.24f;
+            _cast.Strike(CastPose.Attack, _facing);
             int dmg = Math.Max(10, (GameState.Instance?.Progression.Level ?? 1) * 4 + (CompanionRole == "원거리" ? 14 : 10));
             enemy.ApplyCombatHit(dmg, _facing * 60f, enemy.CurrentStatuses, null, false);
         }

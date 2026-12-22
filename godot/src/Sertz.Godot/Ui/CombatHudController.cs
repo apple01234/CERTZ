@@ -93,6 +93,12 @@ public partial class CombatHudController : Control
         UpgradeFantasyHudChrome();
         BuildCampaignBar();
         BuildComboCounter();
+        if (VirtualTouchControls.Enabled)
+        {
+            var pad = new VirtualTouchControls { Name = "VirtualTouchControls" };
+            AddChild(pad);
+            pad.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
         RefreshControllerIcons();
 
         var ci = ControllerIconHelper.GetAutoload(this);
@@ -166,20 +172,19 @@ public partial class CombatHudController : Control
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             TextureFilter = TextureFilterEnum.Nearest,
         };
-        portrait.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        if (ResourceLoader.Exists("res://assets/sprites/haru-portrait.png"))
-            portrait.Texture = ResourceLoader.Load<Texture2D>("res://assets/sprites/haru-portrait.png");
+        portrait.Texture = GD.Load<Texture2D>("res://assets/portraits/haru.png");
         portraitStack.AddChild(portrait);
+        portrait.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         var lvBg = new PanelContainer
         {
             MouseFilter = MouseFilterEnum.Ignore,
         };
         lvBg.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.08f, 0.06f, 0.14f, 0.94f), new Color("f4cb78"), 1, 4, 2));
-        lvBg.SetAnchorsPreset(LayoutPreset.BottomRight);
-        lvBg.OffsetLeft = -40;
-        lvBg.OffsetTop = -20;
-        lvBg.OffsetRight = 2;
+        lvBg.SetAnchorsPreset(LayoutPreset.CenterBottom);
+        lvBg.OffsetLeft = -24;
+        lvBg.OffsetTop = -15;
+        lvBg.OffsetRight = 24;
         lvBg.OffsetBottom = 2;
         _levelBadgeLabel = new Label
         {
@@ -365,11 +370,11 @@ public partial class CombatHudController : Control
 
     private void RefreshControllerIcons()
     {
+        bool touchVisible = VirtualTouchControls.Enabled;
         foreach (var (iconRect, _, actionPath, _) in _skillSlots)
         {
-            iconRect.Texture = ControllerIconHelper.ResolveIcon(this, actionPath);
+            iconRect.Texture = touchVisible ? null : ControllerIconHelper.ResolveIcon(this, actionPath);
         }
-        bool touchVisible = GetNodeOrNull<Control>("VirtualTouchControls") is { Visible: true };
         foreach (var (btn, iconPath) in _iconButtons)
         {
             if (touchVisible) { btn.Icon = null; continue; }
@@ -420,7 +425,7 @@ public partial class CombatHudController : Control
         _jobLabel.Text = berserker
             ? $"하루 [{clsName}] 각성 폭주! · {gold:N0}G"
             : (resonance >= HaruSwordsmanship.MaxResonance
-                ? $"하루 [{clsName}] [V] 각성 가능 · {gold:N0}G"
+                ? $"하루 [{clsName}] {(VirtualTouchControls.Enabled ? "" : "[V] ")}각성 가능 · {gold:N0}G"
                 : $"하루 [{clsName}] · {gold:N0}G");
     }
 

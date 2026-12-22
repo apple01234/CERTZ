@@ -3,11 +3,11 @@
 ## 채택 에셋 (`godot/assets/`)
 | 분류 | 파일 | 출처 / 라이선스 |
 |---|---|---|
-| 주인공·적·보스 스프라이트 | `sprites/haru.png`, `haru-portrait.png`, `thought.png`, `dokkaebi.png`, `deckhand.png`, `dio.png`, `dio-portrait.png` (+ `.json`) | 프로젝트 자체 제작 |
+| 기존 주인공·적·보스 스프라이트 | `sprites/haru.png`, `thought.png`, `dokkaebi.png`, `deckhand.png`, `dio.png` (+ `.json`) | 프로젝트 자체 제작 |
 | 지형 타일 | `tiles/ground_slate.png`, `ground_forest.png`, `ground_violet.png` | DCSS (CC0 1.0) |
 | UI 아이콘 | `ui/heart_full.png`, `heart_half.png`, `heart_empty.png` | ArMM1998 (CC0 1.0) |
 | 한글 UI 폰트 | `fonts/Galmuri11.woff2` | quiple / Lee Minseo (SIL OFL 1.1) |
-| 정본 초상화 31종 | `portraits/*.png` | 프로젝트 자체 정본 리소스 (`public/assets/cutscene-cast/portraits/`) |
+| 캐릭터·보스 14종 동작 시트, 에필로그 배경과 초상화 | `cast/*.png`, `portraits/*.png`, `sprites/*-portrait.png` | 프로젝트 자체 제작 (`tools/godot/draw-oath-cast.py`) |
 | 정본 보스 12종 | `bosses/*.png`, `bosses/*.json` | 프로젝트 자체 정본 리소스 (`public/assets/story-bosses/`) |
 | 챕터 지형 타일 13종 | `tiles/terrain_*.png` | 프로젝트 자체 정본 리소스 (`public/assets/chapter-terrain/`) |
 | 배경음악 (BGM) | `audio/bgm_forest_1.ogg`, `audio/bgm_kingdom_boss.ogg` | Kevin MacLeod, incompetech.com (CC-BY 4.0) |

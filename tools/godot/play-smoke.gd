@@ -35,6 +35,46 @@ func press(container: Node, text: String) -> void:
 func save_data() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string("user://sertz_save.json")).payload
 
+func touch(finger: int, at: Vector2, down: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.position = at
+	event.pressed = down
+	root.push_input(event, true)
+
+func check_touch(hud: Node) -> void:
+	var size := root.get_visible_rect().size
+	var hero = current_scene.get_node("Entities/Player")
+	var sprite: Sprite2D = hero.get_node("Sprite2D")
+	var pad: Control = hud.get_node("VirtualTouchControls")
+	assert(pad.is_visible_in_tree() and pad.size.is_equal_approx(size))
+	var ground := current_scene.find_child("Ground", true, false) as TileMapLayer
+	assert(ground and ground.get_used_cells().size() > 0 and not ground.material)
+	assert(not button(hud, "가방").icon)
+	var start: Vector2 = hero.position
+	var stick := Vector2(190, size.y - 155)
+	var attack := size - Vector2(110, 110)
+	touch(0, stick, true)
+	for i in 10: await physics_frame
+	assert(hero.position.x > start.x and not Input.is_action_pressed("attack"))
+	assert(sprite.hframes == 12 and sprite.frame_coords.y == 8)
+	touch(1, attack, true)
+	assert(Input.is_action_pressed("move_right") and Input.is_action_pressed("attack"))
+	for i in 10: await physics_frame
+	assert(sprite.frame_coords.y == 2)
+	await capture("touch-combo")
+	touch(1, attack, false)
+	assert(not Input.is_action_pressed("attack") and Input.is_action_pressed("move_right"))
+	touch(0, stick, false)
+	assert(not Input.is_action_pressed("move_right"))
+	for pair in [["dash",218,86],["skill_1",242,184],["skill_2",180,258],["skill_3",84,250],["skill_4",46,172],["awaken",112,338]]:
+		var point := size - Vector2(pair[1], pair[2])
+		touch(1, point, true)
+		assert(Input.is_action_pressed(pair[0]))
+		touch(1, point, false)
+		assert(not Input.is_action_pressed(pair[0]))
+	print("SERTZ_TOUCH_OK")
+
 func defeat_with_projectile(hero: Node2D, dialogue: Node) -> void:
 	var shot = load("res://src/Sertz.Godot/Entities/Projectile2D.cs").new()
 	shot.position = hero.position + Vector2.LEFT * 38
@@ -62,6 +102,7 @@ func check_story_retry() -> void:
 	await defeat_with_projectile(hero, dialogue)
 	await press(dialogue, "바로 재도전")
 	assert(not paused and not dialogue.visible and save_data().currentStageId == "lilacworld2x3")
+	assert(Engine.time_scale == 1.0)
 	assert(get_nodes_in_group("enemies").size() == 1 and get_first_node_in_group("enemies").get_instance_id() != first_id)
 	await defeat_with_projectile(hero, dialogue)
 	await press(dialogue, "마을로 돌아가기")
@@ -87,6 +128,142 @@ func measure_field() -> void:
 	print("FIELD_BENCH frames=240 avg_fps=%.2f p95_ms=%.2f max_ms=%.2f" % [
 		240000000.0 / (previous - start), samples[227] / 1000.0, samples[-1] / 1000.0])
 
+func check_epilogue() -> void:
+	# Jump only in this isolated test profile. The 116-room campaign test checks unlock conditions.
+	current_scene.call("LoadCampaignStage", "dlcneocity10", false, false, false)
+	var hud = current_scene.get_node("HudLayer/CombatHud")
+	var overlay = current_scene.get_node("OverlayLayer")
+	var dialogue = overlay.get_node("DialogueOverlay")
+	var room = current_scene.get_node("Entities/StoryWorld")
+	var hero = current_scene.get_node("Entities/Player")
+	assert(not paused and not dialogue.visible)
+	hero.position = room.get("Npc") + Vector2.LEFT * 48
+	await process_frame
+	await process_frame
+	await press(hud, "대화하기")
+	assert(dialogue.visible and dialogue.get_node("Panel/Margin/HBox/Portrait").texture.resource_path.ends_with("rian.png"))
+	assert("과거" in dialogue.get_node("Panel/Margin/HBox/VBox/Body").text)
+	for i in 20:
+		if not dialogue.visible: break
+		await press(dialogue, "")
+	assert(not paused and save_data().completedQuestKeys.has("dlcneocity10:gpGrandfather"))
+	hero.position = room.get("Exit")
+	await process_frame
+	await process_frame
+	await press(hud, "여정 마무리")
+	assert(paused and save_data().seenCutscenes.has("ending:neocity"))
+	await capture("epilogue")
+	var reward = save_data().gold
+	button(overlay, "시작 화면").pressed.emit()
+	await scene_changed
+	assert("서약 완수" in current_scene.get_node("Menu/Options/RecordLabel").text)
+	current_scene.get_node("Menu/Options/ContinueButton").pressed.emit()
+	await scene_changed
+	await process_frame
+	assert(not paused and save_data().currentStageId == "dlcneocity10")
+	await press(current_scene.get_node("HudLayer/CombatHud"), "도전")
+	overlay = current_scene.get_node("OverlayLayer")
+	await press(overlay, "에필로그 다시 보기")
+	await press(overlay, "모험 계속하기")
+	assert(not paused and save_data().gold == reward)
+	await press(current_scene.get_node("HudLayer/CombatHud"), "도전")
+	await press(overlay, "에필로그 다시 보기")
+	await press(overlay, "세계 지도 열기")
+	await press(overlay, "라일락과 만난 절벽")
+	assert(not paused and save_data().currentStageId == "lilacworld1x1")
+	assert(save_data().seenCutscenes.has("ending:neocity") and save_data().gold == reward)
+	print("SERTZ_EPILOGUE_OK")
+
+func check_landmarks() -> void:
+	var room = current_scene.get_node("Entities/StoryWorld")
+	var hero = current_scene.get_node("Entities/Player")
+	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
+	for landmark in [["save_star.png", "기억의 별", "라일락 향기"], ["memory_flower.png", "메아리 꽃", "푸른 꽃잎"]]:
+		var art = room.find_children("*", "Sprite2D", true, false).filter(func(s): return s.texture and s.texture.resource_path.ends_with(landmark[0]))
+		assert(art.size() == 1)
+		hero.global_position = art.front().global_position
+		await process_frame
+		await process_frame
+		await press(current_scene.get_node("HudLayer/CombatHud"), landmark[1])
+		assert(dialogue.visible and not dialogue.get_node("Panel/Margin/HBox/Portrait").visible)
+		assert(landmark[2] in dialogue.get_node("Panel/Margin/HBox/VBox/Body").text)
+		for i in 6:
+			if not dialogue.visible: break
+			await press(dialogue, "")
+		assert(not paused)
+	var journal = save_data().journal
+	assert(journal.stars.has("lilacworld1x1") and journal.flowers.has("lilacworld1x1"))
+	print("SERTZ_JOURNAL_OK")
+
+# Optional accelerated route: skip walking and deal lethal damage, but use real
+# quest interactions, drops, doors and map buttons. Never grant a stage or edit a save.
+func campaign_route() -> void:
+	var hero = current_scene.get_node("Entities/Player")
+	var hud = current_scene.get_node("HudLayer/CombatHud")
+	var overlay = current_scene.get_node("OverlayLayer")
+	var dialogue = overlay.get_node("DialogueOverlay")
+	var draft = overlay.get_node("RelicDraftOverlay")
+	var last := ""
+	var actions := 0
+	var side_story := false
+	await press(hud, "지도")
+	await press(overlay, "연합 거점")
+	while true:
+		await process_frame
+		if hero.get_parent().process_mode == Node.PROCESS_MODE_DISABLED: continue
+		if dialogue.visible:
+			await press(dialogue, "")
+			continue
+		if draft.visible:
+			await press(draft, "보관만")
+			continue
+		var state = save_data()
+		var stage: String = state.currentStageId
+		if stage != last:
+			last = stage
+			actions = 0
+		if side_story and stage == "lilacworld4x2":
+			assert(state.visitedStages.size() == 116 and state.defeatedBossKeys.size() == 14)
+			assert(state.completedQuestKeys.size() == 128)
+			assert(state.seenCutscenes.has("ending:neocity"))
+			print("SERTZ_ROUTE_OK rooms=116 quests=128 bosses=14")
+			await finish_play()
+			return
+		if paused and button(overlay, "세계 지도 열기"):
+			assert(stage == "dlcneocity10" and state.youngPrincessCleared)
+			await capture("campaign-complete")
+			await press(overlay, "세계 지도 열기")
+			await press(overlay, "천문대의 수상한 책")
+			side_story = true
+			continue
+		actions += 1
+		if actions > 30 or paused:
+			push_error("Campaign blocked: " + stage + " after " + str(actions) + " actions")
+			quit(5)
+			return
+		var fought := false
+		for enemy in get_nodes_in_group("enemies"):
+			if enemy.get("IsAlive"):
+				enemy.call("ApplyRawDamage", 1000000)
+				fought = true
+		if fought: continue
+		var room = current_scene.get_node("Entities/StoryWorld")
+		var target := "Exit" if room.get("Gate").visible else "Npc"
+		if target == "Npc" and (room.get("Sword") or stage in ["snorika1", "lilacworld6x4"]): target = "Focus"
+		hero.position = room.get(target)
+		await process_frame
+		await process_frame
+		var action := ""
+		for label in ["다음 구역", "대화하기", "검 뽑기", "조사", "여정 마무리"]:
+			if button(hud, label):
+				action = label
+				break
+		if action.is_empty():
+			push_error("No interaction at " + stage + " / " + target)
+			quit(5)
+			return
+		await press(hud, action)
+
 func play() -> void:
 	seed(7231)
 	if current_scene == null:
@@ -105,6 +282,11 @@ func play() -> void:
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")
 	await capture("world")
+	if OS.get_cmdline_user_args().has("--simulate-mobile"):
+		await check_touch(hud)
+	if OS.get_cmdline_user_args().has("--campaign-route"):
+		await campaign_route()
+		return
 	if OS.get_environment("SERTZ_BENCHMARK") == "1":
 		await measure_field()
 		await capture("exploration")
@@ -122,6 +304,8 @@ func play() -> void:
 	assert(root.get_visible_rect().has_point(hero.get_global_transform_with_canvas().origin))
 	var boss = get_first_node_in_group("enemies")
 	assert(boss != null and boss.get_script().resource_path.ends_with("StoryBoss2D.cs"))
+	var boss_sprite: Sprite2D = boss.find_children("*", "Sprite2D", false, false).filter(func(s): return s.hframes == 12).front()
+	assert(boss_sprite.vframes == 7 and boss_sprite.texture.resource_path.ends_with("boss-dio.png"))
 	assert(boss.get("MaxHp") > 2000)
 	var first_id = boss.get_instance_id()
 	await defeat_with_projectile(hero, dialogue)
@@ -209,13 +393,19 @@ func play() -> void:
 	assert(save_data().challenges.rushIndex == 1 and save_data().equippedRelicIds == progress.equippedRelicIds)
 	assert(save_data().currentStageId == "village")
 	assert(save_data().equippedArmorKey == "sfa_forest" and save_data().mpPotions == pots - 1)
+	await check_epilogue()
+	await check_landmarks()
+	await finish_play()
+
+func finish_play() -> void:
 	await process_frame
 	await process_frame
 	unload_current_scene()
 	root.get_node("AudioManager").call("StopAll")
 	# A fixed FPS run can advance simulated time faster than the mixer.
-	var stop := Time.get_ticks_msec() + 300
-	while Time.get_ticks_msec() < stop:
+	# Yield wall time between frames so teardown cannot exhaust the route watchdog.
+	for i in 30:
+		OS.delay_msec(10)
 		await process_frame
 	await process_frame
 	await process_frame

@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
@@ -28,7 +29,8 @@ public partial class TitleScreenController : Control
             var stage = catalog?.FindStage(save.CurrentStageId);
             var cls = catalog?.FindClass(save.ClassKey);
             resume.Text = $"이어하기   ·   Lv.{save.Level} {cls?.Name ?? "전사"}";
-            records.Text = stage?.Name ?? save.CurrentStageId;
+            records.Text = (save.SeenCutscenes.Contains(StoryProgressionEngine.EndingMemory) ? "서약 완수 · " : "")
+                + (stage?.Name ?? save.CurrentStageId);
             records.TooltipText = $"방문 구역 {save.VisitedStages.Count} · 격퇴 보스 {save.DefeatedBossKeys.Count}종 · 발견 유물 {save.UnlockedRelicIds.Count}종";
         }
 
