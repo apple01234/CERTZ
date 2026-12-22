@@ -27,6 +27,7 @@ config/icon="res://assets/sprites/haru-portrait.png"
 [autoload]
 
 AccessibilitySettings="*res://src/Sertz.Godot/Autoload/AccessibilitySettings.cs"
+PostProcessingRig="*res://src/Sertz.Godot/Autoload/PostProcessingRig.cs"
 SaveManager="*res://src/Sertz.Godot/Autoload/SaveManager.cs"
 AudioManager="*res://src/Sertz.Godot/Autoload/AudioManager.cs"
 GameState="*res://src/Sertz.Godot/Autoload/GameState.cs"

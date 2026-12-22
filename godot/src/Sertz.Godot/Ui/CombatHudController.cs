@@ -464,18 +464,21 @@ public partial class CombatHudController : Control
                 _portraitSway = -0.9f;
                 _battlePortrait.Scale = new Vector2(0.92f, 1.08f);
                 _battlePortrait.RotationDegrees = -6f * shake;
+                PostProcessingRig.Instance?.TriggerPulse(0.75f, new Color("ff5c7c"));
                 break;
             case Live2DReaction.Awaken:
                 _portraitPulse = 1.0f;
                 _portraitSway = 0.85f;
                 _battlePortrait.Scale = new Vector2(1.18f, 1.18f);
                 _battlePortrait.RotationDegrees = 0f;
+                PostProcessingRig.Instance?.TriggerPulse(0.95f, _portraitBaseRim);
                 break;
             case Live2DReaction.Happy:
                 _portraitPulse = 0.85f;
                 _portraitSway = 0.65f;
                 _battlePortrait.Scale = new Vector2(1.12f, 1.12f);
                 _battlePortrait.RotationDegrees = 3.5f * shake;
+                PostProcessingRig.Instance?.TriggerPulse(0.45f, _portraitBaseRim);
                 break;
             case Live2DReaction.Focus:
                 _portraitPulse = 0.55f;
