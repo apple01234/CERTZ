@@ -215,7 +215,8 @@ public partial class DialogueOverlayController : Control
         }
         if (@event.IsActionPressed("ui_accept")
             || @event.IsActionPressed("attack")
-            || @event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+            || @event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
+            || @event is InputEventScreenTouch { Pressed: true })
         {
             Advance();
             GetViewport().SetInputAsHandled();
@@ -281,10 +282,11 @@ public partial class DialogueOverlayController : Control
         for (int i = 0; i < _pendingChoices.Count; i++)
         {
             var choice = _pendingChoices[i];
+            var platform = PlatformUiProfile.For(VirtualTouchControls.Enabled);
             var btn = new Button
             {
-                Text = $"{i + 1}. {choice.Label}",
-                CustomMinimumSize = new Vector2(0, 48),
+                Text = platform.ShowKeyboardHints ? $"{i + 1}. {choice.Label}" : choice.Label,
+                CustomMinimumSize = new Vector2(0, platform.MinTouchButtonHeight),
                 Alignment = HorizontalAlignment.Left,
             };
             StyleButton(btn);

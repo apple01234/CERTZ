@@ -55,7 +55,7 @@ internal partial class CastPortrait : Sprite2D
     private float _tiltBias;
     private float _tiltVel;
 
-    public bool EnableGazeTracking { get; set; } = true;
+    public bool EnableGazeTracking { get; set; } = PlatformUiProfile.For(VirtualTouchControls.Enabled).EnableMouseGazeTracking;
     public bool IsCubismActive => _cubism.IsActive;
     public BattleLook? CurrentLook => _look;
 

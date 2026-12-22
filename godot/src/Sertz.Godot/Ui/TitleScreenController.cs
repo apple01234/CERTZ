@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.Narrative;
 using Sertz.Core.World;
 using Sertz.Godot.Autoload;
 
@@ -56,6 +57,10 @@ public partial class TitleScreenController : Control
             GameState.Instance!.RunMode = GameRunMode.TrainingArena;
             EnterWorld();
         };
+        var platform = PlatformUiProfile.For(VirtualTouchControls.Enabled);
+        quit.Visible = platform.ShowQuitButton;
+        foreach (var btn in new[] { start, resume, arena, settings, quit })
+            btn.CustomMinimumSize = new Vector2(btn.CustomMinimumSize.X, Math.Max(btn.CustomMinimumSize.Y, platform.MinTouchButtonHeight));
         quit.Pressed += () => GetTree().Quit();
         settings.Pressed += desktop.Open;
 

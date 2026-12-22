@@ -148,8 +148,13 @@ public partial class TitleScreenController
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click
-            && _hero.TryTap(click.Position))
+        Vector2? tapPos = @event switch
+        {
+            InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click => click.Position,
+            InputEventScreenTouch { Pressed: true } touch => touch.Position,
+            _ => null,
+        };
+        if (tapPos is Vector2 pos && _hero.TryTap(pos))
         {
             if (_hero.CurrentLook is BattleLook active)
             {

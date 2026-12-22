@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.Narrative;
 using Sertz.Godot.Autoload;
 
 namespace Sertz.Godot.Ui;
@@ -9,10 +10,12 @@ public partial class DesktopMenu : Control
     public bool IsTitle { get; init; }
 
     private const string ConfigPath = "user://desktop.cfg";
-    private static readonly int[] Limits = [0, 60, 90, 120, 144, 165, 240];
+    private readonly PlatformUiProfile _platform = PlatformUiProfile.For(VirtualTouchControls.Enabled);
+    private int[] Limits => _platform.FpsPresets;
     private readonly ConfigFile _settings = new();
     private readonly List<Control> _focusRing = [];
-    private Button _resume = null!, _screen = null!, _limit = null!;
+    private Button _resume = null!, _limit = null!;
+    private Button? _screen;
     private Label _note = null!;
     private Control? _previousFocus;
     private bool _dirty;
@@ -40,12 +43,12 @@ public partial class DesktopMenu : Control
         if (IsTitle && GameState.Instance is { } state)
             state.Look = BattleLook.Find(_settings.GetValue("appearance", "battle", "").AsString()) ?? BattleLook.Choices[0];
         _fullscreen = GetWindow().Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
-        if (_settings.HasSectionKey("pc", "fullscreen"))
+        if (_platform.ShowDisplayModeToggle && _settings.HasSectionKey("pc", "fullscreen"))
             SetFullscreen(_settings.GetValue("pc", "fullscreen").AsBool());
 
         _limitIndex = Math.Max(0, Array.IndexOf(Limits, _settings.GetValue("pc", "fps", Engine.MaxFps).AsInt32()));
         if (_settings.HasSectionKey("pc", "fps")) Engine.MaxFps = Limits[_limitIndex];
-        if (_settings.HasSectionKey("pc", "vsync")) SetVsync(_settings.GetValue("pc", "vsync").AsBool());
+        if (_platform.ShowVsyncToggle && _settings.HasSectionKey("pc", "vsync")) SetVsync(_settings.GetValue("pc", "vsync").AsBool());
         if (_settings.HasSectionKey("pc", "volume")) SetVolume(Percent("volume", 100));
         if (_settings.HasSectionKey("pc", "mute")) AudioManager.Instance?.SetMuted(_settings.GetValue("pc", "mute").AsBool());
         if (AccessibilitySettings.Instance is { } access)
@@ -88,8 +91,9 @@ public partial class DesktopMenu : Control
 
     private void ToggleScreen()
     {
+        if (!_platform.ShowDisplayModeToggle) return;
         SetFullscreen(!_fullscreen);
-        _screen.Text = _fullscreen ? "전체 화면" : "창 모드";
+        if (_screen is not null) _screen.Text = _fullscreen ? "전체 화면" : "창 모드";
         Remember("fullscreen", _fullscreen);
         Persist();
     }
@@ -278,7 +282,7 @@ public partial class DesktopMenu : Control
         var center = new CenterContainer();
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(1020, 0) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(_platform.MenuPanelWidth, 0) };
         panel.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("0d1225"), new Color("dcb574"), 2, 12, 22));
         center.AddChild(panel);
         var box = new VBoxContainer();
@@ -288,7 +292,7 @@ public partial class DesktopMenu : Control
         var title = Caption(IsTitle ? "환경 설정" : "일시 정지", 26, "ffdf9e");
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(title);
-        head.AddChild(Caption("Tab   항목 이동       ← →   값 변경       Enter   선택", 15, "b1c3df"));
+        head.AddChild(Caption(_platform.HeaderHint, 15, "b1c3df"));
         box.AddChild(head);
         var columns = new HBoxContainer();
         columns.AddThemeConstantOverride("separation", 16);
@@ -300,16 +304,20 @@ public partial class DesktopMenu : Control
             var name = Caption(label);
             name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             row.AddChild(name);
-            control.CustomMinimumSize = new Vector2(220, 36);
+            control.CustomMinimumSize = new Vector2(_platform.Kind == RuntimePlatformKind.Mobile ? 190 : 220, _platform.Kind == RuntimePlatformKind.Mobile ? 44 : 36);
             row.AddChild(control);
             settings.AddChild(row);
         }
 
-        _screen = ActionButton("Screen", _fullscreen ? "전체 화면" : "창 모드", ToggleScreen);
-        Setting("화면 모드   F11", _screen);
+        if (_platform.ShowDisplayModeToggle)
+        {
+            _screen = ActionButton("Screen", _fullscreen ? "전체 화면" : "창 모드", ToggleScreen);
+            Setting("화면 모드   F11", _screen);
+        }
         _limit = ActionButton("Fps", LimitText, () => CycleLimit(1));
         Setting("최대 프레임", _limit);
-        Setting("수직 동기화", Switch("vsync", "수직 동기화", DisplayServer.WindowGetVsyncMode() != DisplayServer.VSyncMode.Disabled, SetVsync));
+        if (_platform.ShowVsyncToggle)
+            Setting("수직 동기화", Switch("vsync", "수직 동기화", DisplayServer.WindowGetVsyncMode() != DisplayServer.VSyncMode.Disabled, SetVsync));
         settings.AddChild(new HSeparator());
         Setting("전체 음량", Slider("volume", "전체 음량", Percent("volume", 100), SetVolume));
         Setting("음소거", Switch("mute", "음소거", AudioManager.Instance!.Muted, on => AudioManager.Instance.SetMuted(on)));
@@ -322,33 +330,47 @@ public partial class DesktopMenu : Control
         Setting("타격 순간 멈춤", Switch("hitstop", "타격 순간 멈춤", access.HitstopEnabled,
             on => access.Apply(access.ScreenShakeScale, access.FlashIntensityScale, on)));
 
-        var keys = Section(columns, "키보드 · 마우스", "book");
+        var keys = Section(columns, _platform.ControlsSectionTitle, "book");
         void Bind(string command, string description)
         {
             var line = new HBoxContainer();
             var key = Caption(command, 15, "9ce5e9");
-            key.CustomMinimumSize = new(210, 22);
+            key.CustomMinimumSize = new(_platform.Kind == RuntimePlatformKind.Mobile ? 165 : 210, 22);
             line.AddChild(key);
             line.AddChild(Caption(description, 15));
             keys.AddChild(line);
         }
-        Bind("W A S D  /  방향키", "이동");
-        Bind("J  /  왼쪽 클릭", "연속 공격");
-        Bind("Space  /  오른쪽 클릭", "회피");
-        Bind("Q E R F  /  1 2 3 4", "열상 · 낙인 · 기폭 · 일섬");
-        Bind("V     C     T", "각성 · HP 물약 · 교감");
-        Bind("G", "대화 · 조사 · 이동");
-        keys.AddChild(new HSeparator());
-        Bind("B 또는 I     O     L", "가방 · 상점 · 유물");
-        Bind("K     N     U", "전직 · 기억 · 도전");
-        Bind("M     Tab     H", "지도 · 미니맵 · 마을 귀환");
-        Bind("Enter     P", "채팅 · MMO");
-        Bind("Esc  /  F1", "일시 정지 · 설정");
-        Bind("F11  /  Alt + Enter", "전체 화면 전환");
+        if (_platform.ShowKeyboardHints)
+        {
+            Bind("W A S D  /  방향키", "이동");
+            Bind("J  /  왼쪽 클릭", "연속 공격");
+            Bind("Space  /  오른쪽 클릭", "회피");
+            Bind("Q E R F  /  1 2 3 4", "열상 · 낙인 · 기폭 · 일섬");
+            Bind("V     C     T", "각성 · HP 물약 · 교감");
+            Bind("G", "대화 · 조사 · 이동");
+            keys.AddChild(new HSeparator());
+            Bind("B 또는 I     O     L", "가방 · 상점 · 유물");
+            Bind("K     N     U", "전직 · 기억 · 도전");
+            Bind("M     Tab     H", "지도 · 미니맵 · 마을 귀환");
+            Bind("Enter     P", "채팅 · MMO");
+            Bind("Esc  /  F1", "일시 정지 · 설정");
+            Bind("F11  /  Alt + Enter", "전체 화면 전환");
+        }
+        else
+        {
+            Bind("좌측 가상 스틱", "이동 및 방향 전환");
+            Bind("우측 공격 · 회피", "연속 공격 · 저스트 회피");
+            Bind("우측 스킬 4종", "열상 · 낙인 · 기폭 · 일섬");
+            Bind("각성 · 물약", "각성 폭주 · HP 회복");
+            keys.AddChild(new HSeparator());
+            Bind("상단 메뉴 · 도크", "가방 · 전직 · 지도 · 교감");
+            Bind("캐릭터 탭", "Live2D 리액션 상호작용");
+            Bind("대화창 터치", "대사 넘기기 · 선택지");
+        }
 
         var footer = new HBoxContainer();
         footer.AddThemeConstantOverride("separation", 12);
-        _note = Caption("변경 사항은 이 PC에 저장됩니다.", 15, "aabedb");
+        _note = Caption(_platform.StorageNote, 15, "aabedb");
         _note.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         footer.AddChild(_note);
         if (!IsTitle)

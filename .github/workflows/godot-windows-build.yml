@@ -1,0 +1,132 @@
+name: Godot 4.8 .NET Windows EXE (SERTZ Remake)
+
+# Godot 4.8 .NET 리메이크 전용 Windows x64 EXE 원격 빌드
+# - 평소 커밋·푸시에서는 자동 실행되지 않으며, 수동 실행(workflow_dispatch) 또는
+#   godot-exe-* 태그 푸시 시에만 실행된다.
+# - 산출물: SERTZ-Godot-Remake-win64.zip (SERTZ-Godot-Remake.exe + .NET 런타임 폴더 포함)
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "릴리스 업로드 태그 (예: godot-exe-v0.1.0, 비우면 아티팩트만 업로드)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "godot-exe-*"
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE_TAG: "4.8-stable"
+  ZIP_NAME: "SERTZ-Godot-Remake-win64.zip"
+
+jobs:
+  build-godot-exe:
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and test Sertz.Core & Sertz.Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet --info
+          dotnet build godot/Sertz.sln -c Release
+          dotnet test godot/src/Sertz.Tests/Sertz.Tests.csproj -c Release --no-build --verbosity minimal
+
+      - name: Download Godot 4.8-stable (.NET) Windows editor & export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GODOT_RELEASE_TAG
+          $ver = $env:GODOT_VERSION
+          New-Item -ItemType Directory -Force -Path "$env:TEMP\godot-editor", "$env:TEMP\godot-tpl" | Out-Null
+
+          $editorUrl = "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_mono_win64.zip"
+          Invoke-WebRequest -Uri $editorUrl -OutFile "$env:TEMP\godot-editor.zip"
+          Expand-Archive -Path "$env:TEMP\godot-editor.zip" -DestinationPath "$env:TEMP\godot-editor" -Force
+          $godotBin = Get-ChildItem -Path "$env:TEMP\godot-editor" -Recurse -Filter "Godot_v*_mono_win64_console.exe" | Select-Object -First 1
+          if (-not $godotBin) {
+            $godotBin = Get-ChildItem -Path "$env:TEMP\godot-editor" -Recurse -Filter "Godot_v*_mono_win64.exe" | Select-Object -First 1
+          }
+          if (-not $godotBin) { throw "Godot Windows Mono binary not found" }
+          "GODOT_BIN=$($godotBin.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Godot binary: $($godotBin.FullName)"
+
+          $tplUrl = "https://github.com/godotengine/godot/releases/download/$tag/Godot_v${tag}_mono_export_templates.tpz"
+          Invoke-WebRequest -Uri $tplUrl -OutFile "$env:TEMP\godot-templates.zip"
+          Expand-Archive -Path "$env:TEMP\godot-templates.zip" -DestinationPath "$env:TEMP\godot-tpl" -Force
+          $tplDir = Join-Path $env:APPDATA "Godot\export_templates\$ver.stable.mono"
+          New-Item -ItemType Directory -Force -Path $tplDir | Out-Null
+          Copy-Item -Path "$env:TEMP\godot-tpl\templates\*" -Destination $tplDir -Recurse -Force
+          Get-ChildItem $tplDir | Select-Object Name, Length
+
+      - name: Import Godot project resources & export Windows Desktop EXE (x86_64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "godot\build\windows" | Out-Null
+          # Disable editor-only plugins during headless CI export (same as Android CI)
+          $proj = Get-Content -Raw "godot\project.godot"
+          $proj = [regex]::Replace($proj, '(?m)^enabled=PackedStringArray\(.*\)$', 'enabled=PackedStringArray()')
+          Set-Content -Path "godot\project.godot" -Value $proj -NoNewline
+
+          & $env:GODOT_BIN --headless --path godot --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed with exit code $LASTEXITCODE" }
+
+          & $env:GODOT_BIN --headless --verbose --path godot --export-release "Windows Desktop" "build/windows/SERTZ-Godot-Remake.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Godot Windows export failed with exit code $LASTEXITCODE" }
+
+          if (-not (Test-Path "godot\build\windows\SERTZ-Godot-Remake.exe")) {
+            throw "SERTZ-Godot-Remake.exe was not generated"
+          }
+          Get-ChildItem "godot\build\windows" -Recurse | Select-Object FullName, Length
+
+      - name: Package Windows EXE bundle & checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zipPath = "godot\build\windows\$env:ZIP_NAME"
+          Compress-Archive -Path "godot\build\windows\*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $env:ZIP_NAME" | Out-File -FilePath "$zipPath.sha256" -Encoding ascii
+          Get-Item $zipPath, "$zipPath.sha256" | Select-Object Name, Length
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SERTZ-Godot-Remake-Windows-EXE
+          path: |
+            godot/build/windows/SERTZ-Godot-Remake-win64.zip
+            godot/build/windows/SERTZ-Godot-Remake-win64.zip.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Pre-Release (on tag or manual release_tag)
+        if: startsWith(github.ref, 'refs/tags/godot-exe-') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="godot/build/windows/${ZIP_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "${ZIP}.sha256" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "${ZIP}.sha256" \
+              --title "SERTZ Godot 4.8 Remake Windows ($TAG)" \
+              --notes "Godot 4.8 .NET 리메이크 Windows x64 EXE 빌드 (Live2D 연출 및 PC 플랫폼 UI 적용)." \
+              --prerelease
+          fi
