@@ -60,7 +60,8 @@ public partial class TitleScreenController : Control
         settings.Pressed += desktop.Open;
 
         AccessibilityName = "하루는 웨폰마스터가 되었다.";
-        Poster();
+        Poster(desktop);
+        MoveChild(desktop, -1);
         Resized += LayoutPoster;
         LayoutPoster();
         (hasSave ? resume : start).GrabFocus();
@@ -77,9 +78,9 @@ public partial class TitleScreenController : Control
             box.SetBorderWidthAll(2);
             return box;
         }
-        button.AddThemeStyleboxOverride("normal", primary ? Skin("8a391d", "efa554") : Skin("302343", "765372"));
-        button.AddThemeStyleboxOverride("hover", primary ? Skin("a84b1f", "ffda86") : Skin("493559", "cca071"));
-        button.AddThemeStyleboxOverride("pressed", Skin("55213b", "ffcc88"));
+        button.AddThemeStyleboxOverride("normal", primary ? Skin("6142a0", "efcdff") : Skin("252442", "686990"));
+        button.AddThemeStyleboxOverride("hover", primary ? Skin("7755af", "ffda86") : Skin("443959", "ccaa91"));
+        button.AddThemeStyleboxOverride("pressed", Skin("432474", "ffcc88"));
         button.AddThemeStyleboxOverride("focus", Skin("ffffff08", "ffe5a4"));
         button.AddThemeColorOverride("font_color", new Color("fff1d6"));
         button.AddThemeFontSizeOverride("font_size", primary ? 23 : size);

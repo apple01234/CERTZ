@@ -12,6 +12,9 @@ public partial class DialogueOverlayController : Control
     private const float CharsPerSecond = 38f;
 
     private TextureRect _portrait = null!;
+    private readonly CastPortrait _actor = new() { Name = "SpeakerArt", Visible = false };
+    private PanelContainer _panel = null!;
+    private readonly ColorRect _shade = new() { Color = new Color("13132985"), MouseFilter = MouseFilterEnum.Ignore };
     private Label _speakerLabel = null!;
     private Label _bodyLabel = null!;
     private Button _nextButton = null!;
@@ -36,6 +39,12 @@ public partial class DialogueOverlayController : Control
 
     public override void _Ready()
     {
+        _panel = GetNode<PanelContainer>("Panel");
+        AddChild(_shade);
+        _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_actor);
+        MoveChild(_panel, -1);
+        Resized += ArrangeSpeaker;
         _portrait = GetNode<TextureRect>("Panel/Margin/HBox/Portrait");
         _speakerLabel = GetNode<Label>("Panel/Margin/HBox/VBox/Speaker");
         _bodyLabel = GetNode<Label>("Panel/Margin/HBox/VBox/Body");
@@ -57,6 +66,17 @@ public partial class DialogueOverlayController : Control
         _nextButton.Pressed += Advance;
         Visible = false;
         ProcessMode = ProcessModeEnum.Always;
+    }
+
+    private void ArrangeSpeaker()
+    {
+        // Keep the face clear even when the three-choice panel grows upwards.
+        float height = Mathf.Min(Size.Y * .9f, Size.X * .51f);
+        _actor.Place(height * .35f, Size.Y + 2, height);
+        _panel.OffsetLeft = _actor.Visible ? Mathf.Round(height * .66f) : 72;
+        _panel.OffsetRight = _actor.Visible ? -40 : -72;
+        _panel.OffsetTop = _actor.Visible ? -282 : -236;
+        _panel.OffsetBottom = _actor.Visible ? -42 : -22;
     }
 
     /// <summary>
@@ -321,9 +341,19 @@ public partial class DialogueOverlayController : Control
         _currentSpeaker = line.Speaker;
         bool isNarration = PortraitResolver.IsNarration(line.Speaker);
 
+        string key = string.IsNullOrWhiteSpace(line.PortraitId)
+            ? PortraitResolver.ResolvePortraitKey(line.Speaker)
+            : line.PortraitId;
+        var look = isNarration ? null : BattleLook.Find(key);
+        _shade.Visible = look is not null;
+        if (look is not null) _actor.Pose(look);
+        else _actor.Hide();
+        ArrangeSpeaker();
         _speakerLabel.Text = isNarration ? $"✦ {line.Speaker}" : line.Speaker;
         _speakerLabel.AddThemeColorOverride("font_color",
-            isNarration ? new Color("ffe478") : new Color("fff0b8"));
+            isNarration ? new Color("ffe478") : new Color(look?.Color ?? "fff0b8"));
+        _speakerLabel.AddThemeFontSizeOverride("font_size", look is null ? 21 : 28);
+        _bodyLabel.AddThemeFontSizeOverride("font_size", look is null ? 21 : 25);
 
         _fullText = line.Text.TrimStart('*', ' ');
         _bodyLabel.Text = _fullText;
@@ -337,16 +367,8 @@ public partial class DialogueOverlayController : Control
         bool choose = _pendingChoices.Count > 0 && (last || _index + 1 == _choiceAfterIndex);
         _nextButton.Text = choose ? "선택하기" : last ? "닫기" : "다음 ▶";
 
-        if (isNarration)
-        {
-            _portrait.Visible = false;
-            return;
-        }
-
-        _portrait.Visible = true;
-        string key = string.IsNullOrWhiteSpace(line.PortraitId)
-            ? PortraitResolver.ResolvePortraitKey(line.Speaker)
-            : line.PortraitId;
+        _portrait.Visible = !isNarration && look is null;
+        if (!_portrait.Visible) return;
 
         string portraitPath = $"res://assets/portraits/{key}.png";
         if (!ResourceLoader.Exists(portraitPath))

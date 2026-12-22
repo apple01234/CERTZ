@@ -6,6 +6,17 @@ using Sertz.Core.World;
 
 namespace Sertz.Godot.Autoload;
 
+// A local battle costume only. Dialogue, progression and network identity still use the story cast.
+internal sealed record BattleLook(string Id, string Name, string Color)
+{
+    public static readonly BattleLook[] Choices = [
+        new("lilac", "라일락", "e2bcff"), new("vellica", "벨리카", "84e7ff"),
+        new("lucy", "루시", "c1ffb2"), new("scarlet", "스칼렛", "ff99ab"), new("haru", "하루", "92d4ff")
+    ];
+    public static BattleLook? Find(string id) => Array.Find(Choices, look => look.Id == id);
+    public Texture2D Face => GD.Load<Texture2D>($"res://assets/illustrations/{Id}-face.webp");
+}
+
 public enum GameRunMode
 {
     StoryCampaign,
@@ -20,6 +31,7 @@ public enum GameRunMode
 /// </summary>
 public partial class GameState : Node
 {
+    internal BattleLook Look { get; set; } = BattleLook.Choices[0];
     public static GameState? Instance { get; private set; }
 
     [Signal]

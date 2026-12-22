@@ -37,6 +37,8 @@ public partial class DesktopMenu : Control
             GD.PushWarning("PC 설정을 읽을 수 없어 기본 설정으로 시작합니다.");
         }
 
+        if (IsTitle && GameState.Instance is { } state)
+            state.Look = BattleLook.Find(_settings.GetValue("appearance", "battle", "").AsString()) ?? BattleLook.Choices[0];
         _fullscreen = GetWindow().Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
         if (_settings.HasSectionKey("pc", "fullscreen"))
             SetFullscreen(_settings.GetValue("pc", "fullscreen").AsBool());
@@ -59,6 +61,14 @@ public partial class DesktopMenu : Control
     {
         _settings.SetValue("pc", key, value);
         _dirty = true;
+    }
+
+    internal void ChooseBattleLook(BattleLook look)
+    {
+        GameState.Instance!.Look = look;
+        _settings.SetValue("appearance", "battle", look.Id);
+        _dirty = true;
+        Persist();
     }
 
     private void Persist()

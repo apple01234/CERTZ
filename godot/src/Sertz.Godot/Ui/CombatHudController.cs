@@ -170,9 +170,10 @@ public partial class CombatHudController : Control
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            TextureFilter = TextureFilterEnum.Nearest,
+            TextureFilter = TextureFilterEnum.Linear,
+            Texture = GameState.Instance!.Look.Face,
+            Name = "BattlePortrait",
         };
-        portrait.Texture = GD.Load<Texture2D>("res://assets/portraits/haru.png");
         portraitStack.AddChild(portrait);
         portrait.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -403,6 +404,32 @@ public partial class CombatHudController : Control
         }
     }
 
+    private bool _awakened;
+
+    // Only the start of awakening gets a cut-in. Keep the middle and both thumb zones clear.
+    private void ShowAwakening(BattleLook actor)
+    {
+        if (AccessibilitySettings.Instance?.FlashIntensityScale <= 0) return;
+        var strip = new Node2D { Name = "Awakening", Position = new Vector2(-145, 223) };
+        AddChild(strip);
+        var tint = new Color(actor.Color);
+        Vector2[] points = [new(0, -58), new(395, -81), new(302, 57), new(0, 73)];
+        strip.AddChild(new Polygon2D { Polygon = points, Color = new Color("231b43") });
+        strip.AddChild(new Polygon2D {
+            Polygon = points, Texture = GD.Load<Texture2D>($"res://assets/illustrations/{actor.Id}.webp"),
+            TextureFilter = TextureFilterEnum.Linear,
+            UV = points.Select(p => p * .9f + new Vector2(197, 296)).ToArray(),
+        });
+        strip.AddChild(new Line2D { Points = [points[0], points[1], points[2], points[3]], Width = 4, DefaultColor = tint });
+        strip.AddChild(new Line2D { Points = [new(0,-68), new(416,-92), new(348,6)], Width = 2, DefaultColor = Colors.Cornsilk });
+        var tween = strip.CreateTween();
+        tween.TweenProperty(strip, "position:x", 0, .15).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(strip, "position:x", -16, .42);
+        tween.TweenProperty(strip, "modulate:a", 0, .19);
+        tween.Parallel().TweenProperty(strip, "position:x", -105, .19);
+        tween.TweenCallback(Callable.From(strip.QueueFree));
+    }
+
     public void UpdatePlayerStats(int hp, int maxHp, int shield, double swordAura, double resonance, bool berserker)
     {
         _hpBar.MaxValue = maxHp;
@@ -420,13 +447,16 @@ public partial class CombatHudController : Control
         int lv = gs?.Progression.Level ?? 1;
         int gold = gs?.Progression.Gold ?? 0;
         string clsName = stats?.ClassName ?? "전사";
+        string actor = gs?.Look.Name ?? "하루";
+        if (berserker && !_awakened && gs is not null) ShowAwakening(gs.Look);
+        _awakened = berserker;
 
         _levelBadgeLabel.Text = $"Lv.{lv}";
         _jobLabel.Text = berserker
-            ? $"하루 [{clsName}] 각성 폭주! · {gold:N0}G"
+            ? $"{actor} [{clsName}] 각성 폭주! · {gold:N0}G"
             : (resonance >= HaruSwordsmanship.MaxResonance
-                ? $"하루 [{clsName}] {(VirtualTouchControls.Enabled ? "" : "[V] ")}각성 가능 · {gold:N0}G"
-                : $"하루 [{clsName}] · {gold:N0}G");
+                ? $"{actor} [{clsName}] {(VirtualTouchControls.Enabled ? "" : "[V] ")}각성 가능 · {gold:N0}G"
+                : $"{actor} [{clsName}] · {gold:N0}G");
     }
 
     private readonly (int Tenths, int Cost, bool Ready)?[] _skillDisplay = new (int, int, bool)?[4];

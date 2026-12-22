@@ -91,7 +91,7 @@ public partial class HaruPlayer2D : CharacterBody2D
             footCircle.Radius = 14f;
         _sprite = GetNode<Sprite2D>("Sprite2D");
         _sprite.Position = Vector2.Zero;
-        _cast = new CastAnimation(_sprite, "haru");
+        _cast = new CastAnimation(_sprite, GameState.Instance!.Look.Id);
         World.StoryWorld.AddShadow(this);
         _attackHitbox = GetNode<Area2D>("AttackHitbox");
 

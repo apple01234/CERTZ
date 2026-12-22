@@ -113,6 +113,19 @@ func title_options() -> void:
 	await create_timer(1.7).timeout
 	fits(current_scene.get_node("Menu"))
 	await capture("title")
+	var picker := current_scene.get_node("BattleLooks")
+	for id in ["vellica", "lucy", "haru", "lilac", "scarlet"]:
+		var item: Button = picker.get_node(id)
+		if not fits(item): return
+		await click(item.get_global_rect().get_center())
+		var lead := current_scene.get_node("Poster/Lead") as Sprite2D
+		if not item.button_pressed or not lead.texture.resource_path.ends_with("/" + id + ".webp"):
+			return stop("Battle look did not change: " + id)
+		var sheet = load("res://assets/cast/" + id + ".png")
+		if sheet.get_size() != Vector2(1536, 1152): return stop("Missing animation rows: " + id)
+		if DisplayServer.get_name() != "headless":
+			await create_timer(.22).timeout
+			await capture(id)
 	await click_button(current_scene.get_node("Menu/Options/Footer"), "설정")
 	var settings: Control = current_scene.get_node("DesktopMenu")
 	if not settings.visible: return stop("Settings did not open")
@@ -139,6 +152,8 @@ func begin_game() -> void:
 		await process_frame
 	if current_scene == null or not current_scene.has_node("Entities/Player"): return stop("World did not load")
 	hero = current_scene.get_node("Entities/Player")
+	if not hero.get_node("Sprite2D").texture.resource_path.ends_with("/scarlet.png"):
+		return stop("Battle sprite did not follow the title selection")
 	hud = current_scene.get_node("HudLayer/CombatHud")
 	overlay = current_scene.get_node("OverlayLayer")
 	desktop = overlay.get_node("DesktopMenu")
@@ -253,7 +268,18 @@ func play() -> void:
 	if current_scene == null or not current_scene.has_node("Menu/Options"): return stop("Return to title failed")
 	await settle()
 	if not fits(current_scene.get_node("Menu/Options/ContinueButton")): return
+	if DisplayServer.get_name() != "headless": await create_timer(1.7).timeout
 	await capture("continue")
+	if not current_scene.get_node("BattleLooks/scarlet").button_pressed: return stop("Battle look lost after save")
+	await click_button(current_scene.get_node("Menu/Options"), "이어하기")
+	for i in 120:
+		if current_scene != null and current_scene.has_node("Entities/Player"): break
+		await process_frame
+	if current_scene == null or not current_scene.has_node("Entities/Player"): return stop("Continue failed")
+	if not current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/scarlet.png"):
+		return stop("Continue lost the battle look")
+	if current_scene.get_node("OverlayLayer/DialogueOverlay").visible: return stop("Continue replayed the prologue")
+	print("SERTZ_LOOKS_OK")
 	unload_current_scene()
 	root.get_node("AudioManager").call("StopAll")
 	var until := Time.get_ticks_msec() + 300

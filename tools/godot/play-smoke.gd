@@ -73,6 +73,15 @@ func check_touch(hud: Node) -> void:
 		assert(Input.is_action_pressed(pair[0]))
 		touch(1, point, false)
 		assert(not Input.is_action_pressed(pair[0]))
+	# Exercise the HUD's awakening edge without granting any resources to the player.
+	var before := hud.get_child_count()
+	for i in 2:
+		hero.emit_signal("StatsChanged", hero.get("CurrentHp"), hero.get("MaxHp"), 0, 0.0, 0.0, true)
+	assert(hud.has_node("Awakening") and hud.get_child_count() == before + 1)
+	if DisplayServer.get_name() != "headless":
+		await create_timer(.2).timeout
+		await capture("awakening")
+	hero.emit_signal("StatsChanged", hero.get("CurrentHp"), hero.get("MaxHp"), 0, 0.0, 0.0, false)
 	print("SERTZ_TOUCH_OK")
 
 func defeat_with_projectile(hero: Node2D, dialogue: Node) -> void:
@@ -271,18 +280,42 @@ func play() -> void:
 		await scene_changed
 	if DisplayServer.get_name() != "headless": await create_timer(1.6).timeout
 	await capture("title")
+	var simulated := OS.get_cmdline_user_args().has("--simulate-mobile")
+	if simulated:
+		var pick := current_scene.get_node("BattleLooks/vellica") as Button
+		var at := pick.get_global_rect().get_center()
+		touch(0, at, true)
+		await process_frame
+		touch(0, at, false)
+		await process_frame
+		assert(pick.button_pressed and not FileAccess.file_exists("user://sertz_save.json"))
+		assert(current_scene.get_node("Poster/Lead").texture.resource_path.ends_with("/vellica.webp"))
 	current_scene.get_node("Menu/Options/StartButton").pressed.emit()
 	await scene_changed
 	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
+	var speaker := dialogue.get_node("SpeakerArt") as Sprite2D
+	assert(speaker.is_visible_in_tree() and speaker.texture.resource_path.ends_with("/haru.webp"))
 	await capture("opening")
+	var met_lilac := false
 	for i in 100:
 		if not dialogue.visible: break
+		if not met_lilac and dialogue.get_node("Panel/Margin/HBox/VBox/Speaker").text == "라일락":
+			assert(speaker.visible and speaker.texture.resource_path.ends_with("/lilac.webp"))
+			met_lilac = true
+			if DisplayServer.get_name() != "headless": await create_timer(1.2).timeout
+			await capture("lilac")
+		if button(dialogue, "1."):
+			assert(root.get_visible_rect().encloses(dialogue.get_node("Panel").get_global_rect()))
+			await capture("decision")
 		await press(dialogue, "")
+	assert(met_lilac)
 	assert(not paused and save_data().prologueCompleted and save_data().storyChoices.has("haruWho"))
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")
 	await capture("world")
-	if OS.get_cmdline_user_args().has("--simulate-mobile"):
+	if simulated:
+		assert(current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/vellica.png"))
+		assert(hud.find_child("BattlePortrait", true, false).texture.resource_path.ends_with("vellica-face.webp"))
 		await check_touch(hud)
 	if OS.get_cmdline_user_args().has("--campaign-route"):
 		await campaign_route()

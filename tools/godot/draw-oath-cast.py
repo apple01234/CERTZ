@@ -531,7 +531,7 @@ def creature(name,row,k):
 
 
 BOSSES = 'dio harold verodin rasion feron scarlet_blood scarlet_dark scarlet_seal desknis littlestar jade reversecore fabian snorikaking'.split()
-MOBILE = 'haru lilac union_guide lucy fiona harold riel navigator arin yuna seren sion luna kai'.split()
+MOBILE = 'haru lilac vellica scarlet union_guide lucy fiona harold riel navigator arin yuna seren sion luna kai'.split()
 MONSTERS = 'rat thought deckhand dokkaebi'.split()
 
 

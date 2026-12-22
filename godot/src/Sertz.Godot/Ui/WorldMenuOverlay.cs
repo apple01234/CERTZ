@@ -696,7 +696,7 @@ public partial class WorldMenuOverlay : Control
         var profile = new HBoxContainer();
         profile.AddThemeConstantOverride("separation", 10);
         side.AddChild(profile);
-        profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GD.Load<Texture2D>("res://assets/portraits/haru.png"), 76));
+        profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GameState.Instance!.Look.Face, 76));
         var identity = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         profile.AddChild(identity);
         identity.AddChild(Caption($"하루  Lv.{prog.Level}  {stats.ClassName}", "f4f6ff", 17));
