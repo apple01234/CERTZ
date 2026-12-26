@@ -37,6 +37,11 @@ public sealed class Live2DProfileTests
     [InlineData("함께해 줘서 정말 고마워♪", Live2DReaction.Happy)]
     [InlineData("미안해… 더 빨리 왔어야 했는데.", Live2DReaction.Sad)]
     [InlineData("서약을 지키기 위해 지금 간다!", Live2DReaction.Focus)]
+    [InlineData("카피할 수 있다면…… 해 보겠습니다.", Live2DReaction.Focus)]
+    [InlineData("그건 이제…… 나도 막을 수 없어.", Live2DReaction.Sad)]
+    [InlineData("그러다 너까지 어둠에 잠식될 수도 있어!", Live2DReaction.Surprise)]
+    [InlineData("라일락 월드와 그랜드 플레닛 사이의 게이트를 열겠어.", Live2DReaction.Focus)]
+    [InlineData("나는 네가 누군가를 살리는 사람이 되었으면 좋겠어.", Live2DReaction.Happy)]
     [InlineData("오늘은 바람이 잔잔하네.", Live2DReaction.Talk)]
     [InlineData("", Live2DReaction.Talk)]
     public void InferFromDialogue_DetectsExpectedReaction(string line, Live2DReaction expected)

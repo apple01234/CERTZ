@@ -63,7 +63,7 @@ public partial class CombatHudController : Control
     private float _portraitPulse;
     private float _portraitSway;
     private float _portraitHurtTimer;
-    private Color _portraitBaseRim = new("e2bcff");
+    private Live2DCharacterProfile _portraitProfile = null!;
 
     private Label _questSummaryLabel = null!;
     private Button _portalButton = null!;
@@ -187,11 +187,11 @@ public partial class CombatHudController : Control
             Name = "BattlePortrait",
         };
         _battlePortrait = portrait;
-        _portraitBaseRim = Live2DCharacterProfile.For(activeLook.Id).RimColor;
+        _portraitProfile = Live2DCharacterProfile.For(activeLook.Id);
         if (ResourceLoader.Exists("res://assets/shaders/live2d_portrait.gdshader"))
         {
             _battlePortraitMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/live2d_portrait.gdshader") };
-            _battlePortraitMat.SetShaderParameter("rim_color", _portraitBaseRim);
+            _battlePortraitMat.SetShaderParameter("rim_color", _portraitProfile.RimColor);
             _battlePortraitMat.SetShaderParameter("rim_strength", 0.30f);
             portrait.Material = _battlePortraitMat;
         }
@@ -429,9 +429,7 @@ public partial class CombatHudController : Control
     private void UpdateBattlePortraitLive2D(float dt)
     {
         if (_battlePortraitMat is null || _battlePortrait is null) return;
-        var look = GameState.Instance?.Look;
-        var profile = Live2DCharacterProfile.For(look?.Id ?? "lilac");
-        _portraitBaseRim = profile.RimColor;
+        var profile = _portraitProfile;
         _portraitTime += Mathf.Clamp(dt, 0.001f, 0.05f);
         _portraitPulse = Mathf.MoveToward(_portraitPulse, 0f, dt * 1.8f);
         _portraitSway = Mathf.MoveToward(_portraitSway, 0f, dt * 3.4f);
@@ -440,7 +438,7 @@ public partial class CombatHudController : Control
         float breath = 0.5f + 0.5f * Mathf.Sin(_portraitTime * profile.BreathSpeed);
         float groove = Mathf.Sin(_portraitTime * profile.RhythmTempo) * profile.RhythmAmplitude * 0.45f;
         float flashScale = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1.0);
-        Color rim = _portraitHurtTimer > 0f ? new Color("ff5c7c") : _portraitBaseRim;
+        Color rim = _portraitHurtTimer > 0f ? new Color("ff5c7c") : profile.RimColor;
 
         _battlePortraitMat.SetShaderParameter("time_sec", _portraitTime);
         _battlePortraitMat.SetShaderParameter("breath", breath);
@@ -471,14 +469,14 @@ public partial class CombatHudController : Control
                 _portraitSway = 0.85f;
                 _battlePortrait.Scale = new Vector2(1.18f, 1.18f);
                 _battlePortrait.RotationDegrees = 0f;
-                PostProcessingRig.Instance?.TriggerPulse(0.95f, _portraitBaseRim);
+                PostProcessingRig.Instance?.TriggerPulse(0.95f, _portraitProfile.RimColor);
                 break;
             case Live2DReaction.Happy:
                 _portraitPulse = 0.85f;
                 _portraitSway = 0.65f;
                 _battlePortrait.Scale = new Vector2(1.12f, 1.12f);
                 _battlePortrait.RotationDegrees = 3.5f * shake;
-                PostProcessingRig.Instance?.TriggerPulse(0.45f, _portraitBaseRim);
+                PostProcessingRig.Instance?.TriggerPulse(0.45f, _portraitProfile.RimColor);
                 break;
             case Live2DReaction.Focus:
                 _portraitPulse = 0.55f;
@@ -558,6 +556,11 @@ public partial class CombatHudController : Control
         int gold = gs?.Progression.Gold ?? 0;
         string clsName = stats?.ClassName ?? "전사";
         string actor = gs?.Look.Name ?? "하루";
+        if (_battlePortrait is not null && gs is not null && _portraitProfile.Id != gs.Look.Id)
+        {
+            _portraitProfile = Live2DCharacterProfile.For(gs.Look.Id);
+            _battlePortrait.Texture = gs.Look.Face;
+        }
         bool tookDamage = _lastHp >= 0 && hp < _lastHp;
         _lastHp = hp;
         bool newlyAwakened = berserker && !_awakened;

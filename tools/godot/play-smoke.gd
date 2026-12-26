@@ -42,6 +42,44 @@ func touch(finger: int, at: Vector2, down: bool) -> void:
 	event.pressed = down
 	root.push_input(event, true)
 
+func touch_button(container: Node, text: String) -> void:
+	var b := button(container, text)
+	assert(b and root.get_visible_rect().encloses(b.get_global_rect()), "Missing touch target: " + text)
+	var at := b.get_global_rect().get_center()
+	touch(0, at, true)
+	await process_frame
+	touch(0, at, false)
+	await process_frame
+	await process_frame
+
+func check_wardrobe(hud: Node, overlay: Node) -> void:
+	var sprite: Sprite2D = current_scene.get_node("Entities/Player/Sprite2D")
+	var sheet := sprite.texture
+	await touch_button(hud, "가방")
+	assert(paused and sprite.frame_coords.y == 2)
+	var attack_frame := sprite.frame
+	var before := FileAccess.get_file_as_string("user://sertz_save.json")
+	await touch_button(overlay, "전투 외형 변경")
+	await touch_button(overlay, "하루 전투 외형")
+	await touch_button(overlay, "가방으로")
+	assert(sprite.texture == sheet and paused)
+	await touch_button(overlay, "전투 외형 변경")
+	for id in ["lilac", "vellica", "lucy", "haru", "scarlet"]:
+		var item := overlay.find_child("BattleLooks", true, false).get_node(id) as Button
+		await touch_button(overlay, item.accessibility_name)
+		assert(item.button_pressed and sprite.texture == sheet)
+		assert(overlay.find_child("FieldPreview", true, false).texture.resource_path.ends_with("/" + id + ".png"))
+	if DisplayServer.get_name() != "headless": await create_timer(.4).timeout
+	await capture("wardrobe")
+	await touch_button(overlay, "외형 적용")
+	assert(paused and sprite.texture.resource_path.ends_with("/scarlet.png"))
+	assert(sprite.frame == attack_frame)
+	assert(hud.find_child("BattlePortrait", true, false).texture.resource_path.ends_with("/scarlet-face.webp"))
+	assert(before == FileAccess.get_file_as_string("user://sertz_save.json"))
+	await touch_button(overlay, "닫기")
+	assert(not paused and not Input.is_action_pressed("attack"))
+	print("SERTZ_WARDROBE_TOUCH_OK")
+
 func check_touch(hud: Node) -> void:
 	var size := root.get_visible_rect().size
 	var hero = current_scene.get_node("Entities/Player")
@@ -67,6 +105,7 @@ func check_touch(hud: Node) -> void:
 	assert(not Input.is_action_pressed("attack") and Input.is_action_pressed("move_right"))
 	touch(0, stick, false)
 	assert(not Input.is_action_pressed("move_right"))
+	await check_wardrobe(hud, current_scene.get_node("OverlayLayer"))
 	for pair in [["dash",218,86],["skill_1",242,184],["skill_2",180,258],["skill_3",84,250],["skill_4",46,172],["awaken",112,338]]:
 		var point := size - Vector2(pair[1], pair[2])
 		touch(1, point, true)
@@ -215,12 +254,24 @@ func campaign_route() -> void:
 	var last := ""
 	var actions := 0
 	var side_story := false
+	var cast := {"라일락": "lilac", "벨리카": "vellica", "루시": "lucy", "스칼렛": "scarlet", "하루": "haru"}
+	var speakers := {}
+	var moods := {}
 	await press(hud, "지도")
 	await press(overlay, "연합 거점")
 	while true:
 		await process_frame
 		if hero.get_parent().process_mode == Node.PROCESS_MODE_DISABLED: continue
 		if dialogue.visible:
+			var name: String = dialogue.get_node("Panel/Margin/HBox/VBox/Speaker").text
+			if cast.has(name):
+				var art := dialogue.get_node("SpeakerArt") as Sprite2D
+				assert(art.visible and art.texture.resource_path.ends_with("/" + cast[name] + ".webp"))
+				var mat := art.material as ShaderMaterial
+				assert(mat.get_shader_parameter("expression_sheet").resource_path.ends_with("/" + cast[name] + "-expressions.webp"))
+				var frame: int = mat.get_shader_parameter("face_frame")
+				moods[ceili(frame / 2.0)] = true
+				speakers[name] = true
 			await press(dialogue, "")
 			continue
 		if draft.visible:
@@ -235,6 +286,8 @@ func campaign_route() -> void:
 			assert(state.visitedStages.size() == 116 and state.defeatedBossKeys.size() == 14)
 			assert(state.completedQuestKeys.size() == 128)
 			assert(state.seenCutscenes.has("ending:neocity"))
+			assert(speakers.size() == cast.size() and moods.size() == 5)
+			print("SERTZ_CAST_OK speakers=5 moods=5")
 			print("SERTZ_ROUTE_OK rooms=116 quests=128 bosses=14")
 			await finish_play()
 			return
@@ -297,8 +350,20 @@ func play() -> void:
 	assert(speaker.is_visible_in_tree() and speaker.texture.resource_path.ends_with("/haru.webp"))
 	await capture("opening")
 	var met_lilac := false
+	var expressions := {"두려움에 도망치는 사람이 되고 싶어요": 7, "나는 네가 누군가를": 1, "이 펜던트가 너를": 5}
+	var body := dialogue.get_node("Panel/Margin/HBox/VBox/Body") as Label
 	for i in 100:
 		if not dialogue.visible: break
+		for cue in expressions.keys():
+			if not body.text.begins_with(cue): continue
+			var expected: int = expressions[cue]
+			var actor := "haru" if expected == 7 else "lilac"
+			var mat := speaker.material as ShaderMaterial
+			assert(mat.get_shader_parameter("expression_sheet").resource_path.ends_with(actor + "-expressions.webp"))
+			assert(mat.get_shader_parameter("face_frame") in [expected, expected + 1])
+			if DisplayServer.get_name() != "headless": await create_timer(.48).timeout
+			await capture("expression-" + str(expected))
+			expressions.erase(cue)
 		if not met_lilac and dialogue.get_node("Panel/Margin/HBox/VBox/Speaker").text == "라일락":
 			assert(speaker.visible and speaker.texture.resource_path.ends_with("/lilac.webp"))
 			met_lilac = true
@@ -308,7 +373,8 @@ func play() -> void:
 			assert(root.get_visible_rect().encloses(dialogue.get_node("Panel").get_global_rect()))
 			await capture("decision")
 		await press(dialogue, "")
-	assert(met_lilac)
+	assert(met_lilac and expressions.is_empty())
+	print("SERTZ_EXPRESSIONS_OK")
 	assert(not paused and save_data().prologueCompleted and save_data().storyChoices.has("haruWho"))
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")
@@ -421,8 +487,10 @@ func play() -> void:
 	await press(hud, "도전")
 	button(overlay, "시작 화면").pressed.emit()
 	await scene_changed
+	if simulated: assert(current_scene.get_node("BattleLooks/scarlet").button_pressed)
 	current_scene.get_node("Menu/Options/ContinueButton").pressed.emit()
 	await scene_changed
+	if simulated: assert(current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/scarlet.png"))
 	assert(save_data().challenges.rushIndex == 1 and save_data().equippedRelicIds == progress.equippedRelicIds)
 	assert(save_data().currentStageId == "village")
 	assert(save_data().equippedArmorKey == "sfa_forest" and save_data().mpPotions == pots - 1)

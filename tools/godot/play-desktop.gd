@@ -209,6 +209,30 @@ func menus() -> void:
 	var origin := hero.position
 	await click_button(hud, "가방")
 	heading("가방")
+	var sprite := hero.get_node("Sprite2D") as Sprite2D
+	var snapshot := FileAccess.get_file_as_string("user://sertz_save.json")
+	var frame := sprite.frame
+	await click_button(overlay, "전투 외형 변경")
+	heading("전투 외형")
+	await click_button(overlay, "하루 전투 외형")
+	if not overlay.find_child("LookPreview", true, false).texture.resource_path.ends_with("/haru.webp") or not overlay.find_child("FieldPreview", true, false).texture.resource_path.ends_with("/haru.png"):
+		return stop("Bag preview did not update both views")
+	await tap(KEY_ESCAPE)
+	heading("가방")
+	var config := ConfigFile.new()
+	if not sprite.texture.resource_path.ends_with("/scarlet.png") or config.load("user://desktop.cfg") != OK or config.get_value("appearance", "battle") != "scarlet":
+		return stop("Cancelled preview changed selected character")
+	await click_button(overlay, "전투 외형 변경")
+	await click_button(overlay, "루시 전투 외형")
+	await create_timer(.36).timeout
+	await capture("wardrobe")
+	await click_button(overlay, "외형 적용")
+	heading("루시 외형을 적용했어요")
+	if sprite.frame != frame or not sprite.texture.resource_path.ends_with("/lucy.png") or not hud.find_child("BattlePortrait", true, false).texture.resource_path.ends_with("/lucy-face.webp"):
+		return stop("Look change reset animation or did not reach the player and HUD")
+	if snapshot != FileAccess.get_file_as_string("user://sertz_save.json") or config.load("user://desktop.cfg") != OK or config.get_value("pc", "volume") != 95:
+		return stop("Changing appearance affected campaign or audio settings")
+	print("DESKTOP_WARDROBE cancel, apply and save isolation passed")
 	await click_button(overlay, "닫기")
 	for i in 8: await physics_frame
 	if paused or swings != before or hero.position.distance_to(origin) > 0.1:
@@ -270,13 +294,13 @@ func play() -> void:
 	if not fits(current_scene.get_node("Menu/Options/ContinueButton")): return
 	if DisplayServer.get_name() != "headless": await create_timer(1.7).timeout
 	await capture("continue")
-	if not current_scene.get_node("BattleLooks/scarlet").button_pressed: return stop("Battle look lost after save")
+	if not current_scene.get_node("BattleLooks/lucy").button_pressed: return stop("Battle look lost after save")
 	await click_button(current_scene.get_node("Menu/Options"), "이어하기")
 	for i in 120:
 		if current_scene != null and current_scene.has_node("Entities/Player"): break
 		await process_frame
 	if current_scene == null or not current_scene.has_node("Entities/Player"): return stop("Continue failed")
-	if not current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/scarlet.png"):
+	if not current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/lucy.png"):
 		return stop("Continue lost the battle look")
 	if current_scene.get_node("OverlayLayer/DialogueOverlay").visible: return stop("Continue replayed the prologue")
 	print("SERTZ_LOOKS_OK")

@@ -12,18 +12,16 @@ namespace Sertz.Godot.Ui;
 /// </summary>
 internal partial class CastPortrait : Sprite2D
 {
-    private const float CanvasWidth = 900f;
     private const float CanvasHeight = 880f;
-    private static readonly Vector2 BlinkOffsetPx = new(195f, 207f);
-    private static readonly Vector2 BlinkSizePx = new(312f, 154f);
     private const string ShaderPath = "res://assets/shaders/live2d_portrait.gdshader";
 
-    private readonly Sprite2D _blink = new() { Centered = false, Position = BlinkOffsetPx, Visible = false };
+    private readonly Sprite2D _blink = new() { Centered = false, Position = new(195, 207), Visible = false };
     private readonly GDCubismBridge _cubism = new();
     private readonly RandomNumberGenerator _rng = new();
 
     private ShaderMaterial? _bodyMat;
-    private ShaderMaterial? _blinkMat;
+    private bool _hasExpressions;
+    private int _faceFrame = -1;
     private BattleLook? _look;
     private Live2DCharacterProfile _profile = Live2DCharacterProfile.For("lilac");
     private Tween? _entrance;
@@ -85,17 +83,22 @@ internal partial class CastPortrait : Sprite2D
 
         if (changed)
         {
+            _blinkPhase = 0;
+            _doubleBlinkQueued = false;
+            _blink.Visible = false;
             bool usingCubism = _cubism.TryMount(this, _profile);
             if (usingCubism)
             {
                 Texture = null;
-                _blink.Visible = false;
                 SelfModulate = Colors.White;
             }
             else
             {
                 Texture = GD.Load<Texture2D>($"res://assets/illustrations/{look.Id}.webp");
-                _blink.Texture = GD.Load<Texture2D>($"res://assets/illustrations/{look.Id}-blink.webp");
+                string sheet = $"res://assets/illustrations/{look.Id}-expressions.webp";
+                _hasExpressions = _bodyMat is not null && ResourceLoader.Exists(sheet);
+                if (_hasExpressions) _bodyMat!.SetShaderParameter("expression_sheet", GD.Load<Texture2D>(sheet));
+                else _blink.Texture = GD.Load<Texture2D>($"res://assets/illustrations/{look.Id}-blink.webp");
                 ApplyProfileRimColor();
             }
 
@@ -108,6 +111,16 @@ internal partial class CastPortrait : Sprite2D
             _entrance.TweenProperty(this, "modulate:a", 1f, 0.20);
         }
 
+        // Only a new line/pose changes the expression. Ending the typewriter keeps it on screen.
+        _faceFrame = entranceReaction switch
+        {
+            Live2DReaction.Happy => 1,
+            Live2DReaction.Surprise => 3,
+            Live2DReaction.Focus => 5,
+            Live2DReaction.Sad => 7,
+            _ => -1,
+        };
+        UpdateFace();
         if (entranceReaction != Live2DReaction.Idle)
         {
             PlayReaction(entranceReaction);
@@ -214,7 +227,7 @@ internal partial class CastPortrait : Sprite2D
 
     public override void _Process(double delta)
     {
-        if (!Visible) return;
+        if (!IsVisibleInTree()) return;
         float dt = Mathf.Clamp((float)delta, 0.001f, 0.05f);
         _elapsed += dt;
 
@@ -246,15 +259,7 @@ internal partial class CastPortrait : Sprite2D
         if (shader is null) return;
 
         _bodyMat = new ShaderMaterial { Shader = shader };
-        _bodyMat.SetShaderParameter("canvas_uv_offset", Vector2.Zero);
-        _bodyMat.SetShaderParameter("canvas_uv_scale", Vector2.One);
         Material = _bodyMat;
-
-        _blinkMat = new ShaderMaterial { Shader = shader };
-        _blinkMat.SetShaderParameter("canvas_uv_offset", new Vector2(BlinkOffsetPx.X / CanvasWidth, BlinkOffsetPx.Y / CanvasHeight));
-        _blinkMat.SetShaderParameter("canvas_uv_scale", new Vector2(BlinkSizePx.X / CanvasWidth, BlinkSizePx.Y / CanvasHeight));
-        _blinkMat.SetShaderParameter("rim_strength", 0.0f);
-        _blink.Material = _blinkMat;
 
         ApplyProfileRimColor();
     }
@@ -286,6 +291,15 @@ internal partial class CastPortrait : Sprite2D
         _gazeCurrent = _gazeCurrent.Lerp(target, follow);
     }
 
+    private void UpdateFace()
+    {
+        if (_cubism.IsActive) return;
+        bool closed = _blinkPhase > 0f;
+        _blink.Visible = !_hasExpressions && closed;
+        // Frame 0 is the neutral blink; all other closed eyes follow their open eyes.
+        _bodyMat?.SetShaderParameter("face_frame", _hasExpressions ? _faceFrame + (closed ? 1 : 0) : -1);
+    }
+
     private void UpdateBlink(float dt)
     {
         if (_blinkPhase > 0f)
@@ -293,7 +307,7 @@ internal partial class CastPortrait : Sprite2D
             _blinkPhase -= dt;
             if (_blinkPhase <= 0f)
             {
-                _blink.Visible = false;
+                UpdateFace();
                 if (_doubleBlinkQueued)
                 {
                     _doubleBlinkQueued = false;
@@ -312,10 +326,7 @@ internal partial class CastPortrait : Sprite2D
         {
             _blinkPhase = 0.115f;
             _doubleBlinkQueued = _rng.Randf() < 0.22f; // 22% 확률로 자연스러운 두 번 깜빡임
-            if (!_cubism.IsActive)
-            {
-                _blink.Visible = true;
-            }
+            UpdateFace();
         }
     }
 
@@ -369,27 +380,17 @@ internal partial class CastPortrait : Sprite2D
 
     private void ApplyShaderParameters()
     {
-        if (_bodyMat is null) return;
-
-        void Sync(ShaderMaterial mat)
-        {
-            mat.SetShaderParameter("time_sec", _elapsed);
-            mat.SetShaderParameter("breath", _params.Breath);
-            mat.SetShaderParameter("angle_x", _params.AngleX / 30f);
-            mat.SetShaderParameter("angle_y", _params.AngleY / 30f);
-            mat.SetShaderParameter("angle_z", _params.AngleZ / 30f);
-            mat.SetShaderParameter("body_angle_x", _params.BodyAngleX / 10f);
-            mat.SetShaderParameter("rhythm_sway", _params.RhythmSway);
-            mat.SetShaderParameter("hair_sway", _params.HairSway);
-            mat.SetShaderParameter("mouth_open", _params.MouthOpen);
-            mat.SetShaderParameter("talk_bounce", _params.TalkBounce);
-            mat.SetShaderParameter("reaction_pulse", _params.ReactionPulse);
-        }
-
-        Sync(_bodyMat);
-        if (_blinkMat is not null && _blink.Visible)
-        {
-            Sync(_blinkMat);
-        }
+        if (_bodyMat is not { } mat) return;
+        mat.SetShaderParameter("time_sec", _elapsed);
+        mat.SetShaderParameter("breath", _params.Breath);
+        mat.SetShaderParameter("angle_x", _params.AngleX / 30f);
+        mat.SetShaderParameter("angle_y", _params.AngleY / 30f);
+        mat.SetShaderParameter("angle_z", _params.AngleZ / 30f);
+        mat.SetShaderParameter("body_angle_x", _params.BodyAngleX / 10f);
+        mat.SetShaderParameter("rhythm_sway", _params.RhythmSway);
+        mat.SetShaderParameter("hair_sway", _params.HairSway);
+        mat.SetShaderParameter("mouth_open", _params.MouthOpen);
+        mat.SetShaderParameter("talk_bounce", _params.TalkBounce);
+        mat.SetShaderParameter("reaction_pulse", _params.ReactionPulse);
     }
 }

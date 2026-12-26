@@ -145,6 +145,11 @@ public partial class WorldController : Node2D
         _worldMenu.RushRequested += StartBossRushEncounter;
         _worldMenu.TierRequested += CycleTier;
         _worldMenu.AccessoryRequested += CycleAccessory;
+        _worldMenu.BattleLookRequested += look =>
+        {
+            _desktop.ChooseBattleLook(look);
+            _player.ApplyBattleLook(look);
+        };
         _hud.JobMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.ClassJob);
         _hud.GearMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.GearAndVillage);
         _hud.PotionButtonPressed += OnUsePotion;

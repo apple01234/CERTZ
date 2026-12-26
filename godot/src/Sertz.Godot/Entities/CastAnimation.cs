@@ -16,13 +16,19 @@ internal sealed class CastAnimation
     public CastAnimation(Sprite2D sprite, string id, float scale = 1f)
     {
         _sprite = sprite;
-        sprite.Texture = GD.Load<Texture2D>($"res://assets/cast/{id}.png");
+        ChangeSheet(id);
         sprite.Hframes = Columns;
-        sprite.Vframes = sprite.Texture.GetHeight() / 96;
         sprite.Offset = new Vector2(0, 48 - 86);
         sprite.Scale = Vector2.One * scale;
         sprite.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         Draw(CastPose.Idle, 0, false);
+    }
+
+    // A wardrobe swap keeps the current attack, facing and frame on the same timeline.
+    public void ChangeSheet(string id)
+    {
+        _sprite.Texture = GD.Load<Texture2D>($"res://assets/cast/{id}.png");
+        _sprite.Vframes = _sprite.Texture.GetHeight() / 96;
     }
 
     public void Move(double dt, Vector2 facing, bool moving)

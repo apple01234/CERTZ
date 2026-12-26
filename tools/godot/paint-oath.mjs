@@ -1,5 +1,5 @@
 // Original, layered bust art. Run with node tools/godot/paint-oath.mjs.
-// Paint at double resolution; store only a small eyelid patch for the blink.
+// Paint at double resolution. Only the moving part of the face is stored per expression.
 import sharp from 'sharp'
 import { mkdir } from 'node:fs/promises'
 
@@ -14,10 +14,11 @@ const palette = {
   haru:    '8998d5 3b466e 242945 141430 79fff2 1fbbfd 2949a9 5dc7fb 3054ab 131747',
 }
 
-function paint(name, blink) {
+function paint(name, blink, mood = '') {
   const [light, hair, shade, ink, shine, iris, deep, silk, cloth, hem] = palette[name].split(' ')
   const lily = name === 'lilac', archer = name === 'vellica', leaf = name === 'lucy'
   const queen = name === 'scarlet', boy = name === 'haru'
+  const happy = mood === 'happy', startled = mood === 'surprise', sad = mood === 'sad', intent = mood === 'focus'
   const angle = lily ? -7 : archer ? 4 : leaf ? 8 : queen ? -3 : 2
   const parts = []
   const add = s => parts.push(s)
@@ -178,16 +179,25 @@ function paint(name, blink) {
     group(`translate(${x} ${y}) scale(${sx} ${sy})`)
     const sharp = boy || queen || archer
     const shape = 'M-50 6Q-24 -48 47 -29Q52 4 30 28Q-16 43 -50 6Z'
-    line(ink,sharp ? 'M-51 -36Q26 -73 48 -57' : 'M-46 -56Q-2 -79 45 -57',4,.9)
-    path(ink,sharp ? 'M-51 -36Q5 -59 33 -61Q-8 -56 -45 -27Z' : 'M-41 -58Q-3 -83 42 -59Q-6 -72 -38 -51Z')
+    if (mood) {
+      const brow = intent ? 'M-49 -24Q-13 -41 42 -67Q5 -41 -45 -16Z'
+        : sad ? 'M-46 -63Q-26 -42 42 -43Q-13 -33 -47 -54Z'
+        : startled ? 'M-45 -61Q-12 -90 43 -64Q-9 -80 -43 -54Z'
+        : 'M-43 -43Q-5 -73 43 -50Q-8 -63 -41 -37Z'
+      path(ink,brow,ink,1.3)
+    } else {
+      line(ink,sharp ? 'M-51 -36Q26 -73 48 -57' : 'M-46 -56Q-2 -79 45 -57',4,.9)
+      path(ink,sharp ? 'M-51 -36Q5 -59 33 -61Q-8 -56 -45 -27Z' : 'M-41 -58Q-3 -83 42 -59Q-6 -72 -38 -51Z')
+    }
     if (blink) {
       path('@lash', 'M-49 11Q-9 -21 39 -2L61 -9L50 2L67 1Q53 16 35 10Q-6 -8 -49 11')
       line('b66d70','M-40 0Q-2 -22 32 -10',1.6); end(); return
     }
+    if (mood) group(intent ? 'rotate(-12) scale(1 .74)' : sad ? 'rotate(9) scale(1 .84)' : startled ? 'scale(1 1.17)' : 'scale(1 .85)')
     path('fffdf9',shape)
     clip(id,shape)
     path('cec1de','M-59 -45H62L47 -7Q-12 -26 -49 14Z')
-    group(`translate(${sx<0 ? 2:-6} -5)`)
+    group(`translate(${sx<0 ? 2:-6} ${sad ? 4 : -5})${startled ? ' scale(.79)' : ''}`)
     oval('291736',0,0,34,44); oval('@iris',0,1,31,41)
     path(shine,'M-26 12Q0 44 28 11Q16 45 0 41Q-20 40 -26 12', 'none', 1, .9)
     for(let j=-5;j<=5;j++) {
@@ -203,12 +213,23 @@ function paint(name, blink) {
     if(!boy) path('@lash','M23 -32L42 -47L37 -33L53 -41L46 -27L65 -24L49 -17L59 -12L45 -10Z')
     line('693144','M-21 29Q0 39 25 29L31 32M32 25L39 27',1.8)
     oval('fff',-19,-17,9,7); oval('fff',-31,-5,3,2.6); oval('fff',16,14,3.6,4)
+    if (happy) star(3,5,9,'fff9b8')
+    if (sad) {
+      path('c9eaff','M-14 30Q4 34 32 25Q30 40 21 38Q6 35 -14 34Z','829dcc',1,.88)
+      oval('fff',22,31,6,2.5)
+    }
+    if (mood) end()
     end()
   }
   const h = boy ? .7 : queen ? .84 : archer ? .92 : leaf ? 1.06 : 1
   eye(273,289,-.79,h,'far'); eye(420,290,1.02,h,'near')
   path('db7477','M321 331L314 345L324 349L319 344Z'); oval('fff',316,335,2.6,3)
-  if (leaf) {
+  if (startled) {
+    oval('9b4357',341,385,12,16); oval('fb8f99',341,391,9,7)
+  } else if (sad || intent) {
+    line('973f53',sad ? 'M319 391Q339 374 362 389' : 'M313 386Q333 381 366 382',3.2)
+    oval('fff',342,396,5,2)
+  } else if (leaf || happy) {
     path('d34967','M315 382Q336 390 373 372Q358 405 342 403Q327 402 315 382Z','9a405c',2.1)
     path('ff94a0','M327 395Q339 388 359 395Q339 410 327 395'); path('fff9e9','M321 384Q341 389 366 377Q338 394 321 384')
   } else {
@@ -320,4 +341,15 @@ for (const name of Object.keys(palette)) {
   await image.clone().webp({quality:96,alphaQuality:98}).toFile(`${base}.webp`)
   await sharp(await image.png().toBuffer()).extract({left:160,top:65,width:390,height:390}).resize(172).webp({quality:95}).toFile(`${base}-face.webp`)
   await paint(name,true).extract({left:195,top:207,width:312,height:154}).webp({quality:96,alphaQuality:98}).toFile(`${base}-blink.webp`)
+
+  // Match CastPortrait: 0 = neutral blink, then open/blink pairs, in row-major order.
+  const width = 352, height = 240, frames = []
+  for (const mood of ['', 'happy', 'surprise', 'focus', 'sad']) {
+    for (const blink of mood ? [false,true] : [true]) {
+      const input = await paint(name,blink,mood).extract({left:176,top:188,width,height}).png().toBuffer()
+      frames.push({input,left:(frames.length%3)*width,top:Math.floor(frames.length/3)*height})
+    }
+  }
+  await sharp({create:{width:width*3,height:height*3,channels:4,background:'#0000'}})
+    .composite(frames).webp({quality:96,alphaQuality:98}).toFile(`${base}-expressions.webp`)
 }

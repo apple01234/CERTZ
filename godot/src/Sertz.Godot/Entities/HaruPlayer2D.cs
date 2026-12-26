@@ -758,6 +758,13 @@ public partial class HaruPlayer2D : CharacterBody2D
         EmitSignal(SignalName.ImpactRequested, fb.HitstopMs, fb.CameraTrauma, fb.FlashAlpha);
     }
 
+    internal void ApplyBattleLook(BattleLook look)
+    {
+        _cast.ChangeSheet(look.Id);
+        _lastStats = null;
+        EmitStats();
+    }
+
     private void EmitStats()
     {
         var now = (CurrentHp, MaxHp, Shield, Swordsmanship.SwordAura, Swordsmanship.Resonance, Swordsmanship.IsBerserkerActive);

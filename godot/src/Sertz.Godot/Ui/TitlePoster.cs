@@ -57,7 +57,6 @@ public partial class TitleScreenController
     {
         AddChild(_costume);
         AddChild(_looks);
-        _looks.AddThemeConstantOverride("separation", 12);
         _costume.AddThemeFontSizeOverride("font_size", 25);
         var ribbon = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Texture = new GradientTexture2D { Gradient = new Gradient {
@@ -69,50 +68,12 @@ public partial class TitleScreenController
         _costume.AddThemeColorOverride("font_color", new Color("ffefc7"));
         _costume.AddThemeColorOverride("font_outline_color", new Color("211837"));
         _costume.AddThemeConstantOverride("outline_size", 3);
-        static StyleBoxFlat Frame(string edge, int width)
+        BattleLookRow.Populate(_looks, (chosen, interactive) =>
         {
-            var box = new StyleBoxFlat { BgColor = new Color("231d42ed"), BorderColor = new Color(edge),
-                ShadowSize = 5, ShadowColor = new Color("15123288") };
-            box.SetCornerRadiusAll(12);
-            box.SetBorderWidthAll(width);
-            box.SetContentMarginAll(5);
-            return box;
-        }
-        void ShowLook(BattleLook chosen, bool interactive = false)
-        {
+            if (interactive && GameState.Instance!.Look != chosen) settings.ChooseBattleLook(chosen);
             _hero.Pose(chosen, interactive ? Live2DReaction.Happy : Live2DReaction.Idle);
             _costume.Text = $"전투 외형   ·   {chosen.Name}";
-            foreach (Button item in _looks.GetChildren())
-            {
-                bool active = item.Name == chosen.Id;
-                item.ButtonPressed = active;
-                item.Modulate = active ? Colors.White : new Color("d6d3e7");
-                item.Scale = Vector2.One * (active ? 1.09f : 1);
-            }
-        }
-        var normal = Frame("c0c8eb", 2);
-        var chosen = Frame("ffdb88", 5);
-        var hover = Frame("fffdef", 3);
-        foreach (var look in BattleLook.Choices)
-        {
-            var item = new Button { Name = look.Id, CustomMinimumSize = new(84,84), PivotOffset = new(42,42),
-                Icon = look.Face, IconAlignment = HorizontalAlignment.Center, ExpandIcon = true,
-                TextureFilter = TextureFilterEnum.Linear, ToggleMode = true, AccessibilityName = $"{look.Name} 전투 외형",
-                TooltipText = $"{look.Name} 외형으로 전투 · 이야기와 능력치는 그대로예요" };
-            item.AddThemeStyleboxOverride("normal", normal);
-            item.AddThemeStyleboxOverride("pressed", chosen);
-            item.AddThemeStyleboxOverride("hover_pressed", chosen);
-            item.AddThemeStyleboxOverride("hover", hover);
-            item.AddThemeStyleboxOverride("focus", new StyleBoxFlat { BgColor = new Color("ffffff30") });
-            item.Pressed += () =>
-            {
-                if (GameState.Instance!.Look != look) settings.ChooseBattleLook(look);
-                ShowLook(look, interactive: true);
-                AudioManager.Instance?.PlayVoiceBlip(look.Name);
-            };
-            _looks.AddChild(item);
-        }
-        ShowLook(GameState.Instance!.Look);
+        });
     }
 
     private Tween Oscillate(Node target, string property, Variant high, Variant low, double seconds)

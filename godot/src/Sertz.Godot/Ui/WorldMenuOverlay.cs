@@ -1,5 +1,6 @@
 using Godot;
 using Sertz.Core.Combat;
+using Sertz.Core.Narrative;
 using Sertz.Core.Progression;
 using Sertz.Core.Relics;
 using Sertz.Core.World;
@@ -25,6 +26,7 @@ public partial class WorldMenuOverlay : Control
         Challenge,
         Ending,
         Shop,
+        Wardrobe,
     }
 
     public event Action<string>? StageWarpRequested;
@@ -36,6 +38,7 @@ public partial class WorldMenuOverlay : Control
     public event Action? RushRequested;
     public event Action? TierRequested;
     public event Action? AccessoryRequested;
+    internal event Action<BattleLook>? BattleLookRequested;
     public bool ChallengeUnderway { get; set; }
     public bool InChallenge { get; set; }
     public string ChallengeResult { get; set; } = "";
@@ -169,7 +172,8 @@ public partial class WorldMenuOverlay : Control
         }
         else if (@event.IsActionPressed("ui_cancel"))
         {
-            Close();
+            if (_activeTab == MenuTab.Wardrobe) SwitchTab(MenuTab.GearAndVillage);
+            else Close();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -186,25 +190,32 @@ public partial class WorldMenuOverlay : Control
 
     public void Close()
     {
+        if (_activeTab == MenuTab.Wardrobe) ClearContent();
         Visible = false;
         GetTree().Paused = false;
     }
 
-    private void SwitchTab(MenuTab tab)
+    private void SwitchTab(MenuTab tab, string feedback = "")
     {
         _gearFilter = "";
         _activeTab = tab;
-        Refresh();
+        Refresh(feedback);
         if (_tabs.TryGetValue(tab, out var button)) button.GrabFocus();
+    }
+
+    private void ClearContent()
+    {
+        foreach (Node child in _contentBox.GetChildren())
+        {
+            if (child is Control control) control.Hide();
+            child.QueueFree();
+        }
     }
 
     private void Refresh(string feedback = "")
     {
         if (feedback.Length == 0) ((ScrollContainer)_contentBox.GetParent()).ScrollVertical = 0;
-        foreach (Node child in _contentBox.GetChildren())
-        {
-            child.QueueFree();
-        }
+        ClearContent();
 
         var gs = GameState.Instance;
         var catalog = gs?.Catalog;
@@ -219,11 +230,14 @@ public partial class WorldMenuOverlay : Control
 
         foreach (var (id, tab) in _tabs)
         {
-            bool selected = id == _activeTab;
+            bool selected = id == (_activeTab == MenuTab.Wardrobe ? MenuTab.GearAndVillage : _activeTab);
             CombatHudController.StyleRpgButton(tab, new Color(selected ? "473620" : "1d2341"), new Color(selected ? "edbe69" : "71668a"));
         }
         switch (_activeTab)
         {
+            case MenuTab.Wardrobe:
+                RenderWardrobe(gs);
+                break;
             case MenuTab.Warp:
                 _headerLabel.Text = "지역 이동 부적 · 정본 월드맵";
                 RenderWarpTab(catalog, prog);
@@ -235,7 +249,7 @@ public partial class WorldMenuOverlay : Control
             case MenuTab.GearAndVillage:
             case MenuTab.Shop:
                 bool shop = _activeTab == MenuTab.Shop;
-                _headerLabel.Text = shop ? "장비 상점" : "하루의 가방";
+                _headerLabel.Text = shop ? "장비 상점" : "가방  ·  장비와 물약";
                 _statusLabel.Text = feedback.Length > 0 ? feedback :
                     shop ? "구매하면 즉시 장착합니다. 괄호 안은 현재 장비와의 차이입니다." :
                            "보유한 장비는 무료로 교체할 수 있습니다. 물약을 선택하면 바로 사용합니다.";
@@ -649,6 +663,83 @@ public partial class WorldMenuOverlay : Control
         }
     }
 
+    private void RenderWardrobe(GameState gs)
+    {
+        _headerLabel.Text = "가방  ·  전투 외형";
+        _statusLabel.Text = "전투 모습만 바뀌어요. 직업과 능력치, 이야기 속 인물은 그대로예요.";
+        var layout = new HBoxContainer { Name = "Wardrobe" };
+        layout.AddThemeConstantOverride("separation", 32);
+        _contentBox.AddChild(layout);
+
+        var scene = new Control { CustomMinimumSize = new(400, 452), ClipContents = true };
+        layout.AddChild(scene);
+        foreach (string layer in new[] { "sky", "land" })
+        {
+            var backdrop = new TextureRect
+            {
+                Texture = GD.Load<Texture2D>($"res://assets/title/{layer}.webp"),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+                TextureFilter = TextureFilterEnum.Linear,
+                Modulate = new Color("c3c7e8"),
+            };
+            scene.AddChild(backdrop);
+            backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+        var portrait = new CastPortrait { Name = "LookPreview" };
+        scene.AddChild(portrait);
+        portrait.Place(186, 458, 452);
+
+        var details = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        details.AddThemeConstantOverride("separation", 24);
+        layout.AddChild(details);
+        var heading = new Control { CustomMinimumSize = new(0, 124) };
+        details.AddChild(heading);
+        var name = Caption("", "ffffff", 36);
+        name.Position = new(0, 12);
+        heading.AddChild(name);
+        var current = Caption($"사용 중   ·   {gs.Look.Name}", "c0c9e6", 19);
+        current.Position = new(0, 75);
+        heading.AddChild(current);
+        var model = new Sprite2D { Name = "FieldPreview", Position = new(390, 118) };
+        heading.AddChild(model);
+        var row = new HBoxContainer { Name = "BattleLooks" };
+        details.AddChild(row);
+        var actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", 14);
+        details.AddChild(actions);
+        bool touch = VirtualTouchControls.Enabled;
+        var back = new Button { Text = "가방으로", CustomMinimumSize = new(170, touch ? 80 : 64) };
+        var apply = new Button { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var button in new[] { back, apply })
+        {
+            button.AddThemeFontSizeOverride("font_size", touch ? 24 : 21);
+            actions.AddChild(button);
+        }
+        CombatHudController.StyleRpgButton(back, new Color("242944"), new Color("8c92bf"));
+        CombatHudController.StyleRpgButton(apply, new Color("59402d"), new Color("ffcf76"));
+        apply.AddThemeStyleboxOverride("disabled", back.GetThemeStylebox("normal"));
+        apply.AddThemeColorOverride("font_disabled_color", new Color("bac1dc"));
+        BattleLook selected = gs.Look;
+        BattleLookRow.Populate(row, (look, interactive) =>
+        {
+            selected = look;
+            name.Text = look.Name;
+            name.AddThemeColorOverride("font_color", new Color(look.Color));
+            portrait.Pose(look, interactive ? Live2DReaction.Happy : Live2DReaction.Idle);
+            _ = new CastAnimation(model, look.Id, 1.65f);
+            apply.Disabled = look == gs.Look;
+            apply.Text = apply.Disabled ? "사용 중" : "외형 적용";
+        });
+        if (!touch) row.GetNode<Button>(selected.Id).GrabFocus();
+        back.Pressed += () => SwitchTab(MenuTab.GearAndVillage);
+        apply.Pressed += () =>
+        {
+            BattleLookRequested?.Invoke(selected);
+            SwitchTab(MenuTab.GearAndVillage, $"{selected.Name} 외형을 적용했어요.");
+        };
+    }
+
     private void RenderGearAndVillageTab(WorldCatalog catalog, CharacterProgression prog)
     {
         var currentStage = catalog.FindStage(prog.CurrentStageId);
@@ -699,11 +790,20 @@ public partial class WorldMenuOverlay : Control
         profile.AddChild(ItemArt.Picture(shop ? ItemArt.Icon("shop") : GameState.Instance!.Look.Face, 76));
         var identity = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         profile.AddChild(identity);
-        identity.AddChild(Caption($"하루  Lv.{prog.Level}  {stats.ClassName}", "f4f6ff", 17));
+        identity.AddChild(Caption($"{GameState.Instance!.Look.Name}  Lv.{prog.Level}  {stats.ClassName}", "f4f6ff", 17));
         var wallet = new HBoxContainer();
         wallet.AddChild(ItemArt.Picture(ItemArt.Icon("purse"), 32));
         wallet.AddChild(Caption($"{prog.Gold:N0} G", "ffcf78", 19));
         identity.AddChild(wallet);
+        if (!shop)
+        {
+            bool touch = VirtualTouchControls.Enabled;
+            var change = new Button { Text = "전투 외형 변경", CustomMinimumSize = new(0, touch ? 68 : 48) };
+            change.AddThemeFontSizeOverride("font_size", touch ? 22 : 18);
+            CombatHudController.StyleRpgButton(change, new Color("352959"), new Color("be9aee"));
+            change.Pressed += () => SwitchTab(MenuTab.Wardrobe);
+            side.AddChild(change);
+        }
         side.AddChild(Caption($"공격 {stats.Attack}     방어 {stats.Defense}     HP {hero?.MaxHp ?? stats.MaxHp}", "99e1e8", 16));
         side.AddChild(new HSeparator());
         string EquippedKey(string kind) => kind switch

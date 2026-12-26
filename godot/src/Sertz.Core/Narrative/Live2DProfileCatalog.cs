@@ -132,19 +132,25 @@ public static class Live2DProfileCatalog
     {
         if (string.IsNullOrWhiteSpace(text)) return Live2DReaction.Talk;
 
-        if (text.Contains("?!") || text.Contains("!?") || text.Contains("뭐") || text.Contains("설마") || text.Contains("어라"))
+        if (text.Contains("?!") || text.Contains("!?") || text.Contains("뭐") || text.Contains("설마") || text.Contains("어라") ||
+            text.Contains("잠식될 수도") || text.Contains("세차게 떨렸다") || text.Contains("연기가 솟구쳤다"))
             return Live2DReaction.Surprise;
 
-        if (text.Contains('♪') || text.Contains('★') || text.Contains("좋아") || text.Contains("고마워") || text.Contains("기뻐") || text.Contains("반가"))
+        if (text.Contains('♪') || text.Contains('★') || text.Contains("좋아") || text.Contains("고마워") || text.Contains("기뻐") || text.Contains("반가") ||
+            text.Contains("되었으면 좋겠어") || text.Contains("같이 가자") || text.Contains("여정이 이어질 거야"))
             return Live2DReaction.Happy;
 
-        if (text.Contains('…') || text.Contains("...") || text.Contains("미안") || text.Contains("슬퍼") || text.Contains("죄송"))
+        if (text.Contains("미안") || text.Contains("슬퍼") || text.Contains("죄송") || text.Contains("살리지 못했다") ||
+            text.Contains("두려움에 도망치는") || text.Contains("죽음의 문턱") || text.Contains("사람을 죽였다"))
             return Live2DReaction.Sad;
 
-        if (text.Contains('!') || text.Contains("각오") || text.Contains("서약") || text.Contains("지켜") || text.Contains("간다"))
+        // A pause before a promise ("…… 해 보겠습니다") is resolve, not grief.
+        if (text.Contains('!') || text.Contains("각오") || text.Contains("서약") || text.Contains("지켜") || text.Contains("간다") ||
+            text.Contains("지킨다") || text.Contains("보호할게") || text.Contains("보겠습니다") || text.Contains("막겠습니다") ||
+            text.Contains("도망치지 않겠") || text.Contains("힘을 모아") || text.Contains("열겠어"))
             return Live2DReaction.Focus;
 
-        return Live2DReaction.Talk;
+        return text.Contains('…') || text.Contains("...") ? Live2DReaction.Sad : Live2DReaction.Talk;
     }
 
     /// <summary>

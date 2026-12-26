@@ -18,10 +18,14 @@ uniform float reaction_pulse = 0.0;  // 0.0 .. 1.0 (tap / emotion / awakening hi
 uniform vec4 rim_color : source_color = vec4(0.886, 0.737, 1.0, 1.0);
 uniform float rim_strength = 0.28;
 
-// Optional sub-rect mapping so the blink overlay (312x154 at 195,207 on 900x880)
-// receives the exact same UV displacement as the full body illustration.
-uniform vec2 canvas_uv_offset = vec2(0.0, 0.0);
-uniform vec2 canvas_uv_scale = vec2(1.0, 1.0);
+// The expression and the portrait share one warped UV, even during blinks.
+uniform sampler2D expression_sheet : source_color, filter_linear, repeat_disable;
+uniform int face_frame = -1;
+varying vec4 tint;
+
+void vertex() {
+	tint = COLOR; // Fragment COLOR already includes the unwarped texture in Godot 4.
+}
 
 vec2 compute_warp(vec2 full_uv) {
 	// Anchor feet / lower hem at y = 1.0 so the portrait stays planted on the UI edge.
@@ -57,22 +61,32 @@ vec2 compute_warp(vec2 full_uv) {
 	delta.x -= rhythm_sway * 0.0055 * anchor;
 
 	// 4. Speech lip-sync & energetic talk resonance around jaw/head
-	float jaw_mask = exp(-pow((full_uv.y - 0.34) / 0.10, 2.0)) * exp(-pow((full_uv.x - 0.50) / 0.16, 2.0));
-	delta.y -= mouth_open * 0.0048 * jaw_mask;
+	vec2 jaw = (full_uv - vec2(0.38, 0.439)) / vec2(0.049, 0.032);
+	delta.y -= mouth_open * 0.012 * jaw.y * exp(-dot(jaw, jaw));
 	delta.y += talk_bounce * 0.0042 * head_weight;
 
 	return delta;
 }
 
 void fragment() {
-	vec2 full_uv = canvas_uv_offset + UV * canvas_uv_scale;
-	vec2 warp = compute_warp(full_uv);
-	vec2 warped_uv = UV + warp / max(canvas_uv_scale, vec2(0.0001));
+	vec2 full_uv = UV;
+	vec2 warped_uv = UV + compute_warp(UV);
 
 	// Keep sampling cleanly inside texture bounds to avoid edge smearing.
 	float in_bounds = step(0.0, warped_uv.x) * step(warped_uv.x, 1.0)
 		* step(0.0, warped_uv.y) * step(warped_uv.y, 1.0);
 	vec4 base = texture(TEXTURE, clamp(warped_uv, vec2(0.001), vec2(0.999))) * in_bounds;
+	if (face_frame >= 0) {
+		// 3x3 cropped faces from paint-oath.mjs. Feather the JPEG-like WebP boundary.
+		vec2 local = warped_uv * vec2(900.0, 880.0) - vec2(176.0, 188.0);
+		vec2 size = vec2(352.0, 240.0);
+		vec2 edge = min(local, size - local);
+		if (min(edge.x, edge.y) > 0.5) {
+			vec2 cell = vec2(float(face_frame % 3), float(face_frame / 3));
+			vec4 face = texture(expression_sheet, (cell + local / size) / 3.0);
+			base = mix(base, face, smoothstep(0.5, 10.0, min(edge.x, edge.y)));
+		}
+	}
 
 	// PLATiNA :: LAB-style crisp silhouette rim-light & subtle sparkle sheen on reactions.
 	if (base.a > 0.02 && rim_strength > 0.001) {
@@ -92,5 +106,5 @@ void fragment() {
 		}
 	}
 
-	COLOR = base * COLOR;
+	COLOR = base * tint;
 }
