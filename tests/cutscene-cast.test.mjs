@@ -65,6 +65,8 @@ from pathlib import Path
 from PIL import Image
 base=Path('public/assets/cutscene-cast')
 spec=json.loads((base/'manifest.json').read_text())
+# Six original portraits remain cutouts. The v5.5 paintings include their backgrounds.
+cutouts={'fiona','investigator','navigator','sailor','scrapkeeper','sky_ferryman'}
 for c in spec['characters']:
  im=Image.open(base/(c['id']+'.png'))
  assert im.mode=='RGBA' and im.size==(384,384),c['id']
@@ -80,7 +82,11 @@ for c in spec['characters']:
  for direction in ['down','side','up']:
   assert len({hashes['idle-'+direction+'-0'],hashes['walk-'+direction+'-0'],hashes['walk-'+direction+'-1']})==3,(c['id'],direction)
  assert len({hashes['talk'],hashes['reach'],hashes['hurt'],hashes['ready']})==4,c['id']
- p=Image.open(base/'portraits'/(c['id']+'.png')); assert p.mode=='RGBA' and p.size==(84,84)
+ p=Image.open(base/'portraits'/(c['id']+'.png'))
+ edge=84 if c['id'] in cutouts else 128
+ assert p.mode=='RGBA' and p.size==(edge,edge),c['id']
+ assert p.getchannel('A').getextrema()==((0,255) if edge==84 else (255,255)),c['id']
+ assert len(set(p.get_flattened_data()))>32,c['id']
 print(str(len(spec['characters']) * 16)+' valid frames')
 `;
   const output = execFileSync(pythonBin(), ['-c', inspect], { cwd: new URL('../', import.meta.url), env: pythonEnv, encoding: 'utf8' });

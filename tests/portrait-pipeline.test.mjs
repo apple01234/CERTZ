@@ -91,7 +91,10 @@ test('핵심 인물의 무기·원소가 정본과 일치한다', () => {
   assert.equal(/greatsword/.test(by.rian.prompt), false, '리안이 다시 대검을 들었다(정본은 차크람)');
 });
 
-test('18명 초상화가 84×84 · 투명 배경 · 마젠타 잔여 0', () => {
+test('18명 초상화의 형식별 크기와 배경, 마젠타 잔여 0', () => {
+  // v5.5 uses full-frame paintings for these speakers. Keep the original
+  // transparent-cutout contract for the remaining characters.
+  const painted = new Set(['lilac','riel','haru','scarlet','lucy','ari','rian','feron','cartel','aden','elbert','jade','littlestar']);
   const code = `
 import json, os
 from PIL import Image
@@ -114,7 +117,11 @@ print(json.dumps(rows))
 
   const bad = [];
   for (const [key, w, h, op, cornerAlpha, mag] of out) {
-    if (w !== 84 || h !== 84) bad.push(`${key}: ${w}×${h}`);
+    if (painted.has(key)) {
+      assert.deepEqual([w,h,op,cornerAlpha,mag], [128,128,1,255,0], key);
+      const cast = path.join(ROOT, 'public/assets/cutscene-cast/portraits', key+'.png');
+      if (fs.existsSync(cast)) assert.deepEqual(fs.readFileSync(cast), fs.readFileSync(path.join(ROOT, 'public/assets/npcportrait', 'npc_'+key+'.png')), key);
+    } else if (w !== 84 || h !== 84) bad.push(`${key}: ${w}×${h}`);
     else if (!(op > 0.20 && op < 0.95)) bad.push(`${key}: 불투명 ${op}`);
     else if (cornerAlpha !== 0) bad.push(`${key}: 모서리 알파 ${cornerAlpha} — 배경 미제거`);
     else if (mag !== 0) bad.push(`${key}: 마젠타 잔여 ${mag}px`);

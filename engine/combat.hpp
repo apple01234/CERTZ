@@ -45,8 +45,10 @@ void damageMulti(Foe& a,int amount,int lines,int style=0){
   return;
  }
  if(a.type==3)addShake(8.5f);
- ++eg.totalKills;syncAchievements();
- if(f.training){if(a.type==3||++f.kills>=6)complete();return;}
+ if(!f.training||challenge()){
+  eg.totalKills=min(1000000000,eg.totalKills+1);syncAchievements();
+ }
+ if(f.training){if(a.type==3||(bossId()<0&&++f.kills>=6))complete();return;}
  if(a.type==3||map().goal==Hunt)s.loot[s.room][&a-f.mobs]=int(a.p.x)+2048*int(a.p.y);
  if(a.type==3){for(auto& other:f.mobs)other.hp=0;flag().mask=1;complete();}
  else if(map().goal==Hunt){

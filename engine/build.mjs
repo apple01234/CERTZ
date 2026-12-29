@@ -87,7 +87,7 @@ try {
    copyIfExists('public/oath',join(appDir,'oath'));
    copyIfExists('public/fonts',join(appDir,'fonts'));
    copyIfExists('src/app/oath.css',join(appDir,'oath/oath.css'));
-   for(const rel of ['item_coin.png','item_potion_hp.png','item_potion_mp.png','ui/ui_bag.webp','ui/ui_profession.webp','ui/ui_quest.webp','ui/ui_options.webp','ui/union/art_speed.png']){
+   for(const rel of ['item_coin.png','item_potion_hp.png','item_potion_mp.png','ui/ui_bag.webp','ui/ui_profession.webp','ui/ui_quest.webp','ui/ui_options.webp','ui/union/art_speed.png','story-bosses/scarlet-portrait.png']){
     copyIfExists(join('public/assets',rel),join(appDir,'assets',rel));
    }
    for(const p of pets)copyIfExists(join('public/assets',p.icon+'.png'),join(appDir,'assets',p.icon+'.png'));

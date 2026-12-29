@@ -233,16 +233,8 @@ function shape(type,x,y,a,b,c){
    ctx.restore();break;}
   case 18:{
    if(x>=716&&!muted&&performance.now()-lastJsSeqV>1500){lastJsSeqV=performance.now();seqVoiceAudio.currentTime=0;seqVoiceAudio.play().catch(()=>{});}
-   const sw=264,sh=38,sx=(canvas.width-sw)/2,sy=canvas.height-74;
-   ctx.fillStyle='rgba(12,16,36,.88)';ctx.fillRect(sx,sy,sw,sh);
-   ctx.strokeStyle='#f6d47a';ctx.lineWidth=2;ctx.strokeRect(sx,sy,sw,sh);
-   ['공격+','크리+','보호막','극딜'].forEach((t2,i)=>{
-    const ix=sx+8+i*42,iy=sy+6;
-    ctx.fillStyle='rgba(48,36,78,.85)';ctx.fillRect(ix,iy,36,26);
-    ctx.strokeStyle=['#ff7660','#ffd658','#70e0ff','#ce8aff'][i];ctx.lineWidth=1.5;ctx.strokeRect(ix,iy,36,26);
-    text(t2,ix+18,iy+17,['#ff7660','#ffd658','#70e0ff','#ce8aff'][i],10);
-   });
-   text(`시퀀스 ${(x/60).toFixed(1)}s`,sx+222,sy+24,'#ffeca8',12);break;}
+   // The web command bar shows the timer without covering the battle.
+   break;}
  }
 }
 

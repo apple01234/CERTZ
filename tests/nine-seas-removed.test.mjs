@@ -15,7 +15,7 @@ const OLD_KO = /니드호그|수르트|펜리르|아부디토스|베오르드|�
  *  이미 배포된 구버전 APK 가 보내는 옛 구역 이름을 받아 주기 위한 **상호운용 표**다.
  *  클라 이관표·거래소 매물 변환표와 같은 성격이라 여기서만 예외한다. */
 const EXEMPT = (f) => /^(docs|skills|tests)\//.test(f) || /^(worklog|AGENTS|ONBOARDING)\.md$/.test(f) || f === 'src/game/legacyKeys.ts' || f === 'multiplayer/stageAliases.js' || f === 'scripts/maple_contents.json';
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).split('\0').filter(Boolean);
 const TEXT = /\.(ts|tsx|mjs|js|cjs|json|py|html|md|txt|css|sh|yml|yaml|gradle|xml|toml)$/;
 
 test('코드·배포 파일에 옛 9개의 바다 식별자·고유명이 없다', () => {

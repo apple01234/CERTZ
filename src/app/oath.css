@@ -108,6 +108,7 @@
   .skip:is(:hover,.chosen){color:var(--gold);border-color:currentColor}
   #hud {position:absolute;inset:0;pointer-events:none;font-size:clamp(13px,1.2vw,19px);--pad:clamp(12px,2.6vmin,30px);text-shadow:1px 2px #11152f}
   #hud button {pointer-events:auto}
+  &[data-unsaved]:after {content:'저장 실패 · 공간을 확보한 뒤 다시 저장해 주세요.';position:absolute;z-index:6;bottom:2%;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:6px 12px;background:#591b36;color:#fff4ce;pointer-events:none;font-size:13px}
   #hud:not([hidden]) ~ #toast {top:auto;bottom:22%}
   .status,.area,#hud aside,.boss,#prompt {position:absolute;top:max(var(--pad),env(safe-area-inset-top));background:linear-gradient(#122648ef,#05122be8);box-shadow:0 0 0 2px #0b172d,0 3px 8px #01061391,inset 0 0 0 3px #0a112950;border:1px solid #ccb077;border-radius:6px;padding:9px 15px}
   .status {--face:5em;left:max(var(--pad),env(safe-area-inset-left));width:clamp(235px,23vw,359px);padding:6px 9px 7px calc(var(--face) + 7px);border-radius:4em 6px 6px 4em;line-height:1.4}
@@ -119,12 +120,15 @@
   .status div i,.boss i {display:block;position:absolute;inset:0 auto 0 0;box-shadow:inset 0 2px #fff4}
   .status div span {position:relative;font-size:.75em;font-weight:bold;color:#fff;line-height:1}
   .life i,.boss i {background:linear-gradient(#fc5473,#d9113f 54%,#97052d)}.mana i {background:linear-gradient(#37c2ff,#0c80ed 54%,#1046a3)}
-  .area,.boss,#prompt {left:50%;transform:translateX(-50%);text-align:center;max-width:46vw}
+  .objective,#prompt {left:50%;transform:translateX(-50%);text-align:center}
+  .objective {position:absolute;top:max(var(--pad),env(safe-area-inset-top));display:grid;justify-items:center;gap:9px;width:min(520px,44vw)}
+  .area,.boss {position:static;max-width:100%}
+  #name {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .area span {display:block;font-size:.85em;line-height:1.5}
   #hud aside {right:max(var(--pad),env(safe-area-inset-right));display:flex;gap:4px;padding:4px;align-items:start;flex-direction:row-reverse}
   #hud aside button {display:grid;place-items:center;min-width:40px;min-height:42px;color:var(--gold)}
   #mini {width:clamp(104px,10.5vw,168px);background:#020e23;border:1px solid #71849d}
-  .boss {top:calc(var(--pad) + 6em);width:min(540px,67vw);padding:4px 14px;font-size:.9em}
+  .boss {width:100%;padding:4px 14px;font-size:.9em}
   .boss div {height:8px}
   #prompt {top:auto;bottom:max(15%,108px);color:var(--gold);width:max-content;max-width:88vw;font-size:.95em}
   #hotkeys {position:absolute;bottom:2.6vh;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:clamp(5px,.62vw,12px);white-space:nowrap;padding:7px 10px;background:linear-gradient(#0a1832dc,#07122af5);border:1px solid #c6a56c;border-radius:7px;box-shadow:0 2px 7px #0a142798;font-size:clamp(11px,.92vw,16px)}
@@ -140,6 +144,8 @@
   #hotkeys button span {line-height:1.15;overflow:hidden;text-overflow:ellipsis;font-size:.92em}
   #hotkeys button:has(span) kbd {position:absolute;z-index:1;top:-4px;left:0;font-size:.87em;line-height:1.3;background:#071532;border-color:#ece4c7;box-shadow:none}
   #hotkeys .cooling:before,.pads button.cooling:before {filter:brightness(.4) grayscale(.52)}
+  #hotkeys [data-action=use] {min-width:7.6em}
+  @media(min-width:1050px) {#hotkeys button[data-action^=strike] {width:6.3em}}
   @media(max-width:895px) {#hotkeys .shortcuts {display:none}}
   #touch {position:absolute;inset:0;pointer-events:none;--unit:clamp(41px,6.6vw,59px)}
   #stick,.pads button {pointer-events:auto;touch-action:none;position:absolute;display:grid;place-items:center;border:2px solid #f9edcfad;border-radius:50%;box-shadow:0 2px #0b102e8f;background:#0b0d2bbf}
@@ -158,7 +164,7 @@
   @media (max-width:760px),(max-height:520px){
     #hud {--pad:9px;font-size:12px}
     .area{padding:5px 7px;max-width:37vw}
-    .status {--face:4.2em;padding:4px 5px 5px calc(var(--face) + 4px);width:min(198px,calc(100vw - 154px))}.boss {top:70px;max-width:65vw}
+    .status {--face:4.2em;padding:4px 5px 5px calc(var(--face) + 4px);width:min(198px,calc(100vw - 154px))}
     #mini {width:76px}#hud aside {padding:2px;gap:2px}
     .window {padding:5px 7px}.window header{min-height:38px}
     .inside button {min-height:40px;margin:4px 0;padding:7px 10px}
@@ -168,8 +174,9 @@
     .line span span {line-height:1.65}
   }
   @media (max-width:600px) {
-    .area {top:107px;width:max-content;max-width:92vw;min-width:160px}.area span {font-size:12px}
-    .boss {top:156px;max-width:95vw;width:max-content}
+    .objective {top:calc(max(9px,env(safe-area-inset-top)) + 101px);width:88vw}
+    .area {min-width:160px;max-width:100%}.area span {font-size:12px}
+    .boss {width:min(76vw,335px)}
     #prompt {bottom:26%}
     #hud:not([hidden]) ~ #toast {bottom:35%}
     .line {flex-direction:column;align-items:start}.line img{position:absolute;bottom:100%;width:86px;left:2px}
@@ -179,7 +186,8 @@
   @media (max-width:350px){#touch{--unit:36px}.row button{min-width:46px}.status {font-size:11px}#mini{width:59px}}
   @media (min-width:601px) and (max-height:520px){
     .status {width:min(190px,26vw)}
-    .boss {max-width:55vw}
+    .objective {width:39vw}
+    #name {font-size:11px}
     #hud:not([hidden]) ~ #toast {bottom:26%;max-width:42vw;padding:5px 10px}
   }
 }
@@ -300,10 +308,7 @@
     .path-info img {width:36px;height:36px}
     .inside button[data-action=embark] {height:48px;font-size:16px;margin:14px auto 2px}
   }
-  @media (max-width:600px){
-    .area {top:110px}
-    .boss {top:171px}
-  }
+
   @media (max-height:510px) and (min-width:681px){
     .moon-view {min-height:74px;height:25dvh}
     .moon-view img {width:72px}
@@ -339,3 +344,108 @@
 
 /* Crisp pixel-art rendering across all portraits, class cards, and backdrops */
 .hero-face img, .speech img, #opening img, #night, .class-grid img, .portrait img { image-rendering: pixelated; }
+
+/* Adventure and challenge screens use the same class art as the opening. */
+#oath {
+  .window.wide:has(.adventure,.trials) {width:min(810px,94vw);font-size:clamp(14px,1.25vw,17px)}
+  .adventure {display:grid;grid-template-columns: minmax(0, .84fr) minmax(0,1.16fr);gap:18px;padding-block:4px}
+  .hero-card {border:1px solid #ac9065;border-radius:4px;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;overflow:hidden;text-shadow:0 2px 4px #030619;background:linear-gradient(0deg,#07132b 9%,#091636d9 29%,transparent 69%),var(--portrait) center 22%/cover;image-rendering:pixelated}
+  .hero-card>div {padding:0 16px}
+  .hero-card h3 {font:700 1.6em/1.5 Galmuri14;margin:0;color:#fff7da}
+  .hero-card small {color:var(--ice);font-weight:bold}
+  .hero-card .chapter {padding-block:10px;background:#050e20ab;border-top:1px solid #e9c88b63}
+  .chapter b {font-size:.92em}
+  .journey {display:flex;align-items:center;justify-content:space-between;font-size:.8em;color:#d6deff;gap:6px;margin-top:5px}
+  .journey span {white-space:nowrap}
+  .commands,.trials,.trial-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .inside :is(.commands,.trial-links) button {display:flex;align-items:center;justify-content:flex-start;gap:.65em;padding:9px .8em;margin:0;min-height:54px}
+  :is(.commands,.trial-links,.prize) svg {width:1.4em;height:1.4em;color:#f3ce86;flex:none;filter:drop-shadow(0 2px 1px #05071b)}
+  .inside .commands .resume {justify-content:center;border-color:#f4d191;background:linear-gradient(#386898,#19305c);box-shadow:inset 0 0 0 3px #112141;color:#fff0c2;font-weight:700}
+  .inside .commands .to-challenge {background:linear-gradient(120deg,#433060,#21214a);border-color:#be889f;color:#ffe2ac}
+  .to-challenge span {margin-left:auto}
+  .inside .commands button:nth-last-child(-n+2) {justify-content:center;font-size:.88em;color:#c6d8f3;border-color:#394763;background-color:#091832}
+  .inside .trials button {display:flex;flex-direction:column;align-items:start;margin:0;padding:clamp(14px,2vw,24px);isolation:isolate;position:relative;overflow:hidden;text-shadow:0 2px 4px #020519;min-height:clamp(240px,41dvh,345px);justify-content:end}
+  .trials button:before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(transparent,#050c2ad9 65%,#061533),url(/oath/kingdom.webp) 87% 0 /cover}
+  .trials .rush:before {background:linear-gradient(transparent,#250e23d9 65%,#180e24),url(/assets/story-bosses/scarlet-portrait.png) center 35%/cover;image-rendering:pixelated}
+  .trials b {font:700 1.4em/1.6 Galmuri14;color:#fff1cf}
+  .trials small {color:var(--ice)}
+  .trials span {margin-bottom:14px;font-size:.9em;color:white}
+  .trials strong {border-top:1px solid #fff3cb66;width:100%;padding-top:.65em;color:var(--gold)}
+  .inside :is(.commands,.trials) button:is(.chosen,:enabled:hover) {filter:brightness(1.19);border-color:#ffdc97;box-shadow:inset 0 0 0 2px #ffda9626,0 0 12px #eeb86d22}
+  .inside .trial-links {margin:12px 0}
+  .inside .trial-links button,.inside .prize~button {justify-content:center;text-align:center}
+  .growth>button,.awards li {display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .growth strong,.awards span {color:var(--ice);white-space:nowrap}
+  .growth button:disabled strong {color:#cfa09d}
+  .growth h3 {margin-top:1.1em}
+  .growth .tabs {position:static;margin:5px 0}
+  .growth+button,.awards+button {text-align:center;margin-top:16px}
+  .awards li {padding:9px 4px;border-bottom:1px solid #718abe4d}
+  .awards {list-style:none;margin:0;padding:0}
+  .prize {text-align:center;background:radial-gradient(ellipse at 50% 25%,#5692d573,transparent 65%);padding:15px}
+  .prize svg {width:60px;height:60px;margin:auto}
+  .prize h3 {font:700 1.45em/1.5 Galmuri14}
+  .prize p {color:var(--ice);margin-bottom:0}
+  .boss.danger {background:linear-gradient(#6a202e,#320e28);color:#ffe8aa;border-color:#ff9982}
+  #hotkeys [data-amount]:after {content:attr(data-amount);position:absolute;right:.3em;bottom:1.35em;color:#fff2c4;font-weight:bold;text-shadow:1px 1px 2px #000}
+  .pads [data-amount]:after {content:attr(data-amount);position:absolute;top:6%;right:20%;font-size:.94em;color:#fff7d4}
+  :is(#hotkeys,.pads) [data-amount="0"] {filter:grayscale(1);opacity:.78}
+  @media (max-width:680px){
+    .adventure {grid-template-columns:1fr;gap:11px}
+    .hero-card {min-height:140px;padding-top:12px;gap:7px;background:linear-gradient(90deg,#0f2044 35%,#122148db 40%,transparent 80%),var(--portrait) right 23%/65% auto no-repeat}
+    .hero-card .chapter {padding:6px 12px;background:#060c23d9}
+    .chapter b {font-size:1em}
+    .journey {margin-top:1px;justify-content:start;gap:15px}
+    .commands,.trials,.trial-links {gap:6px}
+    .inside :is(.commands,.trial-links) button {padding:6px;gap:6px;min-height:45px;font-size:clamp(12px,3.6vw,15px)}
+    .to-challenge span {display:none}
+    .trials {grid-template-columns:1fr;gap:10px}
+    .inside .trials button {min-height:145px;padding:12px 16px}
+    .trials b {font-size:1.25em}
+    .trials button:before {background:linear-gradient(90deg,#081132 5%,#060d2cab 55%,transparent),url(/oath/kingdom.webp) right 36%/100% auto}
+    .trials .rush:before {background:linear-gradient(90deg,#190b22 25%,#210f27c9 55%,transparent),url(/assets/story-bosses/scarlet-portrait.png) right 39%/60% auto no-repeat}
+    .trials span {margin:3px 0 8px}
+    .trials strong {padding-top:6px}
+  }
+  @media (min-width:681px) and (max-height:540px){
+    #overlay:has(.adventure,.trials) {padding:0}
+    .window.wide:has(.adventure,.trials) {max-height:96dvh;padding:4px 9px}
+    .window:has(.adventure,.trials) header {min-height:34px;margin:0}
+    .adventure {gap:12px;padding:0}
+    .commands {gap:5px}
+    .inside :is(.commands,.trial-links) button {min-height:36px;padding:4px 12px}
+    .inside .trials button {min-height:43dvh;padding:9px 14px}
+    .trials span {margin:0 0 4px}
+    .inside .trial-links {margin:7px 0}
+  }
+}
+#oath {
+  nav button:has(.save-note:not(:empty)) {flex-direction:column;line-height:1.1}
+  .save-note {font:400 clamp(10px,2.55cqw,15px)/1.3 Galmuri11;color:#d6efff;max-width:77%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .credits .journey {margin:16px auto;padding:12px 10px;border-block:1px solid #ddbc8688;font-size:.92em;color:var(--ice)}
+  #hotkeys .sequence,.pads button.sequence {color:#a5faff}
+  .pads button.sequence {background:radial-gradient(#135c84,#071530);border-color:#9bffff;font-size:calc(.23 * var(--unit));white-space:normal;line-height:1.1}
+  .pads button[data-action=use] {padding:0 4px}
+  @media (prefers-reduced-motion:no-preference){
+    &:not(.still) .window:has(.adventure,.trials,.prize) {animation:open-notebook .15s ease-out}
+    &:not(.still) .commands button {transition:filter .12s,border-color .12s}
+  }
+}
+@keyframes open-notebook {from{opacity:.35;transform:translateY(6px)}}
+#oath {
+  .inventory .row {padding-inline:8px;gap:12px;min-height:70px}
+  .inventory .row :is(svg,img) {flex:none;width:34px;height:34px;padding:4px;color:#f2ce8b;background:#081535;border:1px solid #6879a1;border-radius:5px;image-rendering:pixelated}
+  .inventory .equipped {background:linear-gradient(90deg,#325d8266,#10234866)}
+  .inventory .equipped button {color:var(--gold);border-color:#887653}
+  .inventory .row button {min-width:5em}
+  .compare em {font-style:normal}
+  .gain {color:#8af2c1}
+  .loss {color:#ff9caa}
+  @media(max-width:520px){
+    .inventory .row {gap:5px;padding-inline:0;font-size:13px}
+    .inventory .row button {padding:4px;min-width:4.2em}
+    .inventory .row img {display:none}
+    .inventory .row svg {width:26px;height:26px}
+    .inventory .tabs button {font-size:12px}
+  }
+}

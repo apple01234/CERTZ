@@ -292,9 +292,6 @@ void saveGameToDisk(){
  fwrite(snap, 1, sizeof(Save), fp);
  fclose(fp);
  hasSaveFile = true;
- std::wstring egPath = baseDir + L"\\endgame.bin";
- FILE* efp = _wfopen(egPath.c_str(), L"wb");
- if(efp){ fwrite(&eg, 1, sizeof(Endgame), efp); fclose(efp); }
 }
 
 bool loadGameFromDisk(){
@@ -304,24 +301,30 @@ bool loadGameFromDisk(){
  Save tmp{};
  size_t rd = fread(&tmp, 1, sizeof(Save), fp);
  fclose(fp);
- if(rd != sizeof(Save)) return false;
+
  file = tmp;
+ if(!restore(1, int(rd)))return false;
+ if(rd!=V2Size)return true;
+ // v2 stored progression separately. New saves include it in the checked slot.
+ struct LegacyEndgame {
+  int worldTier,towerFloor,bestTowerFloor,bossRushIdx,bossRushTicks,bestRushTicks,totalKills,hexaLv,transcendLv,achievements;
+ };
  std::wstring egPath = baseDir + L"\\endgame.bin";
  FILE* efp = _wfopen(egPath.c_str(), L"rb");
  if(efp){
-  Endgame et{};
-  if(fread(&et, 1, sizeof(Endgame), efp) == sizeof(Endgame)){
+  LegacyEndgame et{};
+  if(fread(&et, 1, sizeof(LegacyEndgame), efp) == sizeof(LegacyEndgame)){
    eg.worldTier = clamp(et.worldTier, 0, 3);
    eg.bestTowerFloor = clamp(et.bestTowerFloor, 0, 100);
    eg.bestRushTicks = max(0, et.bestRushTicks);
-   eg.totalKills = max(0, et.totalKills);
+   eg.totalKills = clamp(et.totalKills, 0, 1000000000);
    eg.hexaLv = clamp(et.hexaLv, 1, 30);
    eg.transcendLv = clamp(et.transcendLv, 0, 99);
-   eg.achievements = et.achievements;
+   syncAchievements();
   }
   fclose(efp);
  }
- return restore(1, sizeof(Save)) != 0;
+ return true;
 }
 
 void checkSaveExists(){
@@ -1133,7 +1136,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp){
     native::bgmToastTimer = 180;
    }
    else if(wp == 'H'){
-    int cost = 300 + eg.hexaLv * 220;
+    int cost = hexaCost();
     int lv = upgradeHexa();
     if(lv > 0) native::bgmToastText = L"6차 헥사 코어 강화 성공! Lv." + std::to_wstring(lv) + L" (오리진 " + std::to_wstring(min(18, 12 + lv / 5)) + L"타)";
     else if(lv == -1) native::bgmToastText = L"6차 헥사 코어 최대 레벨 (Lv.30) 달성!";
@@ -1141,7 +1144,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp){
     native::bgmToastTimer = 170;
    }
    else if(wp == 'P'){
-    int cost = 600 + eg.transcendLv * 450;
+    int cost = awakenCost();
     int lv = transcendAwaken();
     if(lv > 0) native::bgmToastText = L"초월 각성 Lv." + std::to_wstring(lv) + L" 돌파! (공격력+" + std::to_wstring(lv * 8) + L"% · HP+" + std::to_wstring(lv * 10) + L"%)";
     else if(lv == -1) native::bgmToastText = L"초월 각성 최대치 (Lv.99) 달성!";

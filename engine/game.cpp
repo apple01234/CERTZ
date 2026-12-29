@@ -50,12 +50,17 @@ int countBits(int v){return __builtin_popcount((unsigned)v);}
 int pct(int a,int percent){return a*percent/100;}
 void decay(int& n){if(n>0)--n;}
 struct Progress {int visited,done,mask,flower;};
+// Only permanent progress belongs in a checkpoint. Active runs never replace the story room.
+struct Records {
+ int worldTier=0,bestTowerFloor=0,bestRushTicks=0,totalKills=0,hexaLv=1,transcendLv=0;
+};
 struct Save {
  int version,room,level,gold,job,choice,hp,mp,pots[4],equipped[3],owned[Items],relics,x,y,finished;
  int pending,mode,line,npc;
  Progress flags[N];
  // v1 ended here with its checksum. Pet 0 means solo, 1..Pets are catalog entries.
  int pet,adopted,loot[N][8];
+ Records records;
  unsigned checksum;
 };
 Save file{},s{},beforeTraining{};
@@ -78,18 +83,14 @@ struct Field {
 } f{};
 int dirty=0,redraw=1,clockTick=0,notice=0,motionEnabled=1;
 cfg::EngineTuning tuning{};
-struct Endgame {
- int worldTier = 0;      // 0=일반, 1=베테랑, 2=마스터, 3=초월자
- int towerFloor = 0;     // 0=스토리, 1..100=무한의 탑
- int bestTowerFloor = 0;
- int bossRushIdx = -1;   // -1=비활성, 0..13=14연전 보스러시
- int bossRushTicks = 0;
- int bestRushTicks = 0;
- int totalKills = 0;
- int hexaLv = 1;         // 6차 헥사 코어 Lv.1..30 ([H] 강화)
- int transcendLv = 0;    // 초월 각성 Lv.0..99 ([P] 각성)
- int achievements = 0;   // 8종 엔드게임 업적 비트마스크
+struct Endgame : Records {
+ int towerFloor=0,bossRushIdx=-1,bossRushTicks=0,achievements=0,prize=0;
 } eg{};
+bool challenge(){return eg.towerFloor>0||eg.bossRushIdx>=0;}
+void resetRun(){
+ eg.towerFloor=eg.bossRushTicks=eg.prize=0;
+ eg.bossRushIdx=-1;
+}
 void syncAchievements(){
  if(eg.totalKills>=100)eg.achievements|=1;
  if(eg.totalKills>=500)eg.achievements|=2;
@@ -285,11 +286,13 @@ void startTransition(int area,bool reverse=false,bool restore=false,int training
  redraw=1;hints();markDirty();
 }
 void returnFromTraining(int area){
+ resetRun();
  s=beforeTraining;
  startTransition(area,false,area==s.room);
 }
 API(begin) void begin(int cls){
-  s={};s.version=2;s.level=1;s.gold=300;s.job=cls>=0&&cls<Jobs&&jobs[cls].tier==1?cls:0;
+ eg={};
+ s={};s.version=3;s.level=1;s.gold=300;s.job=cls>=0&&cls<Jobs&&jobs[cls].tier==1?cls:0;
  s.equipped[1]=14;s.equipped[2]=-1;s.owned[0]=s.owned[14]=1;s.pots[0]=4;s.pots[2]=3;
  s.hp=maxHP();s.mp=maxMP();startTransition(0);show(Prologue);
 }
@@ -303,33 +306,38 @@ void follow(){
  else if(s.pending)show(Draft);
  else show(Play);
 }
+void towerStage(int floor){
+ constexpr int floors[]={13,29,54,86};
+ eg.towerFloor=floor;
+ int room=floor%5==0?bossRoomAt((floor/5-1)%14):floors[(floor-1)%4];
+ startTransition(room,false,false,100+floor);
+}
+void rushStage(int index){
+ eg.bossRushIdx=index;
+ startTransition(bossRoomAt(index),false,false,200+index);
+}
 void complete(){
- if(eg.towerFloor>0){
-  eg.bestTowerFloor=max(eg.bestTowerFloor,eg.towerFloor);
-  earn(reward(80+eg.towerFloor*35));
-  s.level=min(220,s.level+(eg.towerFloor%5==0?2:1));
-  s.hp=min(maxHP(),s.hp+maxHP()/2);s.mp=maxMP();
-  sound(6);
-  if(eg.towerFloor>=100){eg.towerFloor=0;show(Victory);return;}
-  int nextF=eg.towerFloor+1;
-  eg.towerFloor=nextF;
-  int nextArea=(nextF%5==0)?bossRoomAt((nextF/5-1)%14):((nextF%4==1)?7:(nextF%4==2)?30:(nextF%4==3)?59:13);
-  startTransition(nextArea,false,false,100+nextF);
-  return;
- }
- if(eg.bossRushIdx>=0){
-  earn(reward(250+eg.bossRushIdx*80));
-  s.hp=min(maxHP(),s.hp+maxHP()/2);s.mp=maxMP();
-  sound(6);
-  if(eg.bossRushIdx>=13){
-   if(!eg.bestRushTicks||eg.bossRushTicks<eg.bestRushTicks)eg.bestRushTicks=eg.bossRushTicks;
-   eg.bossRushIdx=-1;show(Victory);return;
+ if(f.training){
+  if(s.mode!=Play)return;
+  if(challenge()){
+   int gold=s.gold;
+   if(eg.towerFloor){
+    eg.bestTowerFloor=max(eg.bestTowerFloor,eg.towerFloor);
+    earn(reward(80+eg.towerFloor*35));
+    s.level=min(220,s.level+(eg.towerFloor%5==0?2:1));
+   }else{
+    earn(reward(250+eg.bossRushIdx*80));
+    if(eg.bossRushIdx==13&&(!eg.bestRushTicks||eg.bossRushTicks<eg.bestRushTicks))
+     eg.bestRushTicks=eg.bossRushTicks;
+   }
+   eg.prize=s.gold-gold;
+   // Bank each clear immediately, even if the player closes the result or loses the next round.
+   beforeTraining.gold=s.gold;beforeTraining.level=s.level;
+   s.hp=min(maxHP(),s.hp+maxHP()/2);s.mp=maxMP();
+   syncAchievements();markDirty();
   }
-  eg.bossRushIdx++;
-  startTransition(bossRoomAt(eg.bossRushIdx),false,false,200+eg.bossRushIdx);
-  return;
+  show(Victory);sound(6);return;
  }
- if(f.training){show(Victory);sound(6);return;}
  if(flag().done)return;
  flag().done=1;
  earn(reward(map().reward));s.level=min(220,s.level+(map().boss>=0?3:1));
@@ -397,9 +405,14 @@ API(advance) void advance(int option){
   show(Play);break;
  case Story:if(option<0||++s.line>=map().after)follow();break;
  case Draft:{int i=offer(option);if(i>=0||option==-1){if(i>=0)s.relics|=1<<i;s.pending=0;show(Play);s.hp=maxHP();}break;}
- case Defeat:s.hp=maxHP();s.mp=maxMP();startTransition(f.area,false,false,f.training);break;
+ case Defeat:if(option<0&&f.training){returnFromTraining(s.room);break;}
+  s.hp=maxHP();s.mp=maxMP();startTransition(f.area,false,false,f.training);break;
  case Side:if(option==0)startTransition(Snow);else show(Play);break;
- case Victory:returnFromTraining(s.room);break;
+ case Victory:
+  if(option>=0&&eg.towerFloor&&eg.towerFloor<100)towerStage(eg.towerFloor+1);
+  else if(option>=0&&eg.bossRushIdx>=0&&eg.bossRushIdx<13)rushStage(eg.bossRushIdx+1);
+  else returnFromTraining(s.room);
+  break;
  default:show(Play);break;
  }
  hints();markDirty();
@@ -416,51 +429,46 @@ API(train) int train(int id){
  startTransition(arena[id],false,false,id+1);return 1;
 }
 API(setWorldTier) int setWorldTier(int t){
- eg.worldTier=clamp(t,0,3);return eg.worldTier;
+ if(s.mode!=Play||f.training)return eg.worldTier;
+ // Do not let players increase the payout after fighting an easier enemy.
+ for(const auto& a:f.mobs)if(a.hp)return eg.worldTier;
+ eg.worldTier=clamp(t,0,3);markDirty();return eg.worldTier;
 }
+int hexaCost(){return 300+eg.hexaLv*220;}
+int awakenCost(){return 600+eg.transcendLv*450;}
 API(upgradeHexa) int upgradeHexa(){
+ if(s.mode!=Play||f.training)return 0;
  if(eg.hexaLv>=30)return -1;
- int cost=300+eg.hexaLv*220;
+ int cost=hexaCost();
  if(s.gold<cost)return 0;
  s.gold-=cost;eg.hexaLv++;syncAchievements();sound(3);markDirty();
  return eg.hexaLv;
 }
 API(transcendAwaken) int transcendAwaken(){
+ if(s.mode!=Play||f.training)return 0;
  if(eg.transcendLv>=99)return -1;
- int cost=600+eg.transcendLv*450;
+ int cost=awakenCost();
  if(s.gold<cost)return 0;
  s.gold-=cost;eg.transcendLv++;s.hp=maxHP();s.mp=maxMP();syncAchievements();sound(6);markDirty();
  return eg.transcendLv;
 }
+void startRun(){
+ beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;
+ s.hp=maxHP();s.mp=maxMP();
+}
 API(enterTower) int enterTower(int startFloor){
  if(s.mode!=Play)return 0;
- if(eg.towerFloor>0){
-  int gainedLv=s.level, gainedGold=s.gold;
-  eg.towerFloor=0;eg.bossRushIdx=-1;
-  s=beforeTraining;s.level=max(s.level,gainedLv);s.gold=max(s.gold,gainedGold);
-  s.hp=maxHP();s.mp=maxMP();
-  startTransition(s.room,false,true,0);
-  return 0;
- }
- if(!f.training){beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;}
- eg.bossRushIdx=-1;
- eg.towerFloor=clamp(startFloor,1,100);
- int area=(eg.towerFloor%5==0)?bossRoomAt((eg.towerFloor/5-1)%14):7;
- startTransition(area,false,false,100+eg.towerFloor);
+ if(eg.towerFloor){returnFromTraining(s.room);return 0;}
+ if(f.training)return 0;
+ startRun();
+ towerStage(clamp(startFloor,1,min(100,eg.bestTowerFloor+1)));
  return eg.towerFloor;
 }
 API(startBossRush) int startBossRush(){
  if(s.mode!=Play)return 0;
- if(eg.bossRushIdx>=0){
-  int gainedGold=s.gold;
-  eg.bossRushIdx=-1;eg.towerFloor=0;
-  s=beforeTraining;s.gold=max(s.gold,gainedGold);s.hp=maxHP();s.mp=maxMP();
-  startTransition(s.room,false,true,0);
-  return 0;
- }
- if(!f.training){beforeTraining=s;beforeTraining.x=f.p.x;beforeTraining.y=f.p.y;}
- eg.towerFloor=0;eg.bossRushIdx=0;eg.bossRushTicks=0;
- startTransition(bossRoomAt(0),false,false,200);
+ if(eg.bossRushIdx>=0){returnFromTraining(s.room);return 0;}
+ if(f.training)return 0;
+ startRun();rushStage(0);
  return 1;
 }
 API(learn) int learn(int i){

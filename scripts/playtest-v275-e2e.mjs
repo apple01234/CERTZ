@@ -76,6 +76,36 @@ try {
     results.oathTouch = await page.locator('#hud #name:visible').innerText();
     assert.match(results.oathTouch, /해적/);
     assert.match(await page.locator('#hud #place:visible').innerText(), /연합 거점/);
+    // Touch entry, combat focus, early return, then a fresh boss rush in landscape.
+    const tap = action => page.locator(`#oath [data-action="${action}"]:visible`).tap();
+    await tap('pause');
+    await tap('bag');
+    await tap('tab:무기');
+    assert.match(await page.locator('.inventory').innerText(), /교체 시/);
+    await tap('tab:물약');
+    await tap('buy:34');
+    assert.match(await page.locator('.inventory').innerText(), /HP 물약 × 5/);
+    await tap('back');
+    await tap('challenge');
+    await tap('tower:1');
+    assert.match(await page.locator('#place:visible').innerText(), /무한의 탑 · 1층/);
+    await tap('use');
+    await page.locator('#touch .sequence').filter({ hasText: '강화' }).waitFor();
+    await tap('pause');
+    await tap('train');
+    assert.match(await page.locator('#place:visible').innerText(), /연합 거점/);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await tap('pause');
+    await tap('challenge');
+    await tap('rush');
+    await page.locator('.boss:visible').waitFor();
+    results.rush = await page.locator('#place').innerText();
+    assert.match(results.rush, /보스 러시 · 1\/14/);
+    const [status, boss] = await Promise.all(['.status', '.boss'].map(sel => page.locator('#hud '+sel).boundingBox()));
+    assert.ok(status.x + status.width <= boss.x || status.y + status.height <= boss.y);
+    await tap('pause');
+    await tap('train');
+    assert.match(await page.locator('#place:visible').innerText(), /연합 거점/);
     assert.deepEqual(errors, []);
     await page.close();
   }

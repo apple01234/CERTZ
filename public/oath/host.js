@@ -15,8 +15,10 @@ const portraits={'연합 안내인':'union_guide','레지스터':'register','기
 const paintedFaces=new Set(['haru','lilac','riel','lucy','cartel','ari','feron','scarlet','littlestar','jade','kayen','rian','aden','elbert']);
 const portrait=face=>paintedFaces.has(face)?`/assets/npcportrait/npc_${face}.png`:`/assets/cutscene-cast/portraits/${face}.png`;
 const draftNames=['신념 · 공격력 +8%','자유 · 회피 대기 시간 감소','수호 · 체력 +25'];
+const interaction=['조사','이동','이전','대화','조사','꽃 수집','책 읽기'];
 const labels=['','다음 구역','이전 구역','대화','조사','기억의 꽃','스노리카의 책','전투'];
 const patterns=['돌진','사념체 소환','그림자 분신','마법진','연속 사격','촉수 강타','먹물 범람','충격파','저주 지대','반격','점멸 참격','혈인','잠식','광선','공간 도약','장미의 핵','지진','보호막','분신 소환','결정 폭발','강타','밀어내기','빙결 고리'];
+const reactions=['옆으로 회피','소환수 주의','분신 주의','마법진 밖으로','옆으로 회피','옆으로 회피','범위 밖으로','고리 안으로','범위 밖으로','반격 주의','거리 벌리기','거리 벌리기','범위 밖으로','옆으로 회피','거리 벌리기','범위 밖으로','범위 밖으로','방어 강화','분신 주의','범위 밖으로','거리 벌리기','고리 안으로','고리 안으로'];
 const hints=['','의뢰 완료','먼저 이곳의 목표를 마쳐 주세요.','표시된 대상 가까이에서 조사해요.','저스트 회피 · 반격!','혈액 폭발','연쇄 뇌관','과부하','마나가 부족해요. 기본 공격으로 회복하세요.'];
 const control=()=>matchMedia('(pointer:coarse)').matches||innerWidth<740;
 function toast(text){clearTimeout(timer);$('toast').textContent=text;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,2000)}
@@ -49,14 +51,14 @@ function valid(record,apply=0){
  try{
   if(!record?.data)return false;
   const raw=Uint8Array.from(atob(record.data),c=>c.charCodeAt(0));
-  if(raw.length!==e.bytes()&&raw.length!==e.legacyBytes())return false;
+  if(raw.length!==e.bytes()&&raw.length!==e.legacyBytes()&&raw.length!==e.v2Bytes())return false;
   const dest=e.snapshot();new Uint8Array(e.memory.buffer,dest,raw.length).set(raw);
   return !!e.restore(apply,raw.length);
  }catch{return false}
 }
 const packed=ptr=>btoa(String.fromCharCode(...new Uint8Array(e.memory.buffer,ptr,e.bytes())));
 function save(force=false){
- if(!active||loading||r(14)||r(0)===7||(!force&&dirty===r(19)))return;
+ if(!active||loading||(r(14)&&!r(73)&&!r(74))||r(0)===7||(!force&&dirty===r(19)))return;
  const ptr=e.snapshot(),data=packed(ptr);
  const state={data,room:r(1),level:r(2),time:Date.now()};
  const prior=get(SLOT);
@@ -67,13 +69,17 @@ function save(force=false){
    localStorage.setItem(SLOT,JSON.stringify(state));
   }
   dirty=r(19);
- }catch{dirty=r(19);toast('저장 공간이 부족해요. 공간을 확보한 뒤 다시 저장해 주세요.');return false}
+ }catch{dirty=r(19);root.dataset.unsaved='true';return false}
+ delete root.dataset.unsaved;
  return true;
 }
 function available(){
  oldSave=get('sertz_save_v2');
- const has=valid(get(SLOT))||valid(get(BACK));
- const next=menu.querySelector('[data-action="continue"]');next.disabled=!(has||oldSave?.lv);select(has?next:menu.querySelector('nav button'));
+ const latest=get(SLOT),previous=get(BACK);
+ const record=valid(latest)?latest:valid(previous)?previous:null;
+ const summary=menu.querySelector('.save-note');
+ if(summary)summary.textContent=record?`Lv.${Number(record.level)} · ${w.stages[record.room]?.name||'저장 지점'}`:'';
+ const next=menu.querySelector('[data-action="continue"]');next.disabled=!(record||oldSave?.lv);select(record?next:menu.querySelector('nav button'));
 }
 function records(){
  const list=[SLOT,BACK].map((k,i)=>{
@@ -119,7 +125,7 @@ function dialogue(line,id='talk'){
 }
 function credits(ending=false){
  const lines=['내가 돌려줄 수 있었던 건, 펜던트만이 아니었다.','도망쳐도 괜찮아. 다시 걸어갈 수 있다면.','오늘은 나도 누군가를 살리는 사람이었다.'];
- panel(ending?'ending':'credits',ending?'기억의 서약 · 끝':'제작진',`<div class="credits"><h3>SERTZ</h3>${ending?`<p>“${lines[r(5)-1]||lines[2]}”</p><p>리안과 함께 그림 앞을 떠났다.<br>지도의 빈칸은 우리의 다음 기억을 기다린다.</p>`:''}<p>기획 · 이야기 · 캐릭터<br><b>apple01234 / CERTZ</b></p>
+ panel(ending?'ending':'credits',ending?'기억의 서약 · 끝':'제작진',`<div class="credits"><h3>SERTZ</h3>${ending?`<p>“${lines[r(5)-1]||lines[2]}”</p><p>리안과 함께 그림 앞을 떠났다.<br>지도의 빈칸은 우리의 다음 기억을 기다린다.</p>${journey()}`:''}<p>기획 · 이야기 · 캐릭터<br><b>apple01234 / CERTZ</b></p>
   <p>음악　절벽 위의 별과 아홉 가지 변주<br>서체　Galmuri · 이민서<br>시작 화면 서체　나눔명조<br>지형　ArMM1998 · 전투 효과　PixelFX<br>차원문　varkalandar · CC BY 4.0</p>
   <a href="/oath/art/CREDITS.txt" target="_blank" rel="noopener">그림 출처</a> · <a href="/oath/art/pixelfx-LICENSE.txt" target="_blank" rel="noopener">효과 이용 조건</a><br>
   <a href="/oath/art/Galmuri-OFL.txt" target="_blank" rel="noopener">Galmuri 이용 조건</a> · <a href="/oath/art/NanumMyeongjo-OFL.txt" target="_blank" rel="noopener">나눔명조 이용 조건</a></div>${btn(ending?'advance':'back',ending?'네오시티로 돌아가기':'시작 화면으로')}`,null);
@@ -136,10 +142,13 @@ function sync(){
  case 4:{const a=s.villageNpcs[r(11)];dialogue({speaker:a.name,text:a.lines.map(l=>l.text).join(' ')});break;}
  case 5:dialogue(s.after[r(10)]);break;
  case 6:panel('draft','유물 선택',`<p>여정에 동행할 유물을 하나 골라요.</p>`+[0,1,2].map(k=>w.relics[r(25,k)]?btn('answer:'+k,relicDetail(w.relics[r(25,k)])):'').join('')+btn('skip','받지 않기'),null,true);break;
- case 7:panel('dead','쓰러졌어요',`<p>${s.name}에서 체력과 마나를 회복하고 다시 도전해요.</p>${btn('advance','저장 지점에서 재도전')}${btn('title','시작 화면으로')}`,null);break;
+ case 7:if(r(14)){
+  panel('dead','다시 도전할까요?',`<h3>${runName()}</h3><p>체력과 마나를 회복하고 이번 전투부터 다시 시작해요.</p>${btn('advance','재도전')}${btn('skip','모험으로 돌아가기')}`,null);break;
+ }
+ panel('dead','쓰러졌어요',`<p>${s.name}에서 체력과 마나를 회복하고 다시 도전해요.</p>${btn('advance','저장 지점에서 재도전')}${btn('town','마을로 귀환')}${btn('title','시작 화면으로')}`,null);break;
  case 8:credits(true);break;
  case 9:panel('book','천문대의 오래된 책',`<p>눈 덮인 왕국의 풍경이 책장 사이로 번져요. 마지막 장을 지나면 이곳으로 돌아와요.</p>${btn('advance','스노리카로 들어가기')}${btn('skip','책 덮기')}`,null);break;
- case 10:panel('victory','수련 완료',`<p>원정을 마쳤어요. 이야기 진행은 수련 전과 같아요.</p>${btn('advance','모험으로 돌아가기')}`,null);break;
+ case 10:if(r(73)||r(74)){result();break}panel('victory','수련 완료',`<p>원정을 마쳤어요. 이야기 진행은 수련 전과 같아요.</p>${btn('advance','모험으로 돌아가기')}`,null);break;
   case 11:bloom();break;
  }
 }
@@ -157,9 +166,90 @@ function journal(){
   <h3>유물　${list.length} / 12</h3>${list.map(a=>`<p>${relicDetail(a)}</p>`).join('')||'<p>수련을 마치거나 보스를 쓰러뜨리면 선택할 수 있어요.</p>'}
   <h3>${scene().name}</h3>${lines.map(l=>`<p>${l.speaker}　${recall(l.text)}</p>`).join('')}`);
 }
+const tiers=['일반','베테랑','마스터','초월자'];
+// Small line icons keep the same weight on both the phone and keyboard menus.
+const glyphs={
+ weapon:'M21 3l-1 6-10 9-4-4L16 4z M4 12l8 8M7 17l-4 4',
+ armor:'M8 3l-6 3 2 6 3-1-1 10h12l-1-10 3 1 2-6-6-3a4 4 0 0 1-8 0z M7 15h10',
+ accessory:'M9 3h6l2 3-5 5-5-5z M8 8a7 7 0 1 0 8 0',
+ map:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17',
+ bag:'M5 8h14l2 13H3z M8 8V6a4 4 0 0 1 8 0v2 M4 12h16M11 12v3h2v-3',
+ journal:'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4Q16 3 12 6v15M6 9h2M6 13h2',
+ pets:'M7 20c-3 0-4-3-2-5l4-4q3-3 6 0l4 4c2 2 1 5-2 5l-5-1z M3 8v2M9 3v3M15 3v3M21 8v2',
+ job:'M4 12l8-9 8 9h-5v8H9v-8z M4 18v3M20 18v3',
+ train:'M2 3l5 1 13 15-2 2L4 8z M14 20l6-6 M15 8l3-4 4-1-1 5-4 4 M10 16l-5 5-2-2 5-5 M3 14l6 6',
+ town:'M2 11l10-9 10 9M5 9v12h14V9M10 21v-7h4v7',
+ rest:'M3 5v16M3 17h18v4M21 17v-4a3 3 0 0 0-3-3h-6v7M6 13h3v-3H6z',
+ settings:'M4 6h4m4 0h8M4 12h10m4 0h2M4 18h4m4 0h8M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z',
+ challenge:'M12 2l3 6 6 2-5 5 1 7-5-3-5 3 1-7-5-5 6-2z',
+ growth:'M3 9l5-6h8l5 6-9 13z M3 9h18M12 22L9 9l3-6 3 6-3 13',
+ awards:'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2q0 8 6 7M18 5h4q0 8-6 7M12 15v6M7 21h10',
+};
+const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${glyphs[name]}"/></svg>`;
+const elapsedTime=ticks=>`${Math.floor(ticks/3600)}:${String(Math.floor(ticks/60)%60).padStart(2,'0')}.${Math.floor(ticks%60/6)}`;
+const runName=()=>r(73)?`무한의 탑 · ${r(73)}층`:r(74)?`보스 러시 · ${r(74)}/14`:w.trainingRegions[r(14)-1]?.name;
+function journey(){
+ let done=0;
+ for(let i=0;i<w.stages.length;i++)if(r(32,i)&2)done++;
+ return `<div class="journey"><span>의뢰 ${done}/${w.stages.length}</span><span>${flower} ${r(55)}</span><span>유물 ${count(r(12))}/12</span></div>`;
+}
 function pause(){
  const village=scene().isVillage;
-  panel('pause','모험 메뉴',`<p>Lv.${r(2)} 하루 · ${cls().name}　${money(r(3))}</p><div class="grid2">${btn('play','계속하기')}${btn('map','세계 지도')}${btn('bag',village?'가방 · 상점':'가방')}${btn('journal','기억 일지')}${btn('pets','동행 수첩')}${btn('job','전직')}${btn('train',r(14)?'수련 중단':'수련 원정')}${village?btn('rest','여관에서 휴식'):btn('town','마을로 귀환')}${btn('settings','환경 설정')}${btn('help','조작 안내')}${btn('title','저장 후 나가기')}</div><small>저장한 모험은 이 브라우저에서 이어 할 수 있어요.</small>`);
+ const links=[
+  ['map','세계 지도'],['bag',village?'가방 · 상점':'가방'],
+  ['journal','기억 일지'],['pets','동행 수첩'],
+  ['job','전직'],r(14)?['awards','업적']:['train','수련 원정'],
+  village?['rest','여관 휴식']:['town','마을 귀환'],['settings','환경 설정']
+ ];
+ panel('pause','모험 메뉴',`<div class="adventure">
+  <div class="hero-card" style="--portrait:url('/oath/art/class-${cls().family}.webp')">
+   <div><small>Lv.${r(2)}　${cls().name}</small><h3>하루</h3><b>${money(r(3))}</b></div>
+   <div class="chapter"><b>${runName()||scene().name}</b>${journey()}</div>
+  </div>
+  <div class="commands">
+   ${btn('play','계속하기','class="resume"')}
+   ${r(14)?btn('train','원정 귀환'):btn('challenge',`${icon('challenge')}도전과 성장 <span>›</span>`,'class="to-challenge"')}
+   ${links.map(([action,label])=>btn(action,icon(action)+label)).join('')}
+   ${btn('help','조작 안내')}${btn('title','저장 후 나가기')}
+  </div>
+ </div>`,'back',true);
+}
+function challengeMenu(){
+ const next=Math.min(100,r(67)+1);
+ panel('challenge','도전과 성장',`<div class="trials">
+  ${btn('tower:'+next,`<b>무한의 탑</b><small>최고 ${r(67)}층 / 100층</small><span>5층마다 보스 · 레벨과 골드 획득</span><strong>${next}층 도전　›</strong>`,'class="tower"')}
+  ${btn('rush',`<b>보스 러시</b><small>최단 시간　${r(68)?elapsedTime(r(68)):'기록 없음'}</small><span>보스 14연전 · 전투 시간 측정</span><strong>연전 시작　›</strong>`,'class="rush"')}
+ </div>
+ <div class="trial-links">${btn('growth',icon('growth')+'강화 · 난이도')}${btn('awards',icon('awards')+`업적　${count(r(72))}/8`)}</div>
+ <small>승리 보상은 자동 저장돼요. 귀환하면 본편을 이어가고 러시는 처음부터 시작해요.</small>`,'back',true);
+}
+function growth(focus){
+ const enhance=(id,name,lv,max,cost,desc)=>btn('enhance:'+id,`<span><b>${name}　Lv.${lv}</b><small>${desc}</small></span><strong>${lv===max?'최고 단계':money(cost)}</strong>`,lv===max||cost>r(3)?'disabled':'');
+ panel('growth','강화 · 난이도',`<div class="growth">
+  <div class="folio"><b>보유 골드</b><span>${money(r(3))}</span></div>
+  ${enhance('hexa','헥사 코어',r(70),30,r(80),'필살기 피해 +12%')}
+  ${enhance('awaken','초월 각성',r(71),99,r(81),'체력 +10% · 공격 +8% · 치명타 +2%')}
+  <h3>월드 난이도 · ${tiers[r(66)]}</h3>
+  <div class="tabs">${tiers.map((name,i)=>btn('tier:'+i,name,`aria-pressed="${i===r(66)}"`)).join('')}</div>
+  <small>적 체력 ${r(77)}% · 공격 ${r(78)}% · 골드 ${r(79)}%</small>
+  <small>적이 없는 곳에서 난이도를 변경할 수 있어요.</small>
+ </div>${btn('challenge','도전 목록으로')}`,'challenge');
+ if(focus)select(overlay.querySelector(`[data-action="${focus}"]:enabled`)||overlay.querySelector('[aria-pressed=true]'),true);
+}
+function awards(){
+ const goals=[['적 100명 처치',r(69),100],['적 500명 처치',r(69),500],
+  ['탑 10층 돌파',r(67),10],['탑 50층 돌파',r(67),50],['탑 100층 돌파',r(67),100],
+  ['보스 러시 완주',+!!r(68),1],['헥사 코어 10단계',r(70),10],['초월 각성 5단계',r(71),5]];
+ panel('awards',`업적　${count(r(72))} / 8`,`<ul class="awards">${goals.map(([label,n,total],i)=>
+  `<li>${label}${r(72)&1<<i?'<b>✓ 달성</b>':`<span>${n} / ${total}</span>`}</li>`).join('')}</ul>${r(14)?btn('pause','모험 메뉴로'):btn('challenge','도전 목록으로')}`,r(14)?'pause':'challenge');
+}
+function result(){
+ const more=r(73)?r(73)<100:r(74)<14;
+ panel('victory',more?'전투 승리':'도전 완수',`<div class="prize">
+  ${icon('awards')}<h3>${runName()}</h3>
+  <b>+${money(r(76))}</b>
+  <p>${r(73)?`Lv.${r(2)} 하루 · 최고 ${r(67)}층`:`전투 시간　${elapsedTime(r(75))}`}</p>
+ </div>${more?btn('advance',r(73)?`${r(73)+1}층으로`:'다음 보스에 도전'):''}${btn('skip','모험으로 돌아가기')}`,null);
 }
 function bloom(){
  const n=r(55),id=w.pets.findIndex((p,k)=>p.flowers===n&&!r(62,k+1))+1;
@@ -181,22 +271,49 @@ function mapMenu(filter=0,region=-1,local=false,focus=''){
  if(local)drawMap($('map-floor'),r,true);
  select(overlay.querySelector(focus?`[data-action="${focus}"]`:'.chart-actions button'),!!focus);
 }
-function bag(){
+const gearSlots=['weapon','armor','accessory'];
+const attributes=[['atk','공격'],['def','방어'],['hp','체력'],['crit','치명타']];
+function gearDetails(item,worn){
+ const spec=[],changes=[];
+ for(const [key,label] of attributes){
+  const unit=key==='crit'?'%':'';
+  if(item[key])spec.push(label+' +'+item[key]+unit);
+  const change=item[key]-(worn?.[key]||0);
+  if(change)changes.push(`<em class="${change>0?'gain':'loss'}">${label} ${change>0?'+':''}${change}${unit}</em>`);
+ }
+ return `<small>Lv.${item.reqLevel} · ${spec.join(' · ')||'기본 장비'}</small>`+
+  (changes.length?`<small class="compare">교체 시　${changes.join('　')}</small>`:'');
+}
+function bag(focus=''){
  const village=scene().isVillage;
- const pots=w.consumables.map((g,i)=>`<div class="row"><span>${g.name} × ${r(28,i)}<small>${g.healHp||g.healMp} 회복</small></span>${btn('drink:'+i,'사용',r(28,i)?'':'disabled')}${village?btn('buy:'+(34+i),money(g.price),r(3)<g.price?'disabled':''):''}</div>`).join('');
+ const pots=w.consumables.map((g,i)=>{
+  const full=i<2?r(6)>=r(7):r(8)>=r(9);
+  const stock=r(28,i);
+  const use=btn('drink:'+i,'사용',stock&&!full?'':'disabled');
+  const buy=village?btn('buy:'+(w.equipment.length+i),money(g.price),r(3)<g.price||stock>=999?'disabled':''):'';
+  return `<div class="row"><img alt="" src="/assets/item_potion_${i<2?'hp':'mp'}.png"><span>${g.name} × ${stock}<small>${g.healHp||g.healMp} 회복</small></span>${use}${buy}</div>`;
+ }).join('');
  const kinds={weapon:'무기',armor:'방어구',accessory:'장신구'};
  const items=w.equipment.map((g,i)=>{
-  const owned=r(26,i),wear=[0,1,2].some(k=>r(27,k)===i);
+  const owned=r(26,i);
   if((!village&&!owned)||(selectedTab!=='모두'&&selectedTab!==kinds[g.kind]))return '';
-  return `<div class="row"><span>${g.name}<small>Lv.${g.reqLevel} · ${g.atk?'공격 +'+g.atk:g.def?'방어 +'+g.def:g.hp?'체력 +'+g.hp:g.crit?'치명타 +'+g.crit+'%':'기본 장비'}</small></span>${btn('buy:'+i,wear?'장착 중':owned?'장착':money(g.price),wear||g.reqLevel>r(2)||(!owned&&r(3)<g.price)?'disabled':'')}</div>`;
+  const current=r(27,gearSlots.indexOf(g.kind)),wear=current===i;
+  const locked=wear||g.reqLevel>r(2)||(!owned&&r(3)<g.price);
+  const buy=btn('buy:'+i,wear?'장착 중':owned?'장착':money(g.price),locked?'disabled':'');
+  return `<div class="row ${wear?'equipped':''}">${icon(g.kind)}<span>${g.name}${gearDetails(g,w.equipment[current])}</span>${buy}</div>`;
  }).join('');
- panel('bag',`${village?'가방 · 상점':'가방'}　${money(r(3))}`,`<small>HP ${r(6)}/${r(7)}　MP ${r(8)}/${r(9)}　${village?'구입 즉시 장착해요.':'마을에서 구입할 수 있어요.'}</small><div class="tabs">${['모두','물약',...Object.values(kinds)].map(t=>btn('tab:'+t,t,t===selectedTab?'aria-pressed="true"':'')).join('')}</div>${['모두','물약'].includes(selectedTab)?pots:''}${items||(!['모두','물약'].includes(selectedTab)?'<p>보유한 장비가 없어요.</p>':'')}`, 'back',true);
+ const tabs=['모두','물약',...Object.values(kinds)].map(t=>btn('tab:'+t,t,`aria-pressed="${t===selectedTab}"`)).join('');
+ panel('bag',`${village?'가방 · 상점':'가방'}　${money(r(3))}`,`<div class="inventory">
+  <small>HP ${r(6)}/${r(7)}　MP ${r(8)}/${r(9)}　${village?'구입 즉시 장착해요.':'마을에서 구입할 수 있어요.'}</small>
+  <div class="tabs">${tabs}</div>${['모두','물약'].includes(selectedTab)?pots:''}${items||(!['모두','물약'].includes(selectedTab)?'<p>보유한 장비가 없어요.</p>':'')}
+ </div>`, 'back',true);
+ if(focus)select(overlay.querySelector(`[data-action="${focus}"]:enabled`)||overlay.querySelector('[aria-pressed=true]'));
 }
 function jobs(){
  const paths=w.classes.map((j,i)=>j.parent===cls().key?btn('learn:'+i,`${j.name}　Lv.${j.reqLevel}<small>${j.desc}<br>${j.skills[1]}</small>`,scene().isVillage&&j.reqLevel<=r(2)?'':'disabled'):'').join('');
  panel('jobs','전직',`<p>현재 Lv.${r(2)} · ${cls().name}</p><small>${!paths?'이 계열의 마지막 직업이에요.':scene().isVillage?'직업을 선택하면 이 계열로 성장해요.':'마을로 돌아가면 전직할 수 있어요.'}</small>${paths}`);
 }
-function help(){panel('help','조작 안내',`<p>방향키　이동<br>Space / Enter　대화 · 조사 · 출구<br>Z　기본 공격 · 연속 입력으로 3단 연격<br>X　회피 · 공격 직전 회피하면 반격 강화<br>A / S / D　직업 기술 3종<br>Q / W　체력 · 마나 물약<br>Esc　모험 메뉴　 M　지도　 I　가방<br>P　동행 수첩</p><p>금빛 화살표는 다음 목표예요. 지도에서 꽃길 안내를 켜고 하늘색 점선을 따라가 보세요. 기억의 꽃을 조사하면 체력과 마나가 회복되고, 모은 꽃의 수에 따라 펫이 찾아와요.</p><p>쓰러진 적이 남긴 골드는 다가가면 주워요. 펫과 동행하면 자동으로 줍는 범위가 넓어져요. 대공립천문대의 분홍색 책에서 스노리카로 들어갈 수 있어요.</p>${btn('back','돌아가기')}`)}
+function help(){panel('help','조작 안내',`<p>방향키　이동<br>Space / Enter　대화 · 조사 · 출구<br>Z　기본 공격 · 연속 입력으로 3단 연격<br>X　회피 · 공격 직전 회피하면 반격 강화<br>A / S / D　직업 기술 3종<br>C / 집중　시퀀스 발동<br>Q / W　체력 · 마나 물약<br>Esc　모험 메뉴　 M　지도　 I　가방<br>P　동행 수첩</p><p>전투 중 조사할 대상이 없으면 조사 버튼이 집중으로 바뀌어요. 집중은 1.5초간 피해를 막고 12초간 피해량을 25%, 치명타 확률을 20%p 올려요. 다시 쓰려면 20초가 필요해요.</p><p>금빛 화살표는 다음 목표예요. 지도에서 꽃길 안내를 켜고 하늘색 점선을 따라가 보세요. 기억의 꽃을 조사하면 체력과 마나가 회복되고, 모은 꽃의 수에 따라 펫이 찾아와요.</p><p>쓰러진 적이 남긴 골드는 다가가면 주워요. 펫과 동행하면 자동으로 줍는 범위가 넓어져요. 대공립천문대의 분홍색 책에서 스노리카로 들어갈 수 있어요.</p>${btn('back','돌아가기')}`)}
 function previewClass(button){
  if(button.getAttribute('aria-pressed')==='true')return;
  overlay.querySelector('.paths [aria-pressed=true]')?.setAttribute('aria-pressed','false');
@@ -218,6 +335,7 @@ function confirmStart(){
 }
 function goBack(){
  if(!screen){if(active)pause();return;}
+ if(screen==='growth'||screen==='awards'){if(r(14))pause();else challengeMenu();return}
  if(['talk','prologue'].includes(screen)){run('skip');return}
  if(screen==='book'){run('skip');return}
  if(['choice','draft','dead','ending','victory','error','load','bloom'].includes(screen))return;
@@ -251,7 +369,10 @@ async function run(input){
  case 'motion':prefs.motion=!prefs.motion;changePrefs();settings();break;
  case 'full':try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen();if(screen==='settings')settings()}catch{toast('이 창에서는 전체 화면을 사용할 수 없어요.')}break;
  case 'strike':playAction(i);break;
- case 'use':case 'advance':case 'answer':case 'skip':e.advance(cmd==='skip'?-1:cmd==='answer'?i:0);sync();break;
+ case 'use':
+  if(!r(17)&&r(22)===7){playAction(5);break}
+  e.advance(0);sync();break;
+ case 'advance':case 'answer':case 'skip':e.advance(cmd==='skip'?-1:cmd==='answer'?i:0);sync();break;
   case 'map':mapMenu(i||0);break;
   case 'filter':mapMenu(i,chart.region,chart.local,input);break;
   case 'region':mapMenu(chart.filter,chart.region===i?-1:i,false,i===-1?'view':input);break;
@@ -262,6 +383,20 @@ async function run(input){
   case 'follow':if(e.accompany(i)){sync();toast(i?w.pets[i-1].name+' 동행 시작':'혼자 모험해요.')}break;
   case 'guide':e.trackFlower(!r(57));hide();updateHud();break;
  case 'pause':pause();break;
+ case 'challenge':challengeMenu();break;
+ case 'growth':growth();break;
+ case 'awards':awards();break;
+ case 'tier':
+  if(e.setWorldTier(i)!==i){toast('먼저 이곳의 적을 모두 처치하세요.');break}
+  save();growth(input);break;
+ case 'enhance':{
+  const lv=raw==='hexa'?e.upgradeHexa():e.transcendAwaken();
+  if(lv>0){const ok=save();growth(input);if(ok)toast((raw==='hexa'?'헥사 코어':'초월 각성')+' Lv.'+lv)}
+  break;
+ }
+ case 'tower':case 'rush':
+  if(save(true)!==false&&(cmd==='tower'?e.enterTower(i):e.startBossRush()))sync();
+  break;
  case 'help':help();break;
  case 'journal':journal();break;
   case 'warp':case 'flower':{
@@ -270,15 +405,15 @@ async function run(input){
     sync();
    }
    break;}
- case 'town':{let town=r(1)>=110?16:r(1);while(town>0&&(!w.stages[town].isVillage||!r(32,town)))town--;if(e.travel(town))sync();break;}
+ case 'town':{if(r(0)===7)e.advance(0);let town=r(1)>=110?16:r(1);while(town>0&&(!w.stages[town].isVillage||!r(32,town)))town--;if(e.travel(town))sync();break;}
  case 'job':jobs();break;
  case 'learn':if(e.learn(i)){save();toast(cls().name+' 전직 완료');jobs()}break;
  case 'rest':e.drink(4);save();hide();toast('체력과 마나가 회복됐어요.');break;
  case 'bag':selectedTab='모두';bag();break;
- case 'tab':selectedTab=raw;bag();break;
+ case 'tab':selectedTab=raw;bag(input);break;
  case 'drink':case 'buy':{
   const top=overlay.querySelector('.inside').scrollTop;
-  if(cmd==='buy'?e.shop(i):e.drink(i)){save();bag();overlay.querySelector('.inside').scrollTop=top;toast(cmd==='buy'?(i<34?'장비를 장착했어요.':'물약을 구입했어요.'):'물약을 사용했어요.')}else toast('지금은 사용할 수 없어요.');break;}
+  if(cmd==='buy'?e.shop(i):e.drink(i)){save();bag(input);overlay.querySelector('.inside').scrollTop=top;toast(cmd==='buy'?(i<w.equipment.length?'장비를 장착했어요.':'물약을 구입했어요.'):'물약을 사용했어요.')}else toast('지금은 사용할 수 없어요.');break;}
  case 'hp':potion(0);break;
  case 'mp':potion(2);break;
  case 'train':if(r(14)){e.travel(r(1));sync()}else panel('training','수련 원정',`<p>이야기 진행과 별도로 연습해요. 모험 메뉴에서 복귀할 수 있어요.</p>`+w.trainingRegions.map((a,k)=>btn('arena:'+k,`${a.name.replace('수련 원정 · ','')}　<small>권장 Lv.${a.recommendedLevel}</small>`)).join(''));break;
@@ -291,9 +426,11 @@ hud.innerHTML=`<div class="status">
  ${btn('journal',`<img alt="" width="72" height="72" src="${portrait('haru')}">`,'class="hero-face" aria-label="하루의 기록"')}
  <b id="name"></b><div class="life"><i></i><span></span></div><div class="mana"><i></i><span></span></div>
  ${btn('pets','','id="pet-info" aria-label="동행 수첩"')}</div>
- <div class="area"><b id="place"></b><span id="quest"></span></div>
+ <div class="objective"><div class="area"><b id="place"></b><span id="quest"></span></div>
+  <div class="boss" hidden><span></span><div><i></i></div></div>
+ </div>
  <aside>${btn('map','<canvas id="mini" width="224" height="154"></canvas>','aria-label="세계 지도" title="세계 지도 (M)"')}${btn('pause',iconMenu,'aria-label="모험 메뉴" title="모험 메뉴 (Esc)"')}</aside>
- <div class="boss" hidden><span></span><div><i></i></div></div><div id="prompt" hidden></div>`;
+ <div id="prompt" hidden></div>`;
 const shortcuts=[['bag','가방','bag'],['job','전직','profession'],['journal','일지','quest'],['settings','설정','options']];
 const actionNames=['공격','기술 1','기술 2','필살','회피'];
 const actionKeys=['Z','A','S','D','X'];
@@ -322,7 +459,8 @@ function skillArt(j){
 }
 function updateHud(){
  if(loading||screen||!active)return;
- const s=scene(),j=cls(),key=[area,r(2),r(4),r(6),r(8),r(15),r(17),r(18),r(22),r(33),r(35),!!r(36),r(43),r(46),r(42),r(47)>0,r(14),r(54),r(55),r(57)].join(':');
+ const s=scene(),j=cls(),key=[area,r(2),r(4),r(6),r(8),r(15),r(17),r(18),r(22),r(33),r(35),!!r(36),r(43),r(46),r(42),r(47)>0,r(14),r(54),r(55),r(57),r(28),r(28,1),r(28,2),r(28,3)].join(':');
+ const useSkill=!r(17)&&r(22)===7;
  const n=r(45);if(n)toast(n===1?`의뢰 완료　+${money(r(58))}　Lv.${r(2)}`:hints[n]);
  if(lastHud!==key){
    lastHud=key;skillArt(j);$('name').textContent=`Lv.${r(2)} 하루 · ${j.name}`;
@@ -337,14 +475,41 @@ function updateHud(){
   for(const [css,k,tag] of [['life',6,'HP'],['mana',8,'MP']]){
    hud.querySelector(`.${css} i`).style.width=100*r(k)/r(k+1)+'%';hud.querySelector(`.${css} span`).textContent=`${tag} ${r(k)} / ${r(k+1)}`;
   }
-  $('place').textContent=r(14)?w.trainingRegions[r(14)-1].name:s.name;
+  $('place').textContent=runName()||s.name;
   const left=count(r(15)),t=r(22),id=r(46);
-  const q=r(14)?(r(33)?'보스의 공격을 피하세요':`수련 상대 ${r(42)} / 6`):t===1?(area===109?'여정의 끝':area===115?'천문대로 돌아가기':'동쪽 출구로 이동'):t===3?`${s.npc[id].name} · 대화 ${left}/${s.count}`:t===4?`${s.target} · 조사 ${left}/${s.count}`:t===7&&s.action==='hunt'?`${s.target} ${left}/${s.count}`:s.bossKey?'공격을 피해 빈틈을 노리세요':s.title;
-   $('quest').textContent=r(57)?'기억의 꽃 · 하늘색 점선을 따라가세요':area===16?`${q} · 분홍색 책은 외전`:q;
+  const q=r(14)?(r(33)?'공격 직전에 회피하세요':`적 처치 ${r(42)} / 6`):t===1?(area===109?'여정의 끝':area===115?'천문대로 돌아가기':'동쪽 출구로 이동'):t===3?`${s.npc[id].name} · 대화 ${left}/${s.count}`:t===4?`${s.target} · 조사 ${left}/${s.count}`:t===7&&s.action==='hunt'?`${s.target} ${left}/${s.count}`:s.bossKey?'공격을 피해 빈틈을 노리세요':s.title;
+   $('quest').textContent=r(74)?'':r(57)?'기억의 꽃 · 하늘색 점선을 따라가세요':area===16?`${q} · 분홍색 책은 외전`:q;
   const near=r(17);$('prompt').hidden=!near;
-  if(near)$('prompt').textContent=(control()?'조사  ·  ':'Space  ·  ')+(near===1&&!r(16)?'먼저 목표를 완료하세요':near===3?'대화: '+s.npc[r(18)].name:labels[near]);
-  const bp=hud.querySelector('.boss');bp.hidden=!r(33);
-  if(r(33)){bp.querySelector('span').textContent=boss().name+(r(36)?'  ·  '+patterns[r(35)]+' !':'');bp.querySelector('i').style.width=100*r(33)/r(34)+'%'}
+  for(const button of [bar.firstElementChild,pad.children[5]]){
+   button.classList.toggle('sequence',useSkill);
+   button.title=useSkill?'집중 (C) · 12초간 피해 +25%, 치명타 +20%, 발동 시 1.5초 보호막':'조사 (Space)';
+  }
+  if(near)$('prompt').textContent=(control()?'':'Space  ·  ')+(near===1&&!r(16)?'먼저 목표를 완료하세요':near===3?'대화: '+s.npc[r(18)].name:labels[near]);
+  for(const [id,i] of [['hp',0],['mp',2]]){
+   const amount=r(28,i)+r(28,i+1);
+   for(const tray of [bar,pad]){
+    const button=tray.querySelector(`[data-action="${id}"]`);
+    button.dataset.amount=amount;
+    button.setAttribute('aria-label',`${i?'마나':'체력'} 물약 ${amount}개`);
+   }
+  }
+  const bp=hud.querySelector('.boss');bp.hidden=!r(33);bp.classList.toggle('danger',!!r(36));
+  if(r(33)){
+   bp.querySelector('span').textContent=r(36)?`◆ ${patterns[r(35)]} · ${reactions[r(35)]}`:`${boss().name.split(/ · | — /)[0]} · ${r(63)}단계　${Math.ceil(100*r(33)/r(34))}%`;
+   bp.querySelector('i').style.width=100*r(33)/r(34)+'%';
+  }
+ }
+ const seconds=Math.ceil((r(82)||r(83))/60);
+ const verb=r(17)===1&&!r(16)?'조사':interaction[r(17)]||'조사';
+ const focus=seconds?((r(82)?'강화 ':'')+seconds+'초'):'집중';
+ const command=useSkill?focus:verb;
+ if(pad.children[5].textContent!==command){
+  pad.children[5].textContent=command;
+  bar.firstElementChild.innerHTML=`<kbd>${useSkill?'C':'Space'}</kbd> ${command}`;
+ }
+ if(r(74)){
+  const time='전투 시간　'+elapsedTime(r(75));
+  if($('quest').textContent!==time)$('quest').textContent=time;
  }
  for(let i=0;i<5;i++){
   const cd=Math.ceil(r(30,i)/6)/10,txt=cd?cd+'초':actionNames[i];
@@ -357,7 +522,7 @@ function updateHud(){
  }
  drawMap($('mini'),r);
 }
-const attacks={KeyZ:0,KeyA:1,KeyS:2,KeyD:3,KeyX:4,ShiftLeft:4};
+const attacks={KeyC:5,KeyZ:0,KeyA:1,KeyS:2,KeyD:3,KeyX:4,ShiftLeft:4};
 document.addEventListener('keydown',ev=>{
  const k=ev.code;
  if(ev.ctrlKey||ev.altKey||ev.metaKey||ev.target.matches?.('input,a')&&k!=='Escape')return;
@@ -373,13 +538,16 @@ document.addEventListener('keydown',ev=>{
  unlock();
  if(screen||!active){
    if(ev.repeat)return;
-   if((screen==='pets'&&k==='KeyP')||(screen==='map'&&k==='KeyM')){hide();return}
+   if((screen==='bag'&&k==='KeyI')||(screen==='pets'&&k==='KeyP')||(screen==='map'&&k==='KeyM')){hide();return}
   if(k==='Escape'||k==='KeyX'){goBack();return}
   const scope=screen?overlay:menu;
-  const buttons=[...scope.querySelectorAll('button:enabled:not(header button)')];
+  const buttons=[...scope.querySelectorAll(screen?'button:enabled:not(header button)':'nav button:enabled')];
   const i=buttons.findIndex(v=>v.classList.contains('chosen'));
   if(screen==='class'&&(k==='ArrowUp'||k==='ArrowDown')){
    select(overlay.querySelector(k==='ArrowDown'?'[data-action=embark]':'.paths [aria-pressed=true]'),true);sound(0);
+  }
+  else if((screen==='pause'||(screen==='challenge'&&innerWidth>680))&&(k==='ArrowUp'||k==='ArrowDown')){
+   select(buttons[(i+(k==='ArrowUp'?-2:2)+buttons.length)%buttons.length],true);sound(0)
   }
   else if(k.startsWith('Arrow')){const delta=k==='ArrowUp'||k==='ArrowLeft'?-1:1;select(buttons[(i+delta+buttons.length)%buttons.length],true);sound(0)}
   else if(['Space','Enter','KeyZ'].includes(k)){
@@ -388,7 +556,14 @@ document.addEventListener('keydown',ev=>{
   }
  }else{
   held.add(k);if(ev.repeat)return;
-   if(k in attacks)playAction(attacks[k]);else if(k==='Space'||k==='Enter')run('use');else if(k==='Escape')pause();else if(k==='KeyM')mapMenu();else if(k==='KeyP')petMenu();else if(k==='KeyI')run('bag');else if(k==='KeyQ'||k==='KeyW')potion(k==='KeyQ'?0:2);
+  if(k in attacks){
+   if(k!=='KeyC'||r(22)===7)playAction(attacks[k]);
+  }else if(k==='Space'||k==='Enter')run('use');
+  else if(k==='Escape')pause();
+  else if(k==='KeyM')mapMenu();
+  else if(k==='KeyP')petMenu();
+  else if(k==='KeyI')run('bag');
+  else if(k==='KeyQ'||k==='KeyW')potion(k==='KeyQ'?0:2);
  }
 });
 document.addEventListener('keyup',ev=>held.delete(ev.code));

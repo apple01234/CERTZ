@@ -30,7 +30,7 @@ export default function Oath() {
         <h1><span className="sr-only" translate="no">SERTZ</span><span>기억의 서약</span></h1>
         <nav aria-label="게임 메뉴">
           <button data-action="new" className="chosen">새 게임</button>
-          <button data-action="continue" disabled>이어하기</button>
+          <button data-action="continue" disabled>이어하기<small className="save-note" aria-hidden="true" /></button>
           <button data-action="settings">환경 설정</button>
           <button data-action="credits">제작진</button>
         </nav>

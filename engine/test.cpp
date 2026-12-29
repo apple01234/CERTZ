@@ -47,6 +47,7 @@ Vec direction(Vec end){
 void playTo(int target=0){
  const int initial=s.room;
  for(int i=0;i<8500;i++){
+  if(f.training&&s.mode==Victory)return;
   dismiss();
   if(s.room!=initial||s.mode==Ending)return;
   assert(s.mode==Play);
@@ -65,6 +66,7 @@ void playTo(int target=0){
     for(int j=1;j<=3;j++)if(!f.cd[j]&&s.mp>=mana(j))input=1<<j;
    }
    for(auto& a:f.mobs)if(a.hp&&a.wind==6&&!f.cd[4])input=16;
+   if(f.training&&!f.seqCd)input|=32;
    if(s.hp<maxHP()/2)drink(0);
   }
   tick(delta.x,delta.y,input);
@@ -102,7 +104,7 @@ void migrationAndLoot(){
  begin(1);dismiss();snapshot();
  file.version=1;file.pet=static_cast<int>(checksum(file,LegacySize));
  const Save legacy=file;file.gold++;assert(!restore(1,LegacySize));
- file=legacy;assert(!restore(1));assert(restore(1,LegacySize)&&s.version==2&&!s.pet&&s.gold==300);
+ file=legacy;assert(!restore(1));assert(restore(1,LegacySize)&&s.version==3&&!s.pet&&s.gold==300);
  assert(!accompany(1)&&!accompany(-1));
  inheritPets(1|(1<<4),1);assert(s.pet==1&&available(5)&&!available(4));
  assert(accompany(0));startTransition(2);dismiss();
@@ -210,6 +212,21 @@ void traverse(){
  assert(s.finished&&s.choice==3&&s.relics);snapshot();file.level++;assert(!restore(1));
  std::puts("\n116 rooms, 14 bosses, side story, ending, return and save corruption checks passed");
  collectFlowers();
+ // Keep the character and gold earned on the story route. Clear both modes with actual input.
+ while(eg.transcendLv<16&&transcendAwaken()>0){}
+ while(upgradeHexa()>0){}
+ assert(enterTower(1));
+ for(int floor=1;floor<=100;floor++){
+  assert(eg.towerFloor==floor);
+  playTo();assert(s.mode==Victory);advance(0);
+ }
+ assert(!f.training&&s.finished&&startBossRush());
+ for(int i=0;i<14;i++){
+  assert(eg.bossRushIdx==i);
+  playTo();assert(s.mode==Victory);advance(0);
+ }
+ assert(!f.training&&s.finished&&eg.bestRushTicks>0&&eg.bestTowerFloor==100);
+ std::puts("Post-story input replay: 100 tower floors and 14 consecutive bosses cleared");
 }
 
 void atlasAndTuning(){
@@ -259,7 +276,55 @@ void atlasAndTuning(){
  std::puts("Sprite atlas & user-modifiable C++ engine tuning tests passed");
 }
 
+void challenges(){
+ inherit(15,0,50000,4,3,1);dismiss();
+ snapshot();file.version=2;file.records.worldTier=int(checksum(file,V2Size));
+ const Save old=file;
+ file.gold++;assert(!restore(1,V2Size));file=old;
+ assert(restore(1,V2Size)&&eg.hexaLv==1&&!eg.bestTowerFloor);
+ assert(setWorldTier(2)==2&&upgradeHexa()==2&&transcendAwaken()==1);
+ assert(s.gold==50000-520-600);
+ const int startGold=s.gold,startLevel=s.level;
+ assert(enterTower(99)==1&&!startBossRush()&&!upgradeHexa()&&!transcendAwaken());
+ assert(setWorldTier(0)==2);
+ for(int floor=1;floor<=100;floor++){
+  assert(eg.towerFloor==floor&&s.room==0&&s.mode==Play);
+  assert((bossId()>=0)==(floor%5==0));
+  for(auto& a:f.mobs)if(a.hp)damage(a,a.hp);
+  assert(s.mode==Victory&&eg.bestTowerFloor==floor&&eg.prize==reward(80+35*floor));
+  if(floor==1){
+   int banked=s.gold;advance(-1);
+   assert(!challenge()&&!f.training&&s.gold==banked&&s.level==startLevel+1);
+   assert(enterTower(2)==2);s.hp=0;show(Defeat);advance(-1);
+   assert(!challenge()&&s.hp>0&&s.gold==banked&&s.room==0);
+   assert(enterTower(2)==2);
+  }else advance(0);
+ }
+ assert(!challenge()&&s.mode==Play&&s.room==0&&s.gold>startGold&&s.level==startLevel+120);
+ for(int i=1;i<N;i++)assert(!s.flags[i].visited);
+ assert(startBossRush());
+ for(int i=0;i<14;i++){
+  assert(eg.bossRushIdx==i&&f.area==bossRoomAt(i));
+  tick(0,0,0);
+  for(int n=0;n<6;n++){spawn(1,0,f.extras[1]);damage(f.mobs[1],f.mobs[1].hp);}
+  assert(s.mode==Play);
+  damage(f.mobs[0],f.mobs[0].hp);
+  assert(s.mode==Victory&&eg.prize==reward(250+80*i));advance(0);
+ }
+ assert(!challenge()&&eg.bestRushTicks==14&&eg.achievements==63);
+ assert(startBossRush());tick(0,0,0);damage(f.mobs[0],f.mobs[0].hp);
+ int gold=s.gold;const Save won=*snapshot();assert(won.room==0&&won.mode==Play&&won.gold==gold);
+ begin(0);assert(!eg.achievements&&eg.hexaLv==1&&!challenge());
+ file=won;file.records.hexaLv=31;file.checksum=checksum(file);assert(!restore(1));
+ file=won;assert(restore(0)&&!eg.achievements);assert(restore(1));
+ assert(!challenge()&&!f.training&&s.room==0&&s.gold==gold&&eg.hexaLv==2&&eg.transcendLv==1);
+ assert(eg.worldTier==2&&eg.achievements==63&&eg.bestTowerFloor==100&&eg.bestRushTicks==14);
+ assert(startBossRush()&&travel(0)&&!challenge()&&!f.training);
+ std::puts("100 floors, 14 boss rush rounds, rewards, return, v2 migration and challenge records passed");
+}
+
 int main(){
+ challenges();
  engineEnhancements();
  atlasAndTuning();
  tightCorner();
