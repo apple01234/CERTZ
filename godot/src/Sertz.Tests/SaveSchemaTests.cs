@@ -62,8 +62,32 @@ public sealed class SaveSchemaTests
         Assert.Equal("save", migrated.Payload.StoryChoices["three_people"]);
     }
 
+    [Fact]
+    public void TrainingRecords_AreSeparateFromCampaigns_AndKeepOlderSavesReadable()
+    {
+        var training = new SertzSavePayload { BestWaveReached = 3 };
+        string old = SertzSaveStore.SerializeWithIntegrity(training);
+        Assert.DoesNotContain("trainingOnly", old);
+        Assert.True(SertzSaveStore.DeserializeAndVerify(old).Payload!.IsTrainingRecord);
+        var campaign = training with { CurrentChapterId = "lilac_world" };
+        Assert.False(SertzSaveStore.DeserializeAndVerify(SertzSaveStore.SerializeWithIntegrity(campaign)).Payload!.IsTrainingRecord);
+        var marked = campaign with { TrainingOnly = true };
+        Assert.True(SertzSaveStore.DeserializeAndVerify(SertzSaveStore.SerializeWithIntegrity(marked)).Payload!.IsTrainingRecord);
+    }
+
+    [Fact]
+    public void NewerSchema_IsDistinguishedFromDamageBeforeParsingThePayload()
+    {
+        var future = SertzSaveStore.DeserializeAndVerify("""{"schemaVersion":2,"payload":["future"]}""");
+        Assert.False(future.Succeeded);
+        Assert.True(future.NewerVersion);
+        Assert.False(SertzSaveStore.DeserializeAndVerify("[]").NewerVersion);
+    }
+
     [Theory]
     [InlineData("[]")]
+    [InlineData("{\"payload\":{},\"lv\":99}")]
+    [InlineData("{\"checksumSha256\":\"missing\",\"stage\":\"village\"}")]
     [InlineData("null")]
     [InlineData("{\"lv\":\"invalid\"}")]
     [InlineData("{\"stage\":{},\"lv\":7}")]

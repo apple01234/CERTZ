@@ -133,6 +133,16 @@ layout_mode = 2
 text = "전조를 주시하세요"
 horizontal_alignment = 1
 
+[node name="SaveWarning" type="Label" parent="TopCenter"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.73, 0.51, 1)
+theme_override_colors/font_outline_color = Color(0.1, 0.04, 0.1, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 16
+text = "저장 실패 · 기기의 저장 공간을 확인하세요"
+horizontal_alignment = 1
+
 [node name="TopRight" type="PanelContainer" parent="."]
 layout_mode = 1
 theme_override_styles/panel = SubResource("Panel_dark")

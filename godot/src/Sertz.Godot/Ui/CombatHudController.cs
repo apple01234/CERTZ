@@ -103,6 +103,11 @@ public partial class CombatHudController : Control
         UpgradeFantasyHudChrome();
         BuildCampaignBar();
         BuildComboCounter();
+        if (SaveManager.Instance is { } saves)
+        {
+            saves.WriteStatusChanged += DisplaySaveStatus;
+            DisplaySaveStatus(!saves.LastWriteFailed);
+        }
         if (VirtualTouchControls.Enabled)
         {
             var pad = new VirtualTouchControls { Name = "VirtualTouchControls" };
@@ -133,8 +138,11 @@ public partial class CombatHudController : Control
 
     private void SetWave(int number, string title) => _waveLabel.Text = title;
 
+    private void DisplaySaveStatus(bool saved) => GetNode<Label>("TopCenter/SaveWarning").Visible = !saved;
+
     public override void _ExitTree()
     {
+        if (SaveManager.Instance is { } saves) saves.WriteStatusChanged -= DisplaySaveStatus;
         var ci = ControllerIconHelper.GetAutoload(this);
         if (ci is not null && _inputTypeChangedCallable.Target is not null && ci.IsConnected("input_type_changed", _inputTypeChangedCallable))
         {

@@ -139,6 +139,11 @@ public partial class DesktopMenu : Control
 
     public override void _ExitTree() => Persist();
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationPaused && IsNodeReady()) Persist();
+    }
+
     public override void _Input(InputEvent @event)
     {
         if (@event is not InputEventKey { Pressed: true } key) return;
@@ -177,15 +182,10 @@ public partial class DesktopMenu : Control
 
     private void ReturnToTitle()
     {
-        if (GameState.Instance is { RunMode: GameRunMode.StoryCampaign } gs)
+        if (GameState.Instance is { RunMode: GameRunMode.StoryCampaign } gs && !gs.SaveCampaignProgress())
         {
-            var before = SaveManager.Instance?.CurrentSave;
-            gs.SaveCampaignProgress();
-            if (ReferenceEquals(before, SaveManager.Instance?.CurrentSave))
-            {
-                _note.Text = "저장 실패 · 저장 공간을 확인하세요.";
-                return;
-            }
+            _note.Text = "저장 실패 · 저장 공간을 확인한 뒤 다시 시도하세요.";
+            return;
         }
         Close();
         GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn");

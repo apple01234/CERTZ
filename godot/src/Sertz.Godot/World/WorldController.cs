@@ -184,6 +184,12 @@ public partial class WorldController : Node2D
         }
     }
 
+    public override void _Notification(int what)
+    {
+        if ((what == NotificationApplicationPaused || what == NotificationWMCloseRequest) && IsNodeReady())
+            GameState.Instance?.SaveCampaignProgress();
+    }
+
     public override void _ExitTree()
     {
         Engine.TimeScale = 1.0;
@@ -940,16 +946,7 @@ public partial class WorldController : Node2D
         _runEnded = true;
         _hud.HideBossBar();
 
-        if (SaveManager.Instance is not null)
-        {
-            var prev = SaveManager.Instance.CurrentSave;
-            SaveManager.Instance.Save(prev with
-            {
-                RunsCompleted = prev.RunsCompleted + 1,
-                BestWaveReached = Math.Max(prev.BestWaveReached, 4),
-                BossDioDefeated = true,
-            });
-        }
+        GameState.Instance?.SaveArenaResult(completed: true);
 
         _dialogue.PlaySequence(CanonLore.VictoryCutscene, () =>
         {
@@ -1131,14 +1128,7 @@ public partial class WorldController : Node2D
         }
 
         _runEnded = true;
-        if (SaveManager.Instance is not null && GameState.Instance is not null)
-        {
-            var prev = SaveManager.Instance.CurrentSave;
-            SaveManager.Instance.Save(prev with
-            {
-                BestWaveReached = Math.Max(prev.BestWaveReached, GameState.Instance.CurrentWave),
-            });
-        }
+        GameState.Instance?.SaveArenaResult(completed: false);
 
         _dialogue.PlaySequence(
             [new DialogueLine("하루", "haru", "지금은 쓰러졌지만… 검을 놓을 수 없어. 다시 일어서자.")],

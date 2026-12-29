@@ -58,6 +58,14 @@ public sealed record SertzSavePayload
     public Dictionary<string, int>? QuestProgress { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JournalProgress? Journal { get; init; }
+    // Training may be the first thing played on a device. Keep old campaign JSON unchanged.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TrainingOnly { get; init; }
+
+    [JsonIgnore]
+    public bool IsTrainingRecord => TrainingOnly || (CurrentChapterId == "edeliona_vertical_slice"
+        && BestWaveReached > 0 && Challenges is null && !PrologueCompleted
+        && CurrentStageId == World.StoryProgressionEngine.LilacStartId && Level == 1 && StoryChoices.Count == 0);
 }
 
 public sealed record SertzSaveEnvelope(
@@ -70,7 +78,8 @@ public readonly record struct SaveLoadResult(
     bool Succeeded,
     SertzSavePayload? Payload,
     string? ErrorReason,
-    bool WasMigratedFromLegacy
+    bool WasMigratedFromLegacy,
+    bool NewerVersion = false
 );
 
 public static class SertzSaveStore
@@ -114,7 +123,14 @@ public static class SertzSaveStore
                 return new SaveLoadResult(false, null, "세이브 본문은 JSON 객체여야 합니다.", false);
 
             // 새 리메이크 엔벨로프 형식 검사
-            if (root.TryGetProperty("checksumSha256", out _) && root.TryGetProperty("payload", out _))
+            if (root.TryGetProperty("schemaVersion", out var version)
+                && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out var schema)
+                && schema > CurrentSchemaVersion)
+            {
+                return new SaveLoadResult(false, null, $"지원하지 않는 상위 세이브 버전({schema})입니다.", false, NewerVersion: true);
+            }
+
+            if (root.TryGetProperty("checksumSha256", out _) || root.TryGetProperty("payload", out _))
             {
                 var envelope = JsonSerializer.Deserialize<SertzSaveEnvelope>(json, JsonOptions);
                 if (envelope?.Payload is null)
@@ -122,9 +138,9 @@ public static class SertzSaveStore
                     return new SaveLoadResult(false, null, "세이브 본문이 비어 있습니다.", false);
                 }
 
-                if (envelope.SchemaVersion > CurrentSchemaVersion)
+                if (envelope.Payload.SchemaVersion > CurrentSchemaVersion)
                 {
-                    return new SaveLoadResult(false, null, $"지원하지 않는 상위 세이브 버전({envelope.SchemaVersion})입니다.", false);
+                    return new SaveLoadResult(false, null, "더 최신 버전의 세이브 본문입니다.", false, NewerVersion: true);
                 }
 
                 string expected = ComputePayloadChecksum(envelope.Payload);
@@ -281,6 +297,7 @@ public static class SertzSaveStore
             ScreenShakeScale = Math.Clamp(payload.ScreenShakeScale, 0.0, 1.0),
             FlashIntensityScale = Math.Clamp(payload.FlashIntensityScale, 0.0, 1.0),
             UnlockedRelicIds = (payload.UnlockedRelicIds ?? []).Distinct(StringComparer.Ordinal).ToList(),
+            StoryChoices = payload.StoryChoices ?? new(),
         };
     }
 }

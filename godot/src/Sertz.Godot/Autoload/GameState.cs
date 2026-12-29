@@ -2,6 +2,7 @@ using Godot;
 using Sertz.Core.Narrative;
 using Sertz.Core.Progression;
 using Sertz.Core.Relics;
+using Sertz.Core.Save;
 using Sertz.Core.World;
 
 namespace Sertz.Godot.Autoload;
@@ -139,37 +140,25 @@ public partial class GameState : Node
         NotifyProgressionChanged();
     }
 
-    public void StartNewCampaign()
+    public bool StartNewCampaign()
     {
-        RunMode = GameRunMode.StoryCampaign;
+        if (SaveManager.Instance is not { } manager || Catalog is null || Prologue is null) return false;
+        var previous = manager.CurrentSave;
+        var fresh = new SertzSavePayload
+        {
+            CurrentChapterId = Catalog.FindStage(StoryProgressionEngine.LilacStartId)?.ChapterKey ?? "lilac_world",
+            RunsCompleted = previous.RunsCompleted,
+            BestWaveReached = previous.BestWaveReached,
+            ScreenShakeScale = previous.ScreenShakeScale,
+            FlashIntensityScale = previous.FlashIntensityScale,
+            HitstopEnabled = previous.HitstopEnabled,
+            Muted = previous.Muted,
+        };
+        // Commit first. A failed overwrite leaves both the live campaign and its file untouched.
+        if (!manager.Save(fresh, replaceDamaged: true)) return false;
         RunSeed = (int)(Time.GetUnixTimeFromSystem() % int.MaxValue);
-        Progression.RestoreFrom(
-            classKey: "warrior",
-            level: 1,
-            exp: 0,
-            gold: 120,
-            hpPotions: 3,
-            mpPotions: 3,
-            currentStageId: StoryProgressionEngine.LilacStartId,
-            weaponKey: "",
-            armorKey: "",
-            accessoryKey: "",
-            ownedEquipment: [],
-            visitedStages: [StoryProgressionEngine.StartVillageId, StoryProgressionEngine.LilacStartId],
-            completedQuests: [],
-            seenCutscenes: [],
-            defeatedBosses: [],
-            storyChoices: new Dictionary<string, string>(),
-            youngPrincessCleared: false,
-            prologueCompleted: false
-        );
-
-        Challenges.Restore(null, 0);
-        RestoreJournal(null);
-        _relics.Restore([], []);
-        BuildProfile = RelicCatalog.BuildProfile(EquippedRelics);
-        SaveCampaignProgress();
-        NotifyProgressionChanged();
+        ContinueCampaign();
+        return true;
     }
 
     public void ContinueCampaign()
@@ -247,10 +236,22 @@ public partial class GameState : Node
         );
     }
 
-    public void SaveCampaignProgress()
+    public bool SaveArenaResult(bool completed)
     {
-        if (SaveManager.Instance is null || RunMode != GameRunMode.StoryCampaign) return;
-        var prev = SaveManager.Instance.CurrentSave;
+        if (SaveManager.Instance is not { } manager || RunMode != GameRunMode.TrainingArena) return false;
+        var prev = manager.CurrentSave;
+        return manager.Save(prev with
+        {
+            TrainingOnly = !manager.CanContinue,
+            RunsCompleted = prev.RunsCompleted + (completed ? 1 : 0),
+            BestWaveReached = Math.Max(prev.BestWaveReached, completed ? 4 : CurrentWave),
+        });
+    }
+
+    public bool SaveCampaignProgress()
+    {
+        if (SaveManager.Instance is not { CanContinue: true } manager || RunMode != GameRunMode.StoryCampaign) return false;
+        var prev = manager.CurrentSave;
 
         var updated = prev with
         {
@@ -281,6 +282,6 @@ public partial class GameState : Node
             Journal = new(SparedCount, [.. DiscoveredStars], [.. HeardFlowers]),
         };
 
-        SaveManager.Instance.Save(updated);
+        return manager.Save(updated);
     }
 }

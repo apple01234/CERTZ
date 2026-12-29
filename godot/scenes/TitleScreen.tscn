@@ -53,6 +53,14 @@ theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 clip_text = true
 
+[node name="SaveNotice" type="Label" parent="Menu/Options"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.55, 1)
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+autowrap_mode = 2
+
 [node name="StartButton" type="Button" parent="Menu/Options" unique_id=70259044]
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
