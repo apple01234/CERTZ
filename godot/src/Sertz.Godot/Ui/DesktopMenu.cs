@@ -203,9 +203,8 @@ public partial class DesktopMenu : Control
     {
         var button = new Button { Name = name, Text = text, CustomMinimumSize = new(0, 36) };
         CombatHudController.StyleRpgButton(button, new Color(primary ? "713c26" : "1b2744"), new Color(primary ? "edb362" : "455d86"));
-        var focus = new StyleBoxFlat { BgColor = Colors.Transparent, BorderColor = new Color("ffe29c") };
-        focus.SetCornerRadiusAll(6);
-        focus.SetBorderWidthAll(2);
+        var focus = new PixelBox { BgColor = Colors.Transparent, BorderColor = new Color("ffe29c") };
+        focus.Border = 2;
         button.AddThemeStyleboxOverride("focus", focus);
         button.AddThemeFontSizeOverride("font_size", 16);
         button.Pressed += onPress;
@@ -277,7 +276,7 @@ public partial class DesktopMenu : Control
     private static VBoxContainer Section(HBoxContainer columns, string heading, string icon)
     {
         var background = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        background.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("131d35"), new Color("354968"), 1, 8, 18));
+        background.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("131d35"), new Color("354968"), 1, 18));
         columns.AddChild(background);
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
@@ -299,7 +298,7 @@ public partial class DesktopMenu : Control
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
         var panel = new PanelContainer { CustomMinimumSize = new Vector2(_platform.MenuPanelWidth, 0) };
-        panel.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("0d1225"), new Color("dcb574"), 2, 12, 22));
+        panel.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("0d1225"), new Color("dcb574"), 2, 22));
         center.AddChild(panel);
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 16);

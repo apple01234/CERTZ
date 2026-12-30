@@ -9,13 +9,12 @@ internal static class BattleLookRow
     public static void Populate(HBoxContainer row, Action<BattleLook, bool> select)
     {
         row.AddThemeConstantOverride("separation", 12);
-        static StyleBoxFlat Frame(string edge, int width)
+        static PixelBox Frame(string edge, int width)
         {
-            var box = new StyleBoxFlat { BgColor = new Color("231d42ed"), BorderColor = new Color(edge),
-                ShadowSize = 5, ShadowColor = new Color("19163677") };
-            box.SetCornerRadiusAll(12);
-            box.SetBorderWidthAll(width);
-            box.SetContentMarginAll(5);
+            var box = new PixelBox { BgColor = new Color("231d42ed"), BorderColor = new Color(edge),
+                ShadowColor = new Color("19163677") };
+            box.Border = width;
+            box.SetContentMarginAll(6);
             return box;
         }
         void ShowLook(BattleLook chosen, bool interactive)
@@ -25,22 +24,21 @@ internal static class BattleLookRow
                 bool active = item.Name == chosen.Id;
                 item.ButtonPressed = active;
                 item.Modulate = active ? Colors.White : new Color("d6d3e7");
-                item.Scale = Vector2.One * (active ? 1.07f : 1);
             }
             select(chosen, interactive);
             if (interactive) AudioManager.Instance?.PlayVoiceBlip(chosen.Name);
         }
         var normal = Frame("c0c8eb", 2);
-        var chosen = Frame("ffdb88", 5);
+        var chosen = Frame("ffdb88", 4);
         var hover = Frame("fffdef", 3);
         var focus = Frame("b3faff", 2);
         focus.BgColor = Colors.Transparent;
-        focus.SetExpandMarginAll(4);
+        focus.ExpandMargin = 4;
         foreach (var look in BattleLook.Choices)
         {
-            var item = new Button { Name = look.Id, CustomMinimumSize = new(84,84), PivotOffset = new(42,42),
+            var item = new Button { Name = look.Id, CustomMinimumSize = new(84,84),
                 Icon = look.Face, IconAlignment = HorizontalAlignment.Center, ExpandIcon = true,
-                TextureFilter = CanvasItem.TextureFilterEnum.Linear, ToggleMode = true, AccessibilityName = $"{look.Name} 전투 외형",
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest, ToggleMode = true, AccessibilityName = $"{look.Name} 전투 외형",
                 TooltipText = $"{look.Name} 전투 외형" };
             item.AddThemeStyleboxOverride("normal", normal);
             item.AddThemeStyleboxOverride("pressed", chosen);

@@ -19,8 +19,10 @@ uniform vec4 rim_color : source_color = vec4(0.886, 0.737, 1.0, 1.0);
 uniform float rim_strength = 0.28;
 
 // The expression and the portrait share one warped UV, even during blinks.
-uniform sampler2D expression_sheet : source_color, filter_linear, repeat_disable;
+uniform sampler2D expression_sheet : source_color, filter_nearest, repeat_disable;
 uniform int face_frame = -1;
+// Texture pixels per art pixel. The warp moves whole art pixels, never fractions.
+uniform float art_pixel = 4.0;
 varying vec4 tint;
 
 void vertex() {
@@ -69,28 +71,29 @@ vec2 compute_warp(vec2 full_uv) {
 }
 
 void fragment() {
-	vec2 full_uv = UV;
-	vec2 warped_uv = UV + compute_warp(UV);
+	vec2 dot_uv = TEXTURE_PIXEL_SIZE * art_pixel;
+	vec2 full_uv = (floor(UV / dot_uv) + 0.5) * dot_uv;
+	vec2 warped_uv = full_uv + round(compute_warp(full_uv) / dot_uv) * dot_uv;
 
 	// Keep sampling cleanly inside texture bounds to avoid edge smearing.
 	float in_bounds = step(0.0, warped_uv.x) * step(warped_uv.x, 1.0)
 		* step(0.0, warped_uv.y) * step(warped_uv.y, 1.0);
 	vec4 base = texture(TEXTURE, clamp(warped_uv, vec2(0.001), vec2(0.999))) * in_bounds;
 	if (face_frame >= 0) {
-		// 3x3 cropped faces from paint-oath.mjs. Feather the JPEG-like WebP boundary.
+		// 3x3 cropped faces from paint-oath.mjs, on the same pixel grid as the bust.
 		vec2 local = warped_uv * vec2(900.0, 880.0) - vec2(176.0, 188.0);
 		vec2 size = vec2(352.0, 240.0);
 		vec2 edge = min(local, size - local);
 		if (min(edge.x, edge.y) > 0.5) {
 			vec2 cell = vec2(float(face_frame % 3), float(face_frame / 3));
 			vec4 face = texture(expression_sheet, (cell + local / size) / 3.0);
-			base = mix(base, face, smoothstep(0.5, 10.0, min(edge.x, edge.y)));
+			base = face;
 		}
 	}
 
 	// PLATiNA :: LAB-style crisp silhouette rim-light & subtle sparkle sheen on reactions.
 	if (base.a > 0.02 && rim_strength > 0.001) {
-		vec2 px = TEXTURE_PIXEL_SIZE * 2.2;
+		vec2 px = dot_uv;
 		float a_l = texture(TEXTURE, clamp(warped_uv + vec2(-px.x, 0.0), vec2(0.0), vec2(1.0))).a;
 		float a_r = texture(TEXTURE, clamp(warped_uv + vec2(px.x, 0.0), vec2(0.0), vec2(1.0))).a;
 		float a_u = texture(TEXTURE, clamp(warped_uv + vec2(0.0, -px.y), vec2(0.0), vec2(1.0))).a;
@@ -102,6 +105,7 @@ void fragment() {
 		// Subtle diagonal glossy sweep when tapped or awakened.
 		if (reaction_pulse > 0.01) {
 			float band = exp(-pow((full_uv.x * 0.8 + full_uv.y * 0.5 - (1.2 - reaction_pulse * 1.4)) / 0.14, 2.0));
+			band = floor(band * 3.0 + 0.5) / 3.0;
 			base.rgb += rim_color.rgb * band * reaction_pulse * 0.24;
 		}
 	}

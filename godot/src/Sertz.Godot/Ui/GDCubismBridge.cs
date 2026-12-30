@@ -90,7 +90,7 @@ internal sealed class GDCubismBridge
             Name = "Live2DDisplay",
             Centered = false,
             Texture = _viewport.GetTexture(),
-            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
         host.AddChild(_display);
 

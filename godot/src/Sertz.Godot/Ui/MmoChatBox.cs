@@ -28,13 +28,12 @@ public partial class MmoChatBox : Control
         OffsetTop = -242;
         OffsetBottom = -66;
 
-        var boxStyle = new StyleBoxFlat
+        var boxStyle = new PixelBox
         {
             BgColor = new Color(0.04f, 0.05f, 0.105f, 0.80f),
             BorderColor = new Color(0.84f, 0.70f, 0.42f, 0.65f),
         };
-        boxStyle.SetBorderWidthAll(2);
-        boxStyle.SetCornerRadiusAll(6);
+        boxStyle.Border = 2;
         boxStyle.ContentMarginLeft = 10;
         boxStyle.ContentMarginRight = 10;
         boxStyle.ContentMarginTop = 8;

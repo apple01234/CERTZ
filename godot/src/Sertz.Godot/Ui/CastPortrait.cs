@@ -13,6 +13,7 @@ namespace Sertz.Godot.Ui;
 internal partial class CastPortrait : Sprite2D
 {
     private const float CanvasHeight = 880f;
+    private const float ArtPixel = 4f; // pixelate-art.py CAST_GRID
     private const string ShaderPath = "res://assets/shaders/live2d_portrait.gdshader";
 
     private readonly Sprite2D _blink = new() { Centered = false, Position = new(195, 207), Visible = false };
@@ -29,6 +30,7 @@ internal partial class CastPortrait : Sprite2D
     // 기준 배치 좌표 (리액션 바운스/틸트 오프셋을 기준 좌표 위에 누적)
     private Vector2 _basePosition;
     private Vector2 _baseScale = Vector2.One;
+    private float _dot = 1;
 
     // Live2D 통합 파라미터 & 스프링 물리 상태
     private Live2DParameters _params;
@@ -61,7 +63,7 @@ internal partial class CastPortrait : Sprite2D
     {
         _rng.Randomize();
         Centered = false;
-        TextureFilter = TextureFilterEnum.Linear;
+        TextureFilter = TextureFilterEnum.Nearest;
         ProcessMode = ProcessModeEnum.Always; // 일시정지 중인 대화 오버레이에서도 Live2D 연출 유지
 
         SetupShaders();
@@ -129,9 +131,12 @@ internal partial class CastPortrait : Sprite2D
 
     public void Place(float center, float bottom, float height)
     {
-        float scale = height / CanvasHeight;
+        // Whole screen pixels per art pixel. A fraction would leave uneven dots in the face.
+        float zoom = GetViewportTransform().Scale.Y;
+        _dot = Mathf.Max(1, Mathf.Round(height * ArtPixel / CanvasHeight * zoom)) / zoom;
+        float scale = _dot / ArtPixel;
         _baseScale = Vector2.One * scale;
-        _basePosition = new Vector2(center - 365f * scale, bottom - height).Round();
+        _basePosition = new Vector2(center - 365f * scale, bottom - CanvasHeight * scale).Round();
         Scale = _baseScale;
         Position = _basePosition;
     }
@@ -247,9 +252,8 @@ internal partial class CastPortrait : Sprite2D
 
         // 기준 좌표 위에 미세한 Live2D 리듬 바운스·리액션 점프를 반영한다.
         float rhythmLift = Mathf.Sin(_elapsed * _profile.RhythmTempo * 2f) * 2.4f * _profile.RhythmAmplitude;
-        float scalePulse = 1f + _params.Breath * 0.007f + _talkBounce * 0.006f;
-        Position = _basePosition + new Vector2(0f, (_hopOffset + rhythmLift) * _baseScale.Y);
-        Scale = new Vector2(_baseScale.X * (1f - _params.Breath * 0.003f), _baseScale.Y * scalePulse);
+        // 도트 한 칸 단위로만 움직인다. 숨쉬기와 말하기 변형은 셰이더가 같은 칸에 맞춰 처리한다.
+        Position = _basePosition + new Vector2(0f, Mathf.Round((_hopOffset + rhythmLift) * _baseScale.Y / _dot) * _dot);
     }
 
     private void SetupShaders()

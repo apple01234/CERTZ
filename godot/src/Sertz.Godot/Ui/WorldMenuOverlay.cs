@@ -66,15 +66,13 @@ public partial class WorldMenuOverlay : Control
         AddChild(center);
 
         var panel = new PanelContainer { CustomMinimumSize = new Vector2(976, 608) };
-        var panelStyle = new StyleBoxFlat
+        var panelStyle = new PixelBox
         {
             BgColor = new Color(0.05f, 0.06f, 0.125f, 0.96f),
             BorderColor = new Color("d8b26a"),
             ShadowColor = new Color(0, 0, 0, 0.65f),
-            ShadowSize = 14,
         };
-        panelStyle.SetBorderWidthAll(2);
-        panelStyle.SetCornerRadiusAll(10);
+        panelStyle.Border = 2;
         panel.AddThemeStyleboxOverride("panel", panelStyle);
         center.AddChild(panel);
 
@@ -459,13 +457,12 @@ public partial class WorldMenuOverlay : Control
             CustomMinimumSize = new Vector2(0, 310),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        var frameStyle = new StyleBoxFlat
+        var frameStyle = new PixelBox
         {
             BgColor = new Color(0.03f, 0.05f, 0.11f, 1f),
             BorderColor = new Color("d8b26a"),
         };
-        frameStyle.SetBorderWidthAll(2);
-        frameStyle.SetCornerRadiusAll(8);
+        frameStyle.Border = 2;
         mapFrame.AddThemeStyleboxOverride("panel", frameStyle);
         _contentBox.AddChild(mapFrame);
 
@@ -484,13 +481,13 @@ public partial class WorldMenuOverlay : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         mapImg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        if (ResourceLoader.Exists("res://assets/ui/world_map_sertz.jpg"))
+        if (ResourceLoader.Exists("res://assets/ui/world_map_sertz.webp"))
         {
-            mapImg.Texture = ResourceLoader.Load<Texture2D>("res://assets/ui/world_map_sertz.jpg");
+            mapImg.Texture = ResourceLoader.Load<Texture2D>("res://assets/ui/world_map_sertz.webp");
         }
         mapRoot.AddChild(mapImg);
 
-        // Pin definitions aligned with the painted landmarks in world_map_sertz.jpg
+        // Pin definitions aligned with the painted landmarks in world_map_sertz.webp
         (string Title, string StageId, float Rx, float Ry, string ColorHex)[] pins =
         [
             ("시작 마을", "village", 0.22f, 0.74f, "ffe48a"),
@@ -536,13 +533,12 @@ public partial class WorldMenuOverlay : Control
             pinBtn.OffsetBottom = 15;
             pinBtn.AddThemeFontSizeOverride("font_size", 12);
 
-            var pinStyle = new StyleBoxFlat
+            var pinStyle = new PixelBox
             {
                 BgColor = isCurrent ? new Color(0.18f, 0.12f, 0.04f, 0.94f) : new Color(0.05f, 0.07f, 0.15f, 0.88f),
                 BorderColor = isCurrent ? new Color("ffe48a") : (unlocked ? new Color(hex) : new Color("5a6070")),
             };
-            pinStyle.SetBorderWidthAll(2);
-            pinStyle.SetCornerRadiusAll(12);
+            pinStyle.Border = 2;
             pinBtn.AddThemeStyleboxOverride("normal", pinStyle);
             pinBtn.AddThemeStyleboxOverride("hover", pinStyle);
             pinBtn.AddThemeStyleboxOverride("disabled", pinStyle);
@@ -612,7 +608,7 @@ public partial class WorldMenuOverlay : Control
                 };
                 CombatHudController.StyleRpgButton(btn, new Color("19243c"), new Color("6faadd"));
                 btn.AddThemeFontSizeOverride("font_size", 16);
-                btn.AddThemeStyleboxOverride("disabled", CombatHudController.MakeRpgPanel(new Color("3b3126"), new Color("e9b769"), 2, 6, 6));
+                btn.AddThemeStyleboxOverride("disabled", CombatHudController.MakeRpgPanel(new Color("3b3126"), new Color("e9b769"), 2, 6));
                 btn.AddThemeColorOverride("font_disabled_color", new Color("ffe1ac"));
                 btn.AddThemeColorOverride("icon_disabled_color", Colors.White);
                 string key = def.Key;
@@ -680,7 +676,7 @@ public partial class WorldMenuOverlay : Control
                 Texture = GD.Load<Texture2D>($"res://assets/title/{layer}.webp"),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
-                TextureFilter = TextureFilterEnum.Linear,
+                TextureFilter = TextureFilterEnum.Nearest,
                 Modulate = new Color("c3c7e8"),
             };
             scene.AddChild(backdrop);

@@ -397,11 +397,10 @@ public partial class DialogueOverlayController : Control
 
     private static void StyleButton(Button btn)
     {
-        StyleBoxFlat Box(Color bg, Color border)
+        PixelBox Box(Color bg, Color border)
         {
-            var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
-            sb.SetBorderWidthAll(2);
-            sb.SetCornerRadiusAll(8);
+            var sb = new PixelBox { BgColor = bg, BorderColor = border };
+            sb.Border = 2;
             sb.ContentMarginLeft = 16;
             sb.ContentMarginRight = 16;
             sb.ContentMarginTop = 8;

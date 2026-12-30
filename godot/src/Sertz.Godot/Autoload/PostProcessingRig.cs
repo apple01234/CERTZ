@@ -113,7 +113,6 @@ public partial class PostProcessingRig : Node
         _screenMat.SetShaderParameter("quality_mode", ActiveProfile.Quality == PostProcessingQuality.High ? 1 : 0);
         _screenMat.SetShaderParameter("bloom_intensity", ActiveProfile.BloomEnabled ? ActiveProfile.BloomIntensity * Mathf.Clamp(flashScale, 0.2f, 1.0f) : 0f);
         _screenMat.SetShaderParameter("bloom_threshold", ActiveProfile.BloomThreshold);
-        _screenMat.SetShaderParameter("bloom_radius", ActiveProfile.BloomRadius);
         _screenMat.SetShaderParameter("tonemap_blend", ActiveProfile.TonemapBlend);
         _screenMat.SetShaderParameter("exposure", ActiveProfile.Exposure);
         _screenMat.SetShaderParameter("contrast", ActiveProfile.Contrast);

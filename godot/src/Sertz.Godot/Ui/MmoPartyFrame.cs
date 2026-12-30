@@ -19,13 +19,12 @@ public partial class MmoPartyFrame : Control
         OffsetRight = 278;
         OffsetBottom = 300;
 
-        var style = new StyleBoxFlat
+        var style = new PixelBox
         {
             BgColor = new Color(0.05f, 0.06f, 0.125f, 0.86f),
             BorderColor = new Color("c9a55c"),
         };
-        style.SetBorderWidthAll(2);
-        style.SetCornerRadiusAll(6);
+        style.Border = 2;
         style.ContentMarginLeft = 10;
         style.ContentMarginRight = 10;
         style.ContentMarginTop = 6;

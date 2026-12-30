@@ -39,15 +39,13 @@ public partial class MemoryJournalOverlay : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        var panelStyle = new StyleBoxFlat
+        var panelStyle = new PixelBox
         {
             BgColor = new Color(0.055f, 0.065f, 0.13f, 0.96f),
             BorderColor = new Color("d8b26a"),
             ShadowColor = new Color(0f, 0f, 0f, 0.55f),
-            ShadowSize = 14,
         };
-        panelStyle.SetBorderWidthAll(2);
-        panelStyle.SetCornerRadiusAll(10);
+        panelStyle.Border = 2;
         panelStyle.ContentMarginLeft = 24;
         panelStyle.ContentMarginRight = 24;
         panelStyle.ContentMarginTop = 20;
@@ -180,11 +178,10 @@ public partial class MemoryJournalOverlay : Control
             Text = text,
             CustomMinimumSize = new Vector2(0, 38),
         };
-        StyleBoxFlat Box(Color bg, Color border)
+        PixelBox Box(Color bg, Color border)
         {
-            var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
-            sb.SetBorderWidthAll(2);
-            sb.SetCornerRadiusAll(7);
+            var sb = new PixelBox { BgColor = bg, BorderColor = border };
+            sb.Border = 2;
             sb.ContentMarginLeft = 12;
             sb.ContentMarginRight = 12;
             return sb;

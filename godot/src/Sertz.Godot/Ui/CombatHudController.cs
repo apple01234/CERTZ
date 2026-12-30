@@ -164,7 +164,7 @@ public partial class CombatHudController : Control
         topLeft.OffsetTop = 14;
         topLeft.OffsetRight = 382;
         topLeft.OffsetBottom = 132;
-        topLeft.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.92f), new Color("d8b26a"), 2, 8));
+        topLeft.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.92f), new Color("d8b26a"), 2));
 
         var oldVBox = GetNode<VBoxContainer>("TopLeft/VBox");
         topLeft.RemoveChild(oldVBox);
@@ -178,10 +178,10 @@ public partial class CombatHudController : Control
             CustomMinimumSize = new Vector2(74, 74),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
-        portraitFrame.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.11f, 0.08f, 0.18f, 0.98f), new Color("f4cb78"), 2, 8, 3));
+        portraitFrame.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.11f, 0.08f, 0.18f, 0.98f), new Color("f4cb78"), 2, 3));
         row.AddChild(portraitFrame);
 
-        var portraitStack = new Control { CustomMinimumSize = new Vector2(68, 68) };
+        var portraitStack = new Control { CustomMinimumSize = new Vector2(72, 72) };
         portraitFrame.AddChild(portraitStack);
 
         var activeLook = GameState.Instance!.Look;
@@ -189,9 +189,9 @@ public partial class CombatHudController : Control
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            TextureFilter = TextureFilterEnum.Linear,
+            TextureFilter = TextureFilterEnum.Nearest,
             Texture = activeLook.Face,
-            PivotOffset = new Vector2(34, 34),
+            PivotOffset = new Vector2(36, 36),
             Name = "BattlePortrait",
         };
         _battlePortrait = portrait;
@@ -201,6 +201,7 @@ public partial class CombatHudController : Control
             _battlePortraitMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/live2d_portrait.gdshader") };
             _battlePortraitMat.SetShaderParameter("rim_color", _portraitProfile.RimColor);
             _battlePortraitMat.SetShaderParameter("rim_strength", 0.30f);
+            _battlePortraitMat.SetShaderParameter("art_pixel", 1f);
             portrait.Material = _battlePortraitMat;
         }
         portraitStack.AddChild(portrait);
@@ -210,7 +211,7 @@ public partial class CombatHudController : Control
         {
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        lvBg.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.08f, 0.06f, 0.14f, 0.94f), new Color("f4cb78"), 1, 4, 2));
+        lvBg.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.08f, 0.06f, 0.14f, 0.94f), new Color("f4cb78"), 1, 2));
         lvBg.SetAnchorsPreset(LayoutPreset.CenterBottom);
         lvBg.OffsetLeft = -24;
         lvBg.OffsetTop = -15;
@@ -236,10 +237,10 @@ public partial class CombatHudController : Control
         topRight.OffsetTop = 194;
         topRight.OffsetRight = -16;
         topRight.OffsetBottom = 248;
-        topRight.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.86f), new Color("c9a55c"), 2, 6, 8));
+        topRight.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.86f), new Color("c9a55c"), 2, 8));
 
         // 3) Boss Raid Bar (Crimson-Gold Frame)
-        _bossPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.14f, 0.03f, 0.07f, 0.94f), new Color("ff5c72"), 2, 8, 10));
+        _bossPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.14f, 0.03f, 0.07f, 0.94f), new Color("ff5c72"), 2, 10));
         _bossNameLabel.AddThemeFontSizeOverride("font_size", 17);
         _bossNameLabel.AddThemeColorOverride("font_color", new Color("ffe8b8"));
         _bossPatternLabel.AddThemeFontSizeOverride("font_size", 16);
@@ -251,7 +252,7 @@ public partial class CombatHudController : Control
         bottomCenter.OffsetTop = -145;
         bottomCenter.OffsetRight = 286;
         bottomCenter.OffsetBottom = -79;
-        bottomCenter.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.045f, 0.055f, 0.115f, 0.90f), new Color("c8a45c"), 2, 8, 6));
+        bottomCenter.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.045f, 0.055f, 0.115f, 0.90f), new Color("c8a45c"), 2, 6));
 
         var skillsRow = GetNode<HBoxContainer>("BottomCenter/Skills");
         skillsRow.AddThemeConstantOverride("separation", 8);
@@ -272,7 +273,7 @@ public partial class CombatHudController : Control
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = new Vector2(130, 52),
             };
-            card.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.07f, 0.08f, 0.15f, 0.95f), accent, 2, 6, 4));
+            card.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.07f, 0.08f, 0.15f, 0.95f), accent, 2, 4));
 
             var hbox = new HBoxContainer();
             hbox.AddThemeConstantOverride("separation", 6);
@@ -362,7 +363,7 @@ public partial class CombatHudController : Control
         _dockPanel.OffsetTop = -74;
         _dockPanel.OffsetRight = 370;
         _dockPanel.OffsetBottom = -10;
-        _dockPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.05f, 0.06f, 0.12f, 0.92f), new Color("d8b26a"), 2, 8, 5));
+        _dockPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.05f, 0.06f, 0.12f, 0.92f), new Color("d8b26a"), 2, 5));
         AddChild(_dockPanel);
 
         _campaignActionRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -511,7 +512,7 @@ public partial class CombatHudController : Control
         strip.AddChild(new Polygon2D { Polygon = points, Color = new Color("231b43") });
         var cutinPortrait = new Polygon2D {
             Polygon = points, Texture = GD.Load<Texture2D>($"res://assets/illustrations/{actor.Id}.webp"),
-            TextureFilter = TextureFilterEnum.Linear,
+            TextureFilter = TextureFilterEnum.Nearest,
             UV = points.Select(p => p * .9f + new Vector2(197, 296)).ToArray(),
         };
         if (ResourceLoader.Exists("res://assets/shaders/live2d_portrait.gdshader"))
@@ -716,25 +717,23 @@ public partial class CombatHudController : Control
         _potionButton.Disabled = hpPots <= 0;
     }
 
-    internal static StyleBoxFlat MakeRpgPanel(Color bg, Color border, int borderW, int radius, int margin = 8)
+    internal static PixelBox MakeRpgPanel(Color bg, Color border, int borderW, int margin = 8)
     {
-        var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
-        sb.SetBorderWidthAll(borderW);
-        sb.SetCornerRadiusAll(radius);
+        var sb = new PixelBox { BgColor = bg, BorderColor = border };
+        sb.Border = borderW;
         sb.ContentMarginLeft = margin;
         sb.ContentMarginRight = margin;
         sb.ContentMarginTop = Math.Max(4, margin - 2);
         sb.ContentMarginBottom = Math.Max(4, margin - 2);
-        sb.ShadowColor = new Color(0, 0, 0, 0.45f);
-        sb.ShadowSize = 6;
+        sb.ShadowColor = new Color(0, 0, 0, 0.55f);
         return sb;
     }
 
     internal static void StyleRpgButton(Button btn, Color bg, Color border)
     {
-        var normal = MakeRpgPanel(bg, border, 2, 6, 6);
-        var hover = MakeRpgPanel(bg.Lightened(0.14f), border.Lightened(0.2f), 2, 6, 6);
-        var pressed = MakeRpgPanel(bg.Darkened(0.12f), new Color("ffe48a"), 2, 6, 6);
+        var normal = MakeRpgPanel(bg, border, 2, 6);
+        var hover = MakeRpgPanel(bg.Lightened(0.14f), border.Lightened(0.2f), 2, 6);
+        var pressed = MakeRpgPanel(bg.Darkened(0.12f), new Color("ffe48a"), 2, 6);
         btn.AddThemeStyleboxOverride("normal", normal);
         btn.AddThemeStyleboxOverride("hover", hover);
         btn.AddThemeStyleboxOverride("pressed", pressed);

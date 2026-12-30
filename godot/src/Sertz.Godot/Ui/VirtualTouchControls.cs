@@ -98,8 +98,8 @@ public partial class VirtualTouchControls : Control
         if (!Visible) return;
 
         // 좌측 가상 조이스틱
-        DrawCircle(_stickOrigin, StickMaxRadius, new Color("101429aa"));
-        DrawArc(_stickOrigin, StickMaxRadius, 0f, Mathf.Tau, 48, new Color("efcb89d0"), 2.5f);
+        World.PixelDraw.Disc(this, _stickOrigin, StickMaxRadius, new Color("101429aa"));
+        World.PixelDraw.Ring(this, _stickOrigin, StickMaxRadius, 3, new Color("efcb89d0"));
         for (int i = 0; i < 4; i++)
         {
             var axis = Vector2.Up.Rotated(i * Mathf.Pi / 2);
@@ -107,7 +107,7 @@ public partial class VirtualTouchControls : Control
                 _stickOrigin + axis * 43 + axis.Orthogonal() * 7], new Color("fff0bf"), 3);
         }
         Vector2 knobPos = _stickTouchIndex >= 0 ? _stickCurrent : _stickOrigin;
-        DrawCircle(knobPos, 26f, new Color(0.88f, 0.92f, 1.0f, 0.65f));
+        World.PixelDraw.Disc(this, knobPos, 26f, new Color(0.88f, 0.92f, 1.0f, 0.65f));
 
         // 우측 액션 버튼
         var font = GetThemeDefaultFont();
@@ -117,10 +117,9 @@ public partial class VirtualTouchControls : Control
             Vector2 center = br + btn.OffsetFromBottomRight;
             bool pressed = _activeButtonTouches.ContainsValue(btn.ActionName);
             var accent = new Color(btn.AccentColor.Lightened(.25f), 1f);
-            DrawCircle(center, btn.Radius, new Color("101429e6").Lerp(accent, pressed ? .6f : .17f));
-            DrawArc(center, btn.Radius, 0f, Mathf.Tau, 48, new Color("141222"), 5f);
-            DrawArc(center, btn.Radius, 0f, Mathf.Tau, 48, pressed ? Colors.White : accent, 2.5f);
-            DrawArc(center, btn.Radius - 5, 0f, Mathf.Tau, 48, new Color(accent, .52f), 1f);
+            World.PixelDraw.Disc(this, center, btn.Radius, new Color("101429e6").Lerp(accent, pressed ? .6f : .17f));
+            World.PixelDraw.Ring(this, center, btn.Radius, 9, new Color("141222"));
+            World.PixelDraw.Ring(this, center, btn.Radius, 3, pressed ? Colors.White : accent);
 
             if (font is not null)
             {

@@ -6,12 +6,13 @@ render_mode blend_mix, unshaded;
 // Tonemapping, Color Grading, Radial RGB Chromatic Aberration, and Vignette
 // all visibly execute on both Windows Desktop (EXE) and Android GLES3 (APK).
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
 
+// Glow, vignette and aberration step in dots this wide (screen pixels). The art itself is never resampled.
+uniform float dot_size = 3.0;
 uniform int quality_mode = 1; // 0 = Low (single-fetch mobile), 1 = High (full desktop bloom + CA)
 uniform float bloom_intensity : hint_range(0.0, 1.5) = 0.38;
 uniform float bloom_threshold : hint_range(0.2, 1.2) = 0.76;
-uniform float bloom_radius : hint_range(0.5, 6.0) = 2.6;
 uniform float tonemap_blend : hint_range(0.0, 1.0) = 0.65;
 uniform float exposure : hint_range(0.5, 1.8) = 1.04;
 uniform float contrast : hint_range(0.7, 1.4) = 1.06;
@@ -43,13 +44,16 @@ vec3 extract_bright(vec3 col, float threshold) {
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
-	vec2 centered = uv - vec2(0.5);
+	vec2 cell = SCREEN_PIXEL_SIZE * dot_size;
+	vec2 dot_uv = (floor(uv / cell) + 0.5) * cell;
+	vec2 centered = dot_uv - vec2(0.5);
 	float dist = length(centered * vec2(1.16, 1.0));
 
 	// 1. Base sample (+ true radial RGB chromatic aberration on Desktop impact/awakening pulses)
 	vec3 col;
 	if (quality_mode >= 1 && ca_offset > 0.0001) {
 		vec2 dir = normalize(centered + vec2(0.0001)) * ca_offset * smoothstep(0.12, 0.85, dist);
+		dir = round(dir / cell) * cell;
 		float r = texture(screen_texture, clamp(uv + dir, vec2(0.001), vec2(0.999))).r;
 		float g = texture(screen_texture, uv).g;
 		float b = texture(screen_texture, clamp(uv - dir, vec2(0.001), vec2(0.999))).b;
@@ -60,19 +64,21 @@ void fragment() {
 
 	// 2. True 9-tap dual-ring soft-knee Bloom / Glow (Desktop High mode only)
 	if (quality_mode >= 1 && bloom_intensity > 0.001) {
-		vec2 px = SCREEN_PIXEL_SIZE * bloom_radius;
+		vec2 px = cell;
 		vec3 glow = vec3(0.0);
 		// Inner cardinal ring
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(-px.x, 0.0), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(0.0, -px.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(-px.x, 0.0), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(0.0, -px.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.16;
 		// Outer diagonal ring (2x radius for soft cinematic halo)
-		vec2 px2 = px * 1.9;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(px2.x, px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(-px2.x, px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(px2.x, -px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
-		glow += extract_bright(texture(screen_texture, clamp(uv + vec2(-px2.x, -px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
+		vec2 px2 = px * 2.0;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(px2.x, px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(-px2.x, px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(px2.x, -px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
+		glow += extract_bright(texture(screen_texture, clamp(dot_uv + vec2(-px2.x, -px2.y), vec2(0.001), vec2(0.999))).rgb, bloom_threshold) * 0.09;
+
+		glow = floor(glow * 6.0 + 0.5) / 6.0;
 
 		// Screen blend prevents clipping bright UI/FX into harsh flat white
 		vec3 bloom_add = glow * bloom_intensity;
@@ -99,7 +105,7 @@ void fragment() {
 	}
 
 	// 5. Cinematic Vignette + Combat / Awakening Edge Wash
-	float vig = smoothstep(vignette_softness, 0.94, dist);
+	float vig = floor(smoothstep(vignette_softness, 0.94, dist) * 8.0 + 0.5) / 8.0;
 	col = mix(col, col * vec3(0.18, 0.16, 0.28), vig * vignette_strength);
 	if (pulse_strength > 0.001) {
 		col = mix(col, clamp(col + pulse_color.rgb * 0.42, vec3(0.0), vec3(1.0)), vig * pulse_strength * 0.55);

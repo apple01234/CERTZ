@@ -39,7 +39,7 @@ public partial class Projectile2D : CharacterBody2D
 
     public override void _Draw()
     {
-        DrawCircle(Vector2.Zero, 10f, new Color(CoreColor.R, CoreColor.G, CoreColor.B, 0.35f));
-        DrawCircle(Vector2.Zero, 5.5f, CoreColor);
+        World.PixelDraw.Disc(this, Vector2.Zero, 10f, new Color(CoreColor.R, CoreColor.G, CoreColor.B, 0.35f));
+        World.PixelDraw.Disc(this, Vector2.Zero, 5.5f, CoreColor);
     }
 }

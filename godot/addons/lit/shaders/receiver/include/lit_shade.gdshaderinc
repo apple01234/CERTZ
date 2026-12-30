@@ -419,6 +419,9 @@ vec3 lit_shade(int i LIT_LINE_PARAMS, vec3 albedo, vec3 N, vec3 spec_shin, float
 		if (dist > range_px) {
 			return vec3(0.0);                // beyond range
 		}
+		// SERTZ local change: light falls off in pixel-art rings (3px dots, 7 steps below).
+		to_light_px = (floor(to_light_px / 3.0) + 0.5) * 3.0;
+		dist = length(to_light_px);
 		Ldir = normalize(vec3(to_light_px, height_px));
 		atten = pow(clamp(1.0 - dist / range_px, 0.0, 1.0), falloff);
 
@@ -473,9 +476,9 @@ vec3 lit_shade(int i LIT_LINE_PARAMS, vec3 albedo, vec3 N, vec3 spec_shin, float
 
 	float ndotl = max(dot(N, Ldir), 0.0);
 #ifdef LIT_LINE
-	float irr = is_line ? line_irr : ndotl * atten;
+	float irr = is_line ? line_irr : floor(ndotl * atten * 7.0 + 0.5) / 7.0;
 #else
-	float irr = ndotl * atten;
+	float irr = floor(ndotl * atten * 7.0 + 0.5) / 7.0;
 #endif
 
 	vec3 contribution;

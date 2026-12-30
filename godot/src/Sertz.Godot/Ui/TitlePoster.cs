@@ -14,24 +14,22 @@ public partial class TitleScreenController
 
     private void Poster(DesktopMenu settings)
     {
-        _stage.TextureFilter = _logo.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        _stage.TextureFilter = _logo.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         var poster = GetNode<Node2D>("Poster");
         poster.AddChild(_stage);
-        var camera = new Node2D { Position = new Vector2(512, 354), Scale = Vector2.One * 1.012f };
+        var camera = new Node2D { Position = new Vector2(512, 354), Scale = Vector2.One };
         _stage.AddChild(camera);
         var world = new Node2D { Position = new Vector2(-512, -354) };
         camera.AddChild(world);
-        Oscillate(camera, "scale", Vector2.One * 1.03f, Vector2.One * 1.012f, 11);
 
         void Plane(string layer, float travel, double duration)
         {
             var plane = new Sprite2D { Texture = Art(layer), Position = new Vector2(512 - travel, 285.5f) };
             world.AddChild(plane);
-            if (layer == "sky") plane.Scale = Vector2.One * 1.045f;
             Oscillate(plane, "position:x", 512 + travel, 512 - travel, duration);
         }
 
-        Plane("sky", 7, 38);
+        Plane("sky", 5, 38);
         Plane("land", 1.3f, 4);
         Plane("front", 2.4f, 4);
         poster.AddChild(_hero);
@@ -58,13 +56,8 @@ public partial class TitleScreenController
         AddChild(_costume);
         AddChild(_looks);
         _costume.AddThemeFontSizeOverride("font_size", 25);
-        var ribbon = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = new GradientTexture2D { Gradient = new Gradient {
-                Offsets = [0, .26f, .74f, 1],
-                Colors = [new Color("201b3c00"), new Color("201b3cf0"), new Color("201b3cf0"), new Color("201b3c00")] } } };
-        _costume.AddChild(ribbon);
-        ribbon.ShowBehindParent = true;
-        ribbon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _costume.VerticalAlignment = VerticalAlignment.Center;
+        _costume.AddThemeStyleboxOverride("normal", new PixelBox { BgColor = new Color("201b3cf0"), BorderColor = new Color("8d7bb8") });
         _costume.AddThemeColorOverride("font_color", new Color("ffefc7"));
         _costume.AddThemeColorOverride("font_outline_color", new Color("211837"));
         _costume.AddThemeConstantOverride("outline_size", 3);
@@ -86,10 +79,13 @@ public partial class TitleScreenController
 
     private void LayoutPoster()
     {
-        float scale = Mathf.Max(Size.X / 1024, Size.Y / 571);
+        // Both the landscape (3px art dots) and the logo (2px) land on whole screen pixels.
+        float zoom = GetViewportTransform().Scale.Y;
+        float cover = Mathf.Max(Size.X / 1024, Size.Y / 571);
+        float scale = Mathf.Ceil(cover * 1.015f * 3 * zoom) / (3 * zoom);
         _stage.Scale = Vector2.One * scale;
         Vector2 crop = (Size - new Vector2(1024, 571) * scale) * .5f;
-        _stage.Position = crop;
+        _stage.Position = crop.Round();
         float right = Size.X * .715f;
         _hero.Place(right, Size.Y + 3, Mathf.Min(Size.Y * .995f, Size.X * .6f));
         var row = _looks.GetCombinedMinimumSize();
@@ -100,9 +96,12 @@ public partial class TitleScreenController
 
         // Keep the menu below the title while the landscape covers the viewport.
         float center = Mathf.Max(221, Size.X * .276f);
-        float logoScale = Mathf.Min(scale, Mathf.Min((Size.Y - 405) / 232, Size.X * .44f / 388));
+        float logoScale = Mathf.Min(cover, Mathf.Min((Size.Y - 405) / 232, Size.X * .44f / 388));
+        float dots = Mathf.Ceil(logoScale * 2 * zoom) / (2 * zoom);
+        bool roomy = 388 * dots <= Size.X * .47f && 232 * dots + 346 <= Size.Y;
+        logoScale = roomy ? dots : Mathf.Max(1, Mathf.Floor(logoScale * 2 * zoom)) / (2 * zoom);
         float y = Mathf.Max(26, (Size.Y - 232 * logoScale - 320) * .5f);
-        _logo.Position = new Vector2(center - 194 * logoScale, y);
+        _logo.Position = new Vector2(center - 194 * logoScale, y).Round();
         _logo.Scale = Vector2.One * logoScale;
         GetNode<PanelContainer>("Menu").Position = new Vector2(center - 195, y + 232 * logoScale + 22).Round();
     }

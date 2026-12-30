@@ -100,11 +100,10 @@ public partial class TitleScreenController : Control
 
     private static void Style(Button button, bool primary, int size = 20)
     {
-        StyleBoxFlat Skin(string fill, string edge)
+        PixelBox Skin(string fill, string edge)
         {
-            var box = new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(edge) };
-            box.SetCornerRadiusAll(7);
-            box.SetBorderWidthAll(2);
+            var box = new PixelBox { BgColor = new Color(fill), BorderColor = new Color(edge) };
+            box.Border = 2;
             return box;
         }
         button.AddThemeStyleboxOverride("normal", primary ? Skin("6142a0", "efcdff") : Skin("252442", "686990"));

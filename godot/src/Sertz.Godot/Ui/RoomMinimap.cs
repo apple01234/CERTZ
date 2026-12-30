@@ -94,26 +94,26 @@ public partial class RoomMinimap : Control
         }
 
         // Entrance & Exit
-        DrawCircle(ToMap(_room.Entrance), 3.2f, new Color("7496d8"));
+        World.PixelDraw.Disc(this, ToMap(_room.Entrance).Round(), 3.2f, new Color("7496d8"), 2);
         if (_room.Gate.Visible)
         {
-            DrawCircle(ToMap(_room.Exit), 4.2f, new Color("66f0ff"));
+            World.PixelDraw.Disc(this, ToMap(_room.Exit).Round(), 4.2f, new Color("66f0ff"), 2);
         }
 
         // Save Star & Memory Flower
         if (_room.SaveStarPos is Vector2 star)
         {
-            DrawCircle(ToMap(star), 3.6f, new Color("ffe168"));
+            World.PixelDraw.Disc(this, ToMap(star).Round(), 3.6f, new Color("ffe168"), 2);
         }
         if (_room.MemoryFlowerPos is Vector2 flower)
         {
-            DrawCircle(ToMap(flower), 3.0f, new Color("8ce0ff"));
+            World.PixelDraw.Disc(this, ToMap(flower).Round(), 3.0f, new Color("8ce0ff"), 2);
         }
 
         // NPCs
         foreach (var npc in _room.Npcs)
         {
-            DrawCircle(ToMap(npc.Position), 3.2f, new Color("ffb964"));
+            World.PixelDraw.Disc(this, ToMap(npc.Position).Round(), 3.2f, new Color("ffb964"), 2);
         }
 
         // Active enemies
@@ -121,7 +121,7 @@ public partial class RoomMinimap : Control
         {
             if (node is IDamageableActor { IsAlive: true } actor)
             {
-                DrawCircle(ToMap(actor.ActorPosition), 3.2f, new Color("ff5874"));
+                World.PixelDraw.Disc(this, ToMap(actor.ActorPosition).Round(), 3.2f, new Color("ff5874"), 2);
             }
         }
 
@@ -129,8 +129,8 @@ public partial class RoomMinimap : Control
         if (_player is not null && IsInstanceValid(_player))
         {
             var pp = ToMap(_player.Position);
-            DrawCircle(pp, 4.6f, new Color("ffffff"));
-            DrawCircle(pp, 2.5f, new Color("ffe478"));
+            World.PixelDraw.Disc(this, pp.Round(), 4.6f, new Color("ffffff"), 2);
+            World.PixelDraw.Disc(this, pp.Round(), 2.5f, new Color("ffe478"), 2);
         }
 
         var font = ThemeDB.FallbackFont;

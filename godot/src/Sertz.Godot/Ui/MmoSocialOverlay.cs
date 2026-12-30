@@ -29,13 +29,12 @@ public partial class MmoSocialOverlay : Control
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var style = new StyleBoxFlat
+        var style = new PixelBox
         {
             BgColor = new Color(0.025f, 0.028f, 0.055f, 0.98f),
             BorderColor = new Color(0.95f, 0.95f, 1.0f, 1.0f),
         };
-        style.SetBorderWidthAll(4);
-        style.SetCornerRadiusAll(2);
+        style.Border = 4;
         style.ContentMarginLeft = 22;
         style.ContentMarginRight = 22;
         style.ContentMarginTop = 18;
@@ -271,11 +270,10 @@ public partial class MmoSocialOverlay : Control
     private static Button MakeBtn(string text, Action onPressed, int minW)
     {
         var btn = new Button { Text = text, CustomMinimumSize = new Vector2(minW, 38) };
-        StyleBoxFlat Box(Color bg, Color border)
+        PixelBox Box(Color bg, Color border)
         {
-            var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
-            sb.SetBorderWidthAll(2);
-            sb.SetCornerRadiusAll(2);
+            var sb = new PixelBox { BgColor = bg, BorderColor = border };
+            sb.Border = 2;
             sb.ContentMarginLeft = 10;
             sb.ContentMarginRight = 10;
             return sb;

@@ -6,7 +6,7 @@ namespace Sertz.Godot.World;
 
 /// <summary>
 /// 적/보스 공격 전조(Telegraph) 시각화 노드.
-/// 공격 실행 전에 직선(돌진)·부채꼴(탄막)·원형(영역 장악) 경고를 안티앨리어싱 라인으로 선명하게 그려
+/// 공격 실행 전에 직선(돌진)·부채꼴(탄막)·원형(영역 장악) 경고를 도트로 또렷하게 그려
 /// 플레이어가 저스트 회피와 반격 타이밍을 명확히 파악할 수 있게 한다.
 /// </summary>
 public partial class TelegraphRing2D : Node2D
@@ -51,10 +51,9 @@ public partial class TelegraphRing2D : Node2D
             float end = Mathf.Pi / 2 + Mathf.Tau * _progress;
             var tip = Vector2.FromAngle(end) * 48f;
             var gold = new Color("ffda75", alphaBase);
-            DrawArc(Vector2.Zero, 48, 0, Mathf.Tau, 48, new Color("281b35", alphaBase), 7, true);
-            DrawArc(Vector2.Zero, 48, Mathf.Pi / 2, end, 48, gold, 4, true);
-            DrawColoredPolygon([tip + Vector2.Up * 6, tip + Vector2.Right * 5,
-                tip + Vector2.Down * 6, tip + Vector2.Left * 5], new Color("fff4ce", alphaBase));
+            PixelDraw.Ring(this, Vector2.Zero, 48, 9, new Color("281b35", alphaBase));
+            PixelDraw.Arc(this, Vector2.Zero, 48, Mathf.Pi / 2, Mathf.Tau * _progress, _ => 4, _ => gold, 4);
+            PixelDraw.Disc(this, (tip / PixelDraw.Dot).Round() * PixelDraw.Dot, 6, new Color("fff4ce", alphaBase));
             return;
         }
 
@@ -67,18 +66,18 @@ public partial class TelegraphRing2D : Node2D
         switch (_shape)
         {
             case TelegraphShape.AreaRing:
-                DrawCircle(Vector2.Zero, _radius, new Color(dangerFill, alphaBase * 0.13f));
-                DrawCircle(Vector2.Zero, _radius * _progress, dangerFill);
-                DrawArc(Vector2.Zero, _radius, 0f, Mathf.Tau, 56, dangerEdge, 2.8f, antialiased: true);
-                DrawArc(Vector2.Zero, _radius * _progress, 0f, Mathf.Tau, 48, dangerCore, 1.8f, antialiased: true);
+                PixelDraw.Disc(this, Vector2.Zero, _radius, new Color(dangerFill, alphaBase * 0.13f));
+                PixelDraw.Disc(this, Vector2.Zero, _radius * _progress, dangerFill);
+                PixelDraw.Ring(this, Vector2.Zero, _radius, 3, dangerEdge);
+                PixelDraw.Ring(this, Vector2.Zero, _radius * _progress, 3, dangerCore);
                 break;
 
             case TelegraphShape.Annulus:
                 float inner = AttackZone.RingSafeRadius;
-                DrawArc(Vector2.Zero, (_radius + inner) / 2, 0, Mathf.Tau, 64, dangerFill, _radius - inner, true);
-                DrawArc(Vector2.Zero, inner, 0, Mathf.Tau, 48, dangerEdge, 3, true);
-                DrawArc(Vector2.Zero, _radius, 0, Mathf.Tau, 64, dangerEdge, 3, true);
-                DrawArc(Vector2.Zero, Mathf.Lerp(_radius, inner, _progress), 0, Mathf.Tau, 64, dangerCore, 2, true);
+                PixelDraw.Ring(this, Vector2.Zero, (_radius + inner) / 2, _radius - inner, dangerFill);
+                PixelDraw.Ring(this, Vector2.Zero, inner, 3, dangerEdge);
+                PixelDraw.Ring(this, Vector2.Zero, _radius, 3, dangerEdge);
+                PixelDraw.Ring(this, Vector2.Zero, Mathf.Lerp(_radius, inner, _progress), 3, dangerCore);
                 break;
 
             case TelegraphShape.DashLine:
@@ -92,9 +91,9 @@ public partial class TelegraphRing2D : Node2D
                     end - perp * halfW,
                     -perp * halfW,
                 ];
-                DrawColoredPolygon(poly, dangerFill);
-                DrawPolyline([poly[0], poly[1], poly[2], poly[3], poly[0]], dangerEdge, 2.2f, antialiased: true);
-                DrawLine(Vector2.Zero, end * _progress, dangerCore, 4.0f, antialiased: true);
+                PixelDraw.Fill(this, poly, dangerFill);
+                for (int i = 0; i < 4; i++) PixelDraw.Line(this, poly[i], poly[(i + 1) % 4], 3, dangerEdge);
+                PixelDraw.Line(this, Vector2.Zero, end * _progress, 3, dangerCore);
                 break;
 
             case TelegraphShape.ProjectileFan:
@@ -102,12 +101,12 @@ public partial class TelegraphRing2D : Node2D
                 float spread = AttackZone.ProjectileSpacing * _fanHalf;
                 Vector2 leftEdge = _direction.Rotated(-spread) * fanLength;
                 Vector2 rightEdge = _direction.Rotated(spread) * fanLength;
-                DrawColoredPolygon([Vector2.Zero, leftEdge, _direction * fanLength, rightEdge], dangerFill);
+                PixelDraw.Fill(this, [Vector2.Zero, leftEdge, _direction * fanLength, rightEdge], dangerFill);
                 for (int i = -_fanHalf; i <= _fanHalf; i++)
                 {
                     Vector2 ray = _direction.Rotated(i * AttackZone.ProjectileSpacing) * fanLength;
-                    DrawLine(Vector2.Zero, ray, dangerCore, 1.3f, antialiased: true);
-                    DrawLine(Vector2.Zero, ray * _progress, dangerEdge, 3.0f, antialiased: true);
+                    PixelDraw.Line(this, Vector2.Zero, ray, 1.5f, dangerCore);
+                    PixelDraw.Line(this, Vector2.Zero, ray * _progress, 3, dangerEdge);
                 }
                 break;
         }
