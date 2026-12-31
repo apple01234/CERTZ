@@ -44,13 +44,27 @@ internal static class PixelDraw
     {
         if (Mathf.IsZeroApprox(sweep)) return;
         float sign = Mathf.Sign(sweep), span = Mathf.Abs(sweep);
-        int cells = Mathf.CeilToInt((radius + maxWidth / 2) / Dot);
+        float outer = radius + maxWidth / 2, inner = Mathf.Max(0, radius - maxWidth / 2);
+        int cells = Mathf.CeilToInt(outer / Dot);
         for (int y = -cells; y < cells; y++)
-        for (int x = -cells; x < cells; x++)
+        {
+            // Only scan the two strips that can touch the arc. Round outwards so the
+            // original pixel-center test still decides exact boundary ties.
+            float row = (y + .5f) * Dot;
+            int end = Mathf.CeilToInt(Mathf.Sqrt(Mathf.Max(0, outer * outer - row * row)) / Dot);
+            int start = Mathf.FloorToInt(Mathf.Sqrt(Mathf.Max(0, inner * inner - row * row)) / Dot);
+            for (int x = start; x < end; x++)
+            {
+                DrawPixel(-x - 1, y);
+                DrawPixel(x, y);
+            }
+        }
+
+        void DrawPixel(int x, int y)
         {
             var p = new Vector2(x + .5f, y + .5f) * Dot;
             float off = Mathf.Abs(p.Length() - radius);
-            if (off > maxWidth / 2) continue;
+            if (off > maxWidth / 2) return;
             float t = Mathf.PosMod((p.Angle() - from) * sign, Mathf.Tau) / span;
             if (t <= 1 && off <= width(t) / 2)
                 item.DrawRect(new Rect2(center + new Vector2(x, y) * Dot, Vector2.One * Dot), color(t));

@@ -39,6 +39,7 @@ public enum TelegraphShape
 public static class AttackZone
 {
     public const float RingSafeRadius = 78f;
+    public const float ProjectileRadius = 10f;
     public const float ProjectileSpacing = 0.24f;
 
     public static bool Contains(TelegraphShape shape, double forward, double lateral, double radius, double length = 0)

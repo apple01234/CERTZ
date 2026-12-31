@@ -59,8 +59,13 @@ public partial class WorldController : Node2D
     private StageDefinition? _currentStage;
     private StoryBoss2D? _activeStoryBoss;
 
+    private bool _previousAutoQuit;
+    private ConfirmationDialog? _quitRetry;
+
     public override void _Ready()
     {
+        _previousAutoQuit = GetTree().AutoAcceptQuit;
+        GetTree().AutoAcceptQuit = false;
         if (OathUi.Touch) GetTree().QuitOnGoBack = false;
         _enemyScene = ResourceLoader.Load<PackedScene>("res://scenes/Enemy.tscn");
         _bossDioScene = ResourceLoader.Load<PackedScene>("res://scenes/BossDio.tscn");
@@ -196,9 +201,15 @@ public partial class WorldController : Node2D
 
     public override void _Notification(int what)
     {
-        if ((what == NotificationApplicationPaused || what == NotificationWMCloseRequest) && IsNodeReady())
+        if (!IsNodeReady()) return;
+        if (what == NotificationWMCloseRequest)
+        {
+            RequestQuit();
+            return;
+        }
+        if (what == NotificationApplicationPaused)
             GameState.Instance?.SaveCampaignProgress();
-        if (what != NotificationWMGoBackRequest || !IsNodeReady() || _transitioning || !OathUi.Touch) return;
+        if (what != NotificationWMGoBackRequest || _quitRetry is not null || _transitioning || !OathUi.Touch) return;
         if (_desktop.Visible) _desktop.Close();
         else if (_worldMenu.Visible) _worldMenu.Back();
         else if (_journal.Visible) _journal.Back();
@@ -207,8 +218,50 @@ public partial class WorldController : Node2D
         else if (!_hud.CloseMenu() && !GetTree().Paused) _desktop.Open();
     }
 
+    private void RequestQuit()
+    {
+        if (GameState.Instance is not { RunMode: GameRunMode.StoryCampaign } gs || gs.SaveCampaignProgress())
+        {
+            GetTree().Quit();
+            return;
+        }
+
+        // A second close request retries the same save without nesting windows or losing pause ownership.
+        if (_quitRetry is not null)
+        {
+            _quitRetry.DialogText = "다시 저장하지 못했습니다.\n저장 공간과 쓰기 권한을 확인하세요.";
+            return;
+        }
+        bool wasPaused = GetTree().Paused;
+        GetTree().Paused = true;
+        var prompt = _quitRetry = new ConfirmationDialog
+        {
+            Name = "RetryQuit", Title = "저장 실패", Exclusive = true, Borderless = true, DialogHideOnOk = false,
+            DialogText = "진행 상황을 저장하지 못했습니다.\n저장 공간을 확인한 뒤 다시 시도하세요.",
+            OkButtonText = "다시 저장하고 종료", CancelButtonText = "게임으로 돌아가기",
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(prompt);
+        prompt.AddThemeStyleboxOverride("panel", OathUi.Frame(20));
+        prompt.GetLabel().HorizontalAlignment = HorizontalAlignment.Center;
+        OathUi.Text(prompt.GetLabel(), 20, OathUi.Gold);
+        prompt.GetOkButton().CustomMinimumSize = prompt.GetCancelButton().CustomMinimumSize = new(202, 48);
+        OathUi.Button(prompt.GetOkButton(), true);
+        OathUi.Button(prompt.GetCancelButton());
+        prompt.Confirmed += RequestQuit;
+        prompt.Canceled += () =>
+        {
+            _quitRetry = null;
+            prompt.QueueFree();
+            GetTree().Paused = wasPaused;
+        };
+        prompt.PopupCentered(new Vector2I(520, 202));
+        prompt.GetOkButton().GrabFocus();
+    }
+
     public override void _ExitTree()
     {
+        GetTree().AutoAcceptQuit = _previousAutoQuit;
         Engine.TimeScale = 1.0;
         if (MmoNetworkManager.Instance is { } net)
         {

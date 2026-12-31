@@ -22,8 +22,9 @@ public partial class Projectile2D : CharacterBody2D
     }
 
     private Volley? _volley;
+    private float _remainingRange = float.PositiveInfinity;
 
-    internal static void FireFan(Node2D source, Vector2 direction, int half, float speed, int damage, Color color)
+    internal static void FireFan(Node2D source, Vector2 direction, int half, float speed, int damage, Color color, float range)
     {
         var volley = new Volley(source);
         for (int i = -half; i <= half; i++)
@@ -35,6 +36,7 @@ public partial class Projectile2D : CharacterBody2D
                 Damage = damage,
                 CoreColor = color,
                 _volley = volley,
+                _remainingRange = range,
             });
         }
     }
@@ -46,7 +48,7 @@ public partial class Projectile2D : CharacterBody2D
 
         var shape = new CollisionShape2D
         {
-            Shape = new CircleShape2D { Radius = 10f },
+            Shape = new CircleShape2D { Radius = AttackZone.ProjectileRadius },
         };
         AddChild(shape);
     }
@@ -60,7 +62,11 @@ public partial class Projectile2D : CharacterBody2D
         }
 
         // Sweep the full projectile shape, stopping at the first wall or actor.
-        var impact = MoveAndCollide(Velocity * (float)delta);
+        var motion = Velocity * (float)delta;
+        float distance = motion.Length();
+        if (distance > _remainingRange) motion = motion.LimitLength(_remainingRange);
+        var impact = MoveAndCollide(motion);
+        _remainingRange -= distance;
         if (impact?.GetCollider() is HaruPlayer2D haru)
         {
             if (_volley != null) _volley.Resolved = true;
@@ -70,7 +76,7 @@ public partial class Projectile2D : CharacterBody2D
                 attacker is { IsAlive: true } ? attacker : null, TelegraphShape.ProjectileFan);
         }
         LifetimeSeconds -= (float)delta;
-        if (impact != null || LifetimeSeconds <= 0f)
+        if (impact != null || _remainingRange <= 0 || LifetimeSeconds <= 0f)
         {
             QueueFree();
         }

@@ -87,7 +87,8 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         double speedMult = StatusEffects.MoveSpeedMultiplier(_statuses);
         Velocity = new Vector2((float)(tick.MoveX * speedMult), (float)(tick.MoveY * speedMult));
-        MoveAndSlide();
+        // Resolve the strike at the final warning origin before the lunge starts.
+        if (!tick.ExecutedAttack) MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
         var activeShape = tick.State == DioActionState.Telegraph && tick.ActivePattern is not null
@@ -133,7 +134,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
         Velocity = knockback * 0.15f;
-        MoveAndSlide();
+        if (Ai.State != DioActionState.Telegraph) MoveAndSlide();
         _flashTimer = 0.10f;
         if (GetParent() is Node p)
         {
@@ -164,7 +165,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         if (pattern.Id == DioPatternId.ThoughtWave)
         {
-            Projectile2D.FireFan(this, lockDir, 2, 320, dmg, new Color(0.85f, 0.22f, 0.45f));
+            Projectile2D.FireFan(this, lockDir, 2, 320, dmg, new Color(0.85f, 0.22f, 0.45f), (float)pattern.RangePx);
             return;
         }
 

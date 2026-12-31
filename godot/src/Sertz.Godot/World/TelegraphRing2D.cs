@@ -21,6 +21,7 @@ public partial class TelegraphRing2D : Node2D
 
     public void UpdateTelegraph(TelegraphShape shape, double progress01, float radiusPx, Vector2 direction, bool isCounterWindow = false, float length = 0, int fanHalf = 1)
     {
+        if (!Visible && shape == TelegraphShape.None && !isCounterWindow) return;
         _length = length;
         _fanHalf = fanHalf;
         _shape = shape;
@@ -30,6 +31,20 @@ public partial class TelegraphRing2D : Node2D
         _isCounterWindow = isCounterWindow;
         Visible = _shape != TelegraphShape.None || _isCounterWindow;
         QueueRedraw();
+    }
+
+    // Geometric footprint in warning-local coordinates. Walls still intercept hits.
+    internal bool Covers(Vector2 offset)
+    {
+        if (_shape != TelegraphShape.ProjectileFan)
+            return AttackZone.Contains(_shape, _direction.Dot(offset), _direction.Cross(offset), _radius, _length);
+        for (int i = -_fanHalf; i <= _fanHalf; i++)
+        {
+            var axis = _direction.Rotated(i * AttackZone.ProjectileSpacing);
+            var nearest = axis * Mathf.Clamp(axis.Dot(offset), 0, _length);
+            if (nearest.DistanceTo(offset) <= AttackZone.ProjectileRadius) return true;
+        }
+        return false;
     }
 
     public void Clear()
@@ -106,14 +121,14 @@ public partial class TelegraphRing2D : Node2D
                 break;
 
             case TelegraphShape.ProjectileFan:
-                float fanLength = Math.Max(260f, _length);
-                float spread = AttackZone.ProjectileSpacing * _fanHalf;
-                Vector2 leftEdge = _direction.Rotated(-spread) * fanLength;
-                Vector2 rightEdge = _direction.Rotated(spread) * fanLength;
-                PixelDraw.Fill(this, [Vector2.Zero, leftEdge, _direction * fanLength, rightEdge], dangerFill);
+                // Show individual lanes. The spaces between projectiles are dodge routes.
                 for (int i = -_fanHalf; i <= _fanHalf; i++)
                 {
-                    Vector2 ray = _direction.Rotated(i * AttackZone.ProjectileSpacing) * fanLength;
+                    Vector2 axis = _direction.Rotated(i * AttackZone.ProjectileSpacing);
+                    Vector2 ray = axis * _length;
+                    Vector2 edge = axis.Orthogonal() * AttackZone.ProjectileRadius;
+                    PixelDraw.Fill(this, [edge, ray + edge, ray - edge, -edge], dangerFill);
+                    PixelDraw.Disc(this, ray, AttackZone.ProjectileRadius, dangerEdge);
                     PixelDraw.Line(this, Vector2.Zero, ray, 7, ink);
                     PixelDraw.Line(this, Vector2.Zero, ray, 3, dangerCore);
                     PixelDraw.Line(this, Vector2.Zero, ray * _progress, 3, dangerEdge);

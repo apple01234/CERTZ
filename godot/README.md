@@ -34,7 +34,7 @@
   - `Save/SaveSchema.cs`: `user://sertz_save.json` 확장 캠페인 스키마 + SHA-256 무결성 검증 + 레거시 웹 세이브 마이그레이션 (자동사냥·일일숙제·가챠·광고·스타포스 전면 배제)
 - `src/Sertz.Godot/` & `scenes/` — Godot 4.8 네이티브 씬 트리(`TitleScreen`, `World`, `Player`, `Enemy`, `BossDio`, `HUD`, `RelicDraftOverlay`, `DialogueOverlay`), 일반화 보스(`StoryBoss2D`), 통합 월드 메뉴(`WorldMenuOverlay`: 이동 부적·전직·가방·상점·유물·도전·선택 수련) 및 프로젝트 설정에 등록된 Autoload
 - `tools/godot/` — `extract-prologue.mjs`, `extract-world-data.mjs` (`main` TypeScript 정본 → `godot/Data/*.json` 재현성 추출기)
-- `src/Sertz.Tests/` — xUnit 2.9.3 결정론적 도메인·데이터·에셋 무결성 자동화 테스트 (이번 검증 65개)
+- `src/Sertz.Tests/` — xUnit 2.9.3 결정론적 도메인·데이터·에셋 무결성 자동화 테스트
 
 ## 로컬 빌드 · 테스트 · 실행 (PC)
 ```sh
@@ -53,12 +53,17 @@ dotnet test godot/Sertz.sln
 
 ## 구역 검증
 
-Windows에서는 저장소 루트에서 [격리 검증 도구](../review/verify.ps1)에 Godot 4.8 .NET 콘솔 실행 파일의 절대 경로를 전달한다. PowerShell에서 .\review\verify.ps1 -Godot $GodotExe 로 실행한다. 첫 실행은 별도 프로젝트를 복사하고 임포트하므로 수 분이 걸릴 수 있다. 화면 캡처와 실시간 계측은 -Graphics -Benchmark -Cases smoke 옵션으로 실행한다. 매 시나리오는 새로운 사용자 디렉터리에서 시작한다. [검증 기록과 제한](../review/REPORT.md)도 확인한다.
-
-Linux에서 빌드와 임포트를 마친 경우 다음과 같이 실행한다.
+Linux에서 Godot 4.8 .NET으로 `godot/project.godot`의 에셋 임포트를 마친 뒤 저장소 루트에서 실행한다. `GODOT_BIN`에는 .NET 버전 실행 파일의 이름이나 절대 경로를 지정한다.
 
 ```sh
-XDG_DATA_HOME=$(mktemp -d /tmp/sertz-route-XXXXXX) godot48 --headless --path godot --fixed-fps 60 res://tests/StoryRoute.tscn
+dotnet build godot/Sertz.sln -c Debug
+dotnet test godot/src/Sertz.Tests --no-build
+GODOT_BIN=godot48 bash tools/godot/verify-routes.sh
 ```
 
-화면 검수 시 같은 명령에서 `--headless`를 빼고 새 임시 폴더를 사용한다. 테스트는 원래 세이브 경로에서 실행되지 않는다. 대화 선택, 역주행, 의뢰 거절과 재수락, 전투, 검 획득, 디오 격퇴, 저장 재로드를 검사한다. 18,000 물리 틱 내에 완료하지 못하면 실패한다. 자동 이동 소요 시간으로 사람의 플레이 시간이나 재미를 평가할 수 없다.
+[검증 스크립트](../tools/godot/verify-routes.sh)는 시나리오마다 빈 임시 폴더를 `XDG_DATA_HOME`으로 사용하고 종료 시 삭제한다. 각 단계는 240초 안에 성공 표식을 남겨야 한다. 오류가 발생하면 해당 로그를 출력하고 중단한다.
+
+- `WorldRoute`는 116개 구역의 입구에서 출발해 게임 내 길찾기와 플레이어 충돌체로 시작점, NPC, 주요 목표, 저장 별, 메아리 꽃, 출구를 거쳐 입구로 돌아온다. 보스 14종은 각 전장에서 첫 공격까지 추적하게 하고, 정지 시 피격과 대시 회피를 검사한다. 별도 시도에서 조준 직후 임시 벽을 세워 피해가 차단되는지도 확인한다.
+- `CombatRoute`는 회피와 투사체 사거리, 벽 충돌, 일제 사격의 중복 피해, 화면 효과 초기화를 검사한다.
+- `SaveRoute`와 `QuitRoute`는 저장 실패와 복구를 검사한다. 임시 저장 경로를 의도적으로 막으므로 쓰기 실패 경고가 발생한다. 종료 취소 시 일시 정지 상태를 복원하고 재시도 성공 시 최신 진행과 이전 백업을 확인한다.
+- `StoryRoute`는 36,000 물리 틱 안에 입력으로 대화, 의뢰 거절과 재수락, 전투, 저장 및 재로드를 검사한다. 별도 `--campaign-route`는 이동과 처치를 단축해 엔딩까지 퀘스트 진행을 확인한다. 이 결과로 실제 완주 시간이나 보스의 모든 공격 패턴을 평가할 수는 없다.

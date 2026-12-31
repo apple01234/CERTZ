@@ -2,6 +2,7 @@
 using Godot;
 using Sertz.Core.Ai;
 using Sertz.Core.Combat;
+using Sertz.Core.Narrative;
 using Sertz.Core.Relics;
 using Sertz.Godot.Autoload;
 using Sertz.Godot.Entities;
@@ -109,11 +110,32 @@ public partial class CombatRoute : Node2D
             await Frames(3);
             int before = hero.CurrentHp + hero.Shield;
             int single = DamageModel.IncomingDamage(41, gs.GetEffectiveCombatStats().Defense, gs.BuildProfile.IncomingDamageTakenMultiplier);
-            Projectile2D.FireFan(caster, Vector2.Right, 2, 350, 41, Colors.Purple);
-            Projectile2D.FireFan(caster, Vector2.Right, 1, 290, 41, Colors.Green);
+            Projectile2D.FireFan(caster, Vector2.Right, 2, 350, 41, Colors.Purple, 480f);
+            Projectile2D.FireFan(caster, Vector2.Right, 1, 290, 41, Colors.Green, 480f);
             await Frames(16);
             Require(before - hero.CurrentHp - hero.Shield == 2 * single,
                 "A single fan hit repeatedly, or one volley masked a separate attack");
+            // Outrun the original cast. Including the two body radii, no ray may hit here.
+            before = hero.CurrentHp + hero.Shield;
+            foreach (float range in new[] { (float)BossDioAi.Patterns[DioPatternId.ThoughtWave].RangePx,
+                         StoryBossAi.Length(StoryBossPattern.Wall) })
+            {
+                hero.Position = caster.Position + Vector2.Right * (range + 45);
+                Projectile2D.FireFan(caster, Vector2.Right, 2, 350, 41, Colors.Purple, range);
+                await Frames(100);
+                Require(!GetChildren().OfType<Projectile2D>().Any() && hero.CurrentHp + hero.Shield == before,
+                    $"Volley travelled beyond the {range}px warning");
+            }
+            wall.Position = caster.Position + Vector2.Right * 80;
+            wall.Rotation = Mathf.Pi / 2;
+            hero.Position = caster.Position + Vector2.Right * 145;
+            await Frames(2);
+            Projectile2D.FireFan(caster, Vector2.Right, 2, 350, 41, Colors.Purple, 480f);
+            await Frames(35);
+            Require(!GetChildren().OfType<Projectile2D>().Any() && hero.CurrentHp + hero.Shield == before,
+                "Volley crossed a physical wall");
+            CheckFlashSettings();
+            GD.Print("SERTZ_RANGE_OK 380/480, wall and pulse reset");
             GD.Print("VOLLEY_PASS • simultaneous five- and three-ray volleys, one damage event each");
             GD.Print("COMBAT_PASS • perfect dodge, no free healing, corrupt primary restored from backup");
             AudioManager.Instance!.StopAll();
@@ -126,6 +148,25 @@ public partial class CombatRoute : Node2D
             GD.PushError(ex.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private static void CheckFlashSettings()
+    {
+        var rig = PostProcessingRig.Instance!;
+        var settings = AccessibilitySettings.Instance!;
+        var material = (ShaderMaterial)rig.GetNode<ColorRect>("PostProcessOverlayLayer/PostProcessScreenRect").Material;
+        float Read(string name) => material.GetShaderParameter(name).AsSingle();
+        rig.SetQuality(PostProcessingQuality.High);
+        rig.TriggerPulse(1, Colors.White);
+        Require(Read("pulse_strength") > 0 && Read("ca_offset") > 0, "No pulse for test");
+        settings.Apply(1, 0, true);
+        Require(Read("pulse_strength") == 0 && Read("ca_offset") == 0 && Read("bloom_intensity") == 0,
+            "Flash-off setting left an active pulse");
+        settings.Apply(1, 1, true);
+        rig.TriggerPulse(1, Colors.White);
+        rig.SetQuality(PostProcessingQuality.Off);
+        rig.SetQuality(PostProcessingQuality.High);
+        Require(Read("pulse_strength") == 0 && Read("ca_offset") == 0, "Stale pulse after re-enabling effects");
     }
 
     private async Task Frames(int count)

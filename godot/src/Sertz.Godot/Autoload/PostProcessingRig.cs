@@ -107,11 +107,14 @@ public partial class PostProcessingRig : Node
         {
             _layer.Visible = ActiveProfile.Enabled;
         }
+        float flashScale = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1.0);
+        // Discard a suspended pulse as soon as effects are disabled or flash is reduced.
+        _pulse = ActiveProfile.Enabled ? Mathf.Min(_pulse, flashScale) : 0f;
+        SyncPulseUniforms();
         if (_screenMat is null || !ActiveProfile.Enabled) return;
 
-        float flashScale = (float)(AccessibilitySettings.Instance?.FlashIntensityScale ?? 1.0);
         _screenMat.SetShaderParameter("quality_mode", ActiveProfile.Quality == PostProcessingQuality.High ? 1 : 0);
-        _screenMat.SetShaderParameter("bloom_intensity", ActiveProfile.BloomEnabled ? ActiveProfile.BloomIntensity * Mathf.Clamp(flashScale, 0.2f, 1.0f) : 0f);
+        _screenMat.SetShaderParameter("bloom_intensity", ActiveProfile.BloomEnabled ? ActiveProfile.BloomIntensity * flashScale : 0f);
         _screenMat.SetShaderParameter("bloom_threshold", ActiveProfile.BloomThreshold);
         _screenMat.SetShaderParameter("tonemap_blend", ActiveProfile.TonemapBlend);
         _screenMat.SetShaderParameter("exposure", ActiveProfile.Exposure);
@@ -120,7 +123,6 @@ public partial class PostProcessingRig : Node
         _screenMat.SetShaderParameter("warmth", ActiveProfile.Warmth);
         _screenMat.SetShaderParameter("vignette_strength", ActiveProfile.VignetteStrength);
         _screenMat.SetShaderParameter("vignette_softness", ActiveProfile.VignetteSoftness);
-        SyncPulseUniforms();
     }
 
     private void SyncPulseUniforms()

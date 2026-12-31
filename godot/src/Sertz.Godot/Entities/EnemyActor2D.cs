@@ -285,7 +285,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
 
         if (Archetype == EnemyArchetype.Dokkaebi)
         {
-            Projectile2D.FireFan(this, lockDir, 1, 290, dmg, new Color(0.55f, 0.90f, 0.45f));
+            Projectile2D.FireFan(this, lockDir, 1, 290, dmg, new Color(0.55f, 0.90f, 0.45f), (float)Ai.Spec.AttackTriggerRange);
             return;
         }
 

@@ -120,7 +120,10 @@ public partial class TitleScreenController
         var min = menu.GetCombinedMinimumSize();
         float center = Mathf.Max(inset.X + min.X / 2 + 24, Size.X * .26f);
         float available = Size.Y - inset.Y * 2 - min.Y - 80;
-        float logoScale = Mathf.Max(1, Mathf.Floor(Mathf.Min(1.35f, available / 232) * 2 * zoom)) / (2 * zoom);
+        // A single physical pixel per logo dot can exceed the whole window at tiny sizes.
+        float fit = Mathf.Clamp(available / 232, 0, 1.35f);
+        float dots = Mathf.Floor(fit * 2 * zoom);
+        float logoScale = dots >= 1 ? dots / (2 * zoom) : fit;
         float y = Mathf.Max(inset.Y + 12, (Size.Y - 232 * logoScale - min.Y - 35) * .5f);
         _logo.Position = new Vector2(center - 194 * logoScale, y).Round();
         _logo.Scale = Vector2.One * logoScale;

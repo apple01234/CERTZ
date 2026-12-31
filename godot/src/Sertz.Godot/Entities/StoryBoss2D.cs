@@ -204,7 +204,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         if (pattern is StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall)
         {
-            Projectile2D.FireFan(this, lockDir, pattern == StoryBossPattern.Wall ? 2 : 1, 350, dmg, new Color(0.86f, 0.34f, 0.96f));
+            Projectile2D.FireFan(this, lockDir, pattern == StoryBossPattern.Wall ? 2 : 1, 350, dmg, new Color(0.86f, 0.34f, 0.96f), StoryBossAi.Length(pattern));
             AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
             return;
         }
