@@ -13,6 +13,7 @@ public partial class PixelBox : StyleBox
     [Export] public Color ShadowColor { get; set; } = Colors.Transparent;
     [Export] public int Border { get; set; } = 2;
     [Export] public int ExpandMargin { get; set; }
+    public bool Inlay { get; set; }
 
     public override Rect2 _GetDrawRect(Rect2 rect) => rect.Grow(ExpandMargin + Border);
 
@@ -50,5 +51,16 @@ public partial class PixelBox : StyleBox
         Fill(cut, h - d, w - cut * 2, d, BorderColor);
         Fill(0, cut, d, h - cut * 2, BorderColor);
         Fill(w - d, cut, d, h - cut * 2, BorderColor);
+        if (Inlay)
+        {
+            foreach (float x in new[] { 0f, w - 1 })
+            foreach (float y in new[] { 0f, h - 1 })
+            {
+                float dx = x == 0 ? 1 : -1, dy = y == 0 ? 1 : -1;
+                Fill(x + dx * (dx > 0 ? 5 : 38), y + dy * 4, 34, 1, OathUi.Gold);
+                Fill(x + dx * 4, y + dy * (dy > 0 ? 5 : 17), 1, 13, OathUi.Gold);
+                Fill(x + dx * 8 - 1, y + dy * 8 - 1, 3, 3, OathUi.Gold);
+            }
+        }
     }
 }

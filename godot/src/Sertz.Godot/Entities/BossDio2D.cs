@@ -164,17 +164,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         if (pattern.Id == DioPatternId.ThoughtWave)
         {
-            for (int i = -2; i <= 2; i++)
-            {
-                var proj = new Projectile2D
-                {
-                    GlobalPosition = GlobalPosition,
-                    Velocity = lockDir.Rotated(i * AttackZone.ProjectileSpacing) * 320f,
-                    Damage = dmg,
-                    CoreColor = new Color(0.85f, 0.22f, 0.45f),
-                };
-                GetParent()?.AddChild(proj);
-            }
+            Projectile2D.FireFan(this, lockDir, 2, 320, dmg, new Color(0.85f, 0.22f, 0.45f));
             return;
         }
 

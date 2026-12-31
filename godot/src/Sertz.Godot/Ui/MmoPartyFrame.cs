@@ -14,28 +14,20 @@ public partial class MmoPartyFrame : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.TopLeft);
-        OffsetLeft = 14;
-        OffsetTop = 140;
-        OffsetRight = 278;
-        OffsetBottom = 300;
-
-        var style = new PixelBox
-        {
-            BgColor = new Color(0.05f, 0.06f, 0.125f, 0.86f),
-            BorderColor = new Color("c9a55c"),
-        };
-        style.Border = 2;
-        style.ContentMarginLeft = 10;
-        style.ContentMarginRight = 10;
-        style.ContentMarginTop = 6;
-        style.ContentMarginBottom = 6;
+        var inset = OathUi.Inset(this);
+        OffsetLeft = 16 + inset.X;
+        OffsetTop = (OathUi.Touch ? 146 : 210) + inset.Y;
+        OffsetRight = OffsetLeft + 360;
+        OffsetBottom = OffsetTop + 186;
 
         var panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        panel.AddThemeStyleboxOverride("panel", style);
+        panel.AddThemeStyleboxOverride("panel", OathUi.Frame(12));
+        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         AddChild(panel);
 
         _label = new Label { MouseFilter = MouseFilterEnum.Ignore };
-        _label.AddThemeFontSizeOverride("font_size", 13);
+        _label.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 18 : 16);
+        _label.ClipText = true;
         _label.AddThemeColorOverride("font_color", new Color("dff4ff"));
         panel.AddChild(_label);
 

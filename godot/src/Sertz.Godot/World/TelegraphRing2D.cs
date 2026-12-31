@@ -66,10 +66,17 @@ public partial class TelegraphRing2D : Node2D
         switch (_shape)
         {
             case TelegraphShape.AreaRing:
+            case TelegraphShape.GroundSeal:
                 PixelDraw.Disc(this, Vector2.Zero, _radius, new Color(dangerFill, alphaBase * 0.13f));
                 PixelDraw.Disc(this, Vector2.Zero, _radius * _progress, dangerFill);
                 PixelDraw.Ring(this, Vector2.Zero, _radius, 3, dangerEdge);
                 PixelDraw.Ring(this, Vector2.Zero, _radius * _progress, 3, dangerCore);
+                if (_shape == TelegraphShape.GroundSeal)
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var axis = Vector2.Right.Rotated(i * Mathf.Pi / 2);
+                        PixelDraw.Line(this, axis * (_radius + 12), axis * (_radius - 15), 6, dangerEdge);
+                    }
                 break;
 
             case TelegraphShape.Annulus:
@@ -81,19 +88,14 @@ public partial class TelegraphRing2D : Node2D
                 break;
 
             case TelegraphShape.DashLine:
-                Vector2 end = _direction * _length;
-                Vector2 perp = new(-_direction.Y, _direction.X);
-                float halfW = _radius;
-                Vector2[] poly =
-                [
-                    perp * halfW,
-                    end + perp * halfW,
-                    end - perp * halfW,
-                    -perp * halfW,
-                ];
-                PixelDraw.Fill(this, poly, dangerFill);
-                for (int i = 0; i < 4; i++) PixelDraw.Line(this, poly[i], poly[(i + 1) % 4], 3, dangerEdge);
-                PixelDraw.Line(this, Vector2.Zero, end * _progress, 3, dangerCore);
+                DrawLane(_direction);
+                break;
+
+            case TelegraphShape.CrossBeam:
+                DrawLane(_direction);
+                DrawLane(-_direction);
+                DrawLane(_direction.Orthogonal());
+                DrawLane(-_direction.Orthogonal());
                 break;
 
             case TelegraphShape.ProjectileFan:
@@ -109,6 +111,16 @@ public partial class TelegraphRing2D : Node2D
                     PixelDraw.Line(this, Vector2.Zero, ray * _progress, 3, dangerEdge);
                 }
                 break;
+        }
+
+        void DrawLane(Vector2 axis)
+        {
+            Vector2 end = axis * _length;
+            Vector2 side = axis.Orthogonal() * _radius;
+            Vector2[] poly = [side, end + side, end - side, -side];
+            PixelDraw.Fill(this, poly, dangerFill);
+            for (int i = 0; i < 4; i++) PixelDraw.Line(this, poly[i], poly[(i + 1) % 4], 3, dangerEdge);
+            PixelDraw.Line(this, Vector2.Zero, end * _progress, 3, dangerCore);
         }
     }
 }

@@ -155,7 +155,7 @@ public partial class StoryAtmosphere : CanvasLayer
         _particles.ScaleAmountMax = maxScale;
     }
 
-    public static IReadOnlyList<DialogueLine> BuildSaveStarLines(StageDefinition stage)
+    public static IReadOnlyList<DialogueLine> BuildSaveStarLines(StageDefinition stage, bool saved, Vector2? flowerDirection)
     {
         string opening = stage.Id switch
         {
@@ -167,34 +167,25 @@ public partial class StoryAtmosphere : CanvasLayer
             _ when stage.IsBoss => $"{stage.Name}의 공기가 팽팽하게 떨린다. 끝까지 맞서겠다는 조용한 약속이 가슴속에서 빛난다.",
             _ when stage.IsVillage => $"{stage.Name}의 평온한 불빛이 지친 어깨를 감싸 안는다.",
             _ when stage.Region == "snorika" => "눈송이가 손등 위에서 소리 없이 녹아내린다. 차가운 침묵 속에서도 작은 별빛은 꺼지지 않는다.",
-            _ when stage.Region == "grand_planet" => "은하의 파편들이 발밑으로 잔잔히 흐른다. 멀리서 들려오는 오래된 선율이 당신을 부른다.",
+            _ when stage.ChapterKey == "dlcstargate" => "별빛 속에서 장미 향이 난다. 문 너머에서 불어온 바람이다.",
+            _ when stage.ChapterKey == "dlcprisma" => "기억의 별 하나가 수정에 비쳐 수백 개로 늘어난다. 손바닥에 닿는 온기는 하나다.",
+            _ when stage.ChapterKey == "dlcreverse" => "안개 속에서 길을 잃지 않도록 별이 기찻길을 한 칸씩 밝힌다.",
+            _ when stage.ChapterKey == "dlcneocity" => "지도를 펴도 찾을 수 없는 좌표. 기억의 별은 그 자리에 작은 점을 남긴다.",
             _ => $"{stage.Name}의 고요한 바람 사이로 희미한 기억의 조각이 반짝인다.",
         };
 
+        if (flowerDirection is Vector2 delta)
+        {
+            string[] dirs = ["동", "남동", "남", "남서", "서", "북서", "북", "북동"];
+            string way = dirs[Mathf.PosMod(Mathf.RoundToInt(delta.Angle() / (Mathf.Pi / 4)), 8)];
+            opening += $"\n{way}쪽에서 메아리 꽃이 응답한다. ‘기억’에서 길을 찾을 수 있다.";
+        }
         return
         [
             new DialogueLine("기억의 별", PortraitId: "", Text: opening),
-            new DialogueLine("기억의 별", PortraitId: "", Text: "작은 펜던트의 온기가 당신을 결의로 채웠다. (체력과 검기가 회복되고 기록이 저장되었다.)"),
+            new DialogueLine("기억의 별", PortraitId: "", Text: saved
+                ? "작은 펜던트의 온기가 당신을 결의로 채웠다. 체력과 검기가 회복되고 기록이 저장되었다."
+                : "체력과 검기는 회복됐지만 기록을 저장하지 못했어요. 저장 공간을 확인한 뒤 별을 다시 눌러 주세요."),
         ];
-    }
-
-    public static IReadOnlyList<DialogueLine> BuildMemoryFlowerLines(StageDefinition stage)
-    {
-        string whisper = stage.Id switch
-        {
-            "lilacworld1x1" => "푸른 꽃잎이 바람에 흔들리며 속삭인다. \"……잊지 마. 네가 검을 쥔 건 누군가를 다치게 하기 위해서가 아니야.\"",
-            "lilacworld1x2" => "메아리 꽃이 오래된 웃음소리를 되풀이한다. \"오늘 수련 끝나면 같이 라일락 언덕에 올라가자.\"",
-            "lilacworld1x3" => "꽃잎 끝에서 희미한 이슬이 떨어진다. \"길을 잃더라도, 별빛이 가장 낮게 뜨는 쪽으로 걸어가면 돼.\"",
-            "lilacworld2x1" => "돌틈에 핀 꽃이 조용히 울린다. \"누군가 이곳에서 오랫동안 돌아오지 않는 친구를 기다렸던 것 같다.\"",
-            "lilacworld2x3" => "차가운 회랑의 벽면에 작은 낙서가 남아 있다. \"무서워도 한 걸음만 더. 그 너머엔 분명 답이 있어.\"",
-            "lilacworld3x1" => "꽃이 들려주는 목소리가 아득하다. \"칼리야로 향하는 길목엔 언제나 노을빛 안개가 깔리지.\"",
-            "lilacworld3x3" => "메아리 꽃이 부드럽게 빛난다. \"리엘이 남긴 작은 쪽지: '혹시 지치면, 여기 잠시 앉아 숨을 고르세요.'\"",
-            _ when stage.IsBoss => "전투의 흔적 옆에 피어난 작은 꽃이 속삭인다. \"강함은 꺾이지 않는 마음이 아니라, 다시 일어나는 다정함이야.\"",
-            _ when stage.Region == "snorika" => "서리가 내려앉은 꽃잎이 맑게 울린다. \"눈이 그치면, 우리가 약속했던 봄이 올 거야.\"",
-            _ when stage.Region == "grand_planet" => "별빛을 머금은 꽃이 나지막이 노래한다. \"수많은 세계를 건너왔지만, 결국 가장 그리운 건 처음의 그 언덕이었다.\"",
-            _ => $"푸른 메아리 꽃이 {stage.Name}의 오래된 기억을 나지막이 되뇌인다. \"……괜찮아. 너는 이미 잘 해내고 있어.\"",
-        };
-
-        return [new DialogueLine("메아리 꽃", PortraitId: "", Text: whisper)];
     }
 }

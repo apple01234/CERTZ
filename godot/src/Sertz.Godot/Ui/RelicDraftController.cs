@@ -14,10 +14,30 @@ public partial class RelicDraftController : Control
 
     public bool EquipOnClaim { get; private set; }
     private HBoxContainer _cardsRow = null!;
+    private readonly Button _equip = new() { Name = "EquipReward", Text = "장착하기" };
+    private readonly Button _keep = new() { Name = "KeepReward" };
+    private readonly Label _selection = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private string? _pending;
 
     public override void _Ready()
     {
         _cardsRow = GetNode<HBoxContainer>("Backdrop/Center/VBox/CardsRow");
+        var stack = GetNode<VBoxContainer>("Backdrop/Center/VBox");
+        stack.AddThemeConstantOverride("separation", 12);
+        OathUi.Text(stack.GetNode<Label>("Header"), 30, OathUi.Gold);
+        OathUi.Text(stack.GetNode<Label>("Hint"), OathUi.Touch ? 21 : 18, new Color("e1ddff"));
+        var actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", 14);
+        stack.AddChild(actions);
+        OathUi.Text(_selection, 22, OathUi.Gold);
+        actions.AddChild(_selection);
+        foreach (var button in new[] { _keep, _equip })
+        {
+            button.CustomMinimumSize = new(244, OathUi.Touch ? 64 : 52);
+            OathUi.Button(button, button == _equip, 21);
+            button.Pressed += () => { if (!button.Disabled && _pending is { } id) Choose(id, button == _equip); };
+            actions.AddChild(button);
+        }
         Visible = false;
         ProcessMode = ProcessModeEnum.Always;
     }
@@ -26,6 +46,7 @@ public partial class RelicDraftController : Control
     {
         foreach (Node child in _cardsRow.GetChildren())
         {
+            _cardsRow.RemoveChild(child);
             child.QueueFree();
         }
 
@@ -36,31 +57,33 @@ public partial class RelicDraftController : Control
         GetNode<Label>("Backdrop/Center/VBox/Header").Text = $"유물 하나를 고르세요   ·   장착 {count} / {RelicLoadout.Capacity}";
         GetNode<Label>("Backdrop/Center/VBox/Hint").Text = !campaign
             ? "수련에서 선택한 유물은 이번 수련에만 적용됩니다."
-            : canEquip ? "카드를 누르면 바로 장착합니다. 전투가 끝나면 가방 → 유물에서 바꿀 수 있어요."
-                       : "빈 칸이 없어 선택한 유물을 보관합니다. 가방 → 유물에서 교체하세요.";
+            : canEquip ? "카드를 선택한 뒤 장착하거나 보관하세요. 전투가 끝나면 유물 메뉴에서 바꿀 수 있어요."
+                       : "장착 칸이 가득 찼어요. 보관할 유물을 고르세요.";
+        _pending = null;
+        _equip.Visible = canEquip;
+        _keep.Text = campaign ? "보관만 하기" : "장착 없이 다음 전투";
+        _equip.Disabled = _keep.Disabled = true;
+        _selection.Text = "유물을 선택하세요";
+        var group = new ButtonGroup();
         Button? first = null;
         foreach (var offer in offers)
         {
-            var column = new VBoxContainer();
-            column.AddThemeConstantOverride("separation", 10);
-            _cardsRow.AddChild(column);
             var card = BuildCardButton(offer, gs, canEquip);
-            column.AddChild(card);
-            first ??= card;
-            if (!canEquip) continue;
-            var keep = new Button
+            card.ToggleMode = true;
+            card.ButtonGroup = group;
+            card.Pressed += () =>
             {
-                Text = campaign ? "보관만" : "장착 없이 다음 전투",
-                CustomMinimumSize = new Vector2(0, 48),
-                AccessibilityName = $"{offer.Relic.Name} 장착하지 않기",
+                _pending = offer.Relic.Id;
+                _selection.Text = $"선택   ·   {offer.Relic.Name}";
+                _equip.Disabled = !canEquip;
+                _keep.Disabled = false;
             };
-            CombatHudController.StyleRpgButton(keep, new Color("1d2542"), new Color("767da6"));
-            keep.Pressed += () => Choose(offer.Relic.Id, false);
-            column.AddChild(keep);
+            _cardsRow.AddChild(card);
+            first ??= card;
         }
 
         Visible = true;
-        first?.GrabFocus();
+        if (!OathUi.Touch) first?.GrabFocus();
         GetTree().Paused = true;
     }
 
@@ -87,14 +110,14 @@ public partial class RelicDraftController : Control
 
         var btn = new Button
         {
-            CustomMinimumSize = new Vector2(370, 437),
+            CustomMinimumSize = OathUi.Touch ? new((Size.X - 100 - 2 * OathUi.Inset(this).X) / 3, 438) : new(380, 448),
             Icon = ItemArt.Icon(relic.Id),
             IconAlignment = HorizontalAlignment.Center,
             VerticalIconAlignment = VerticalAlignment.Top,
             TextureFilter = TextureFilterEnum.Nearest,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Alignment = HorizontalAlignment.Left,
-            Text = $"{rarityLabel}   ·   {(canEquip ? "장착" : "보관")}\n{relic.Name}\n{tags}{synNote}\n\n[규칙] {relic.RuleSummary}\n\n[대가] {relic.TradeoffSummary}\n\n{preview}",
+            Text = $"{rarityLabel}   ·   {relic.Name}\n{tags}{synNote}\n\n규칙   {relic.RuleSummary}\n대가   {relic.TradeoffSummary}\n\n{preview}",
         };
 
         Color border = new(relic.Rarity switch
@@ -103,15 +126,15 @@ public partial class RelicDraftController : Control
             RelicRarity.Resonant => "c39afc",
             _ => "77c5d8",
         });
-        CombatHudController.StyleRpgButton(btn, new Color("151c35"), border);
+        CombatHudController.StyleRpgButton(btn, new Color("1b1c39"), border);
+        btn.AddThemeStyleboxOverride("pressed", CombatHudController.MakeRpgPanel(new Color("402f62"), OathUi.Gold, 3, 6));
         foreach (var state in new[] { "normal", "hover", "pressed", "focus" })
         {
             var panel = btn.GetThemeStylebox(state);
             panel.ContentMarginLeft = panel.ContentMarginRight = 18;
         }
-        btn.AddThemeFontSizeOverride("font_size", 17);
+        btn.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 18);
         btn.AddThemeConstantOverride("line_spacing", 4);
-        btn.Pressed += () => Choose(relic.Id, canEquip);
 
         return btn;
     }

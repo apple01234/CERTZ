@@ -28,6 +28,14 @@ public static class StoryProgressionEngine
     public const string EndingMemory = "ending:neocity";
     public const string SnorikaStartId = "snorika1";
 
+    // Only defer a complete matching exchange to an interaction that actually plays it.
+    // Hunt and combat collect quests advance on a kill without opening a dialogue.
+    public static bool IntroAtInteraction(StageDefinition stage) =>
+        !stage.IsVillage && stage.IntroLines.Count > 0 && stage.Quests.Any(quest =>
+            (quest.Type is "talk" or "reach" ||
+             quest.Type == "collect" && !stage.IsBoss && stage.EnemyRoles.Count == 0) &&
+            stage.IntroLines.SequenceEqual(quest.Lines));
+
     public static bool CanEnterStage(
         WorldCatalog catalog,
         string stageId,

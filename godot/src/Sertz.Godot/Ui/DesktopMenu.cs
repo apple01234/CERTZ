@@ -47,6 +47,19 @@ public partial class DesktopMenu : Control
         _fullscreen = GetWindow().Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
         if (_platform.ShowDisplayModeToggle && _settings.HasSectionKey("pc", "fullscreen"))
             SetFullscreen(_settings.GetValue("pc", "fullscreen").AsBool());
+        if (IsTitle && _platform.ShowDisplayModeToggle && !_fullscreen && DisplayServer.GetName() != "headless")
+        {
+            var window = GetWindow();
+            var screen = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
+            float fit = Mathf.Min((float)screen.Size.X / window.Size.X, (float)screen.Size.Y / window.Size.Y);
+            if (fit < 1 && window.Size == DisplayServer.ScreenGetSize(window.CurrentScreen) && !_settings.HasSectionKey("pc", "fullscreen"))
+                SetFullscreen(true);
+            else if (fit is > 0 and < 1)
+            {
+                window.Size = (Vector2I)((Vector2)window.Size * fit);
+                window.Position = screen.Position + (screen.Size - window.Size) / 2;
+            }
+        }
 
         _limitIndex = Math.Max(0, Array.IndexOf(Limits, _settings.GetValue("pc", "fps", Engine.MaxFps).AsInt32()));
         if (_settings.HasSectionKey("pc", "fps")) Engine.MaxFps = Limits[_limitIndex];
@@ -202,11 +215,10 @@ public partial class DesktopMenu : Control
     private Button ActionButton(string name, string text, Action onPress, bool primary = false)
     {
         var button = new Button { Name = name, Text = text, CustomMinimumSize = new(0, 36) };
-        CombatHudController.StyleRpgButton(button, new Color(primary ? "713c26" : "1b2744"), new Color(primary ? "edb362" : "455d86"));
+        OathUi.Button(button, primary, 17);
         var focus = new PixelBox { BgColor = Colors.Transparent, BorderColor = new Color("ffe29c") };
         focus.Border = 2;
         button.AddThemeStyleboxOverride("focus", focus);
-        button.AddThemeFontSizeOverride("font_size", 16);
         button.Pressed += onPress;
         _focusRing.Add(button);
         return button;
@@ -235,7 +247,7 @@ public partial class DesktopMenu : Control
     private HBoxContainer Slider(string key, string caption, double value, Action<double> apply)
     {
         var row = new HBoxContainer();
-        var percent = Caption($"{value:0}%", 15, "99e6e5");
+        var percent = Caption($"{value:0}%", OathUi.Touch ? 19 : 16, "99e6e5");
         percent.HorizontalAlignment = HorizontalAlignment.Right;
         percent.CustomMinimumSize = new(52, 0);
         var slider = new HSlider
@@ -297,29 +309,30 @@ public partial class DesktopMenu : Control
         var center = new CenterContainer();
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(_platform.MenuPanelWidth, 0) };
-        panel.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("0d1225"), new Color("dcb574"), 2, 22));
+        var panel = new PanelContainer();
+        OathUi.Window(this, panel, new Vector2(1100, 626));
+        panel.AddThemeStyleboxOverride("panel", OathUi.Frame(18));
         center.AddChild(panel);
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 16);
+        box.AddThemeConstantOverride("separation", 12);
         panel.AddChild(box);
         var head = new HBoxContainer();
         var title = Caption(IsTitle ? "환경 설정" : "일시 정지", 26, "ffdf9e");
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(title);
-        head.AddChild(Caption(_platform.HeaderHint, 15, "b1c3df"));
+        head.AddChild(Caption(_platform.HeaderHint, OathUi.Touch ? 19 : 16, "cfc9ef"));
         box.AddChild(head);
-        var columns = new HBoxContainer();
+        var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddThemeConstantOverride("separation", 16);
         box.AddChild(columns);
         var settings = Section(columns, "화면 · 소리 · 전투 연출", "ancient_nameless_resonance");
         void Setting(string label, Control control)
         {
             var row = new HBoxContainer();
-            var name = Caption(label);
+            var name = Caption(label, OathUi.Touch ? 21 : 17);
             name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             row.AddChild(name);
-            control.CustomMinimumSize = new Vector2(_platform.Kind == RuntimePlatformKind.Mobile ? 190 : 220, _platform.Kind == RuntimePlatformKind.Mobile ? 44 : 36);
+            control.CustomMinimumSize = OathUi.Touch ? new Vector2(252, 52) : new Vector2(230, 38);
             row.AddChild(control);
             settings.AddChild(row);
         }
@@ -351,10 +364,10 @@ public partial class DesktopMenu : Control
         void Bind(string command, string description)
         {
             var line = new HBoxContainer();
-            var key = Caption(command, 15, "9ce5e9");
-            key.CustomMinimumSize = new(_platform.Kind == RuntimePlatformKind.Mobile ? 165 : 210, 22);
+            var key = Caption(command, OathUi.Touch ? 20 : 17, "c9afff");
+            key.CustomMinimumSize = new(OathUi.Touch ? 196 : 222, OathUi.Touch ? 46 : 24);
             line.AddChild(key);
-            line.AddChild(Caption(description, 15));
+            line.AddChild(Caption(description, OathUi.Touch ? 19 : 16));
             keys.AddChild(line);
         }
         if (_platform.ShowKeyboardHints)
@@ -380,25 +393,26 @@ public partial class DesktopMenu : Control
             Bind("우측 스킬 4종", "열상 · 낙인 · 기폭 · 일섬");
             Bind("각성 · 물약", "각성 폭주 · HP 회복");
             keys.AddChild(new HSeparator());
-            Bind("상단 메뉴 · 도크", "가방 · 전직 · 지도 · 교감");
-            Bind("캐릭터 탭", "Live2D 리액션 상호작용");
+            Bind("오른쪽 위 메뉴", "가방 · 전직 · 지도 · 교감");
+            Bind("인물 터치", "표정과 반응 보기");
             Bind("대화창 터치", "대사 넘기기 · 선택지");
         }
 
         var footer = new HBoxContainer();
         footer.AddThemeConstantOverride("separation", 12);
-        _note = Caption(_platform.StorageNote, 15, "aabedb");
+        _note = Caption(_platform.StorageNote, OathUi.Touch ? 19 : 16, "c8c7e3");
+        _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _note.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         footer.AddChild(_note);
         if (!IsTitle)
         {
             bool campaign = GameState.Instance?.RunMode == GameRunMode.StoryCampaign;
             var leave = ActionButton("ReturnToTitle", campaign ? "저장 후 시작 화면으로" : "수련 종료", ReturnToTitle);
-            leave.CustomMinimumSize = new(212, 46);
+            leave.CustomMinimumSize = OathUi.Touch ? new(280, 60) : new(240, 48);
             footer.AddChild(leave);
         }
-        _resume = ActionButton("Resume", IsTitle ? "닫기   Esc" : "계속하기   Esc", Close, true);
-        _resume.CustomMinimumSize = new(180, 46);
+        _resume = ActionButton("Resume", (IsTitle ? "닫기" : "계속하기") + (OathUi.Touch ? "" : "   Esc"), Close, true);
+        _resume.CustomMinimumSize = new(184, OathUi.Touch ? 60 : 48);
         footer.AddChild(_resume);
         box.AddChild(footer);
     }

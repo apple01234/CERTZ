@@ -285,17 +285,7 @@ public partial class EnemyActor2D : CharacterBody2D, IDamageableActor
 
         if (Archetype == EnemyArchetype.Dokkaebi)
         {
-            for (int i = -1; i <= 1; i++)
-            {
-                var proj = new Projectile2D
-                {
-                    GlobalPosition = GlobalPosition,
-                    Velocity = lockDir.Rotated(i * AttackZone.ProjectileSpacing) * 290f,
-                    Damage = dmg,
-                    CoreColor = new Color(0.55f, 0.90f, 0.45f),
-                };
-                GetParent()?.AddChild(proj);
-            }
+            Projectile2D.FireFan(this, lockDir, 1, 290, dmg, new Color(0.55f, 0.90f, 0.45f));
             return;
         }
 

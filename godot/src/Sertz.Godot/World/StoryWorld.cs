@@ -36,6 +36,34 @@ public partial class StoryWorld : Node2D
     public Vector2 Focus { get; private set; }
     public Vector2? SaveStarPos { get; private set; }
     public Vector2? MemoryFlowerPos { get; private set; }
+    public Vector2? TrackedLandmark { get; set; }
+    private Label? _flowerLabel, _starLabel;
+
+    public bool OverlapsCaption(Vector2 hero)
+    {
+        // The interaction button names the object when its label would be on the player.
+        bool overlaps = false;
+        if (SaveStarPos is Vector2 star && _starLabel != null)
+        {
+            _starLabel.Visible = star.DistanceSquaredTo(hero) > 70 * 70;
+            overlaps |= star.DistanceSquaredTo(hero) < 138 * 138;
+        }
+        if (MemoryFlowerPos is Vector2 flower && _flowerLabel != null)
+        {
+            _flowerLabel.Visible = flower.DistanceSquaredTo(hero) > 70 * 70;
+            overlaps |= flower.DistanceSquaredTo(hero) < 138 * 138;
+        }
+        foreach (var npc in _npcs)
+            if (npc.Position.DistanceSquaredTo(hero) < 130 * 130) return true;
+        return overlaps || Entrance.DistanceSquaredTo(hero) < 148 * 148 || (Gate.Visible && Exit.DistanceSquaredTo(hero) < 148 * 148);
+    }
+
+    public void MarkFlowerHeard()
+    {
+        if (_flowerLabel == null) return;
+        _flowerLabel.Text = "메아리 꽃 · 들음";
+        _flowerLabel.AddThemeColorOverride("font_color", new Color("b2cfeb"));
+    }
     public string Description { get; private set; } = "";
     public int GridCols { get; private set; }
     public int GridRows { get; private set; }
@@ -213,23 +241,48 @@ public partial class StoryWorld : Node2D
             if (starPos.DistanceTo(Entrance) > 74 && starPos.DistanceTo(Exit) > 74 && starPos.DistanceTo(Focus) > 72)
             {
                 SaveStarPos = starPos;
-                SpawnAnimatedLandmark("save_star.png", starPos, new Color("ffd9665c"), 2.2f, "기억의 별", -44);
+                _starLabel = SpawnAnimatedLandmark("save_star.png", starPos, new Color("ffd9665c"), 2.2f, "기억의 별", -44);
             }
         }
 
-        var flowerAnchor = Focus + new Vector2(-118, 76);
-        var flowerPos = SafePoint(flowerAnchor);
+        var flowerPos = FlowerSpot(id);
         bool farFromStar = SaveStarPos is null || flowerPos.DistanceTo(SaveStarPos.Value) > 84;
         if (farFromStar && flowerPos.DistanceTo(Entrance) > 76 && flowerPos.DistanceTo(Exit) > 76 && flowerPos.DistanceTo(Focus) > 68)
         {
             MemoryFlowerPos = flowerPos;
-            SpawnAnimatedLandmark("memory_flower.png", flowerPos, new Color("84d8ff52"), 1.9f, "메아리 꽃", -40);
+            _flowerLabel = SpawnAnimatedLandmark("memory_flower.png", flowerPos, new Color("84d8ff52"), 1.9f, "메아리 꽃", -44);
         }
     }
 
-    private void SpawnAnimatedLandmark(string textureFile, Vector2 pos, Color glowColor, float glowScale, string label, int captionY)
+    // Leave the shortest walk to the gate free. Prefer reachable side chambers,
+    // with no overlap between the flower's interaction radius and a mandatory action.
+    private Vector2 FlowerSpot(string id)
     {
-        if (!ResourceLoader.Exists(Art + textureFile)) return;
+        var main = _grid.GetPointPath((Vector2I)(Entrance / _cell), (Vector2I)(Exit / _cell));
+        Vector2 best = SafePoint(Focus + new Vector2(-118, 76));
+        if (main.Length == 0) return best;
+        var preferred = Focus + _cell * new Vector2(id[^1] % 3 - 1, id[^1] % 2 == 0 ? -1 : 1);
+        float score = -1;
+        foreach (var cell in _floor)
+        {
+            var p = cell.GetCenter();
+            if (p.DistanceTo(Entrance) < 200 || p.DistanceTo(Exit) < 200 || p.DistanceTo(Focus) < 200 ||
+                p.DistanceTo(Start) < 200 || (SaveStarPos is Vector2 star && p.DistanceTo(star) < 180) ||
+                _npcs.Any(n => n.Position.DistanceTo(p) < 200)) continue;
+            float detour = main.Min(p.DistanceTo);
+            if (detour < 95 || detour > 450) continue;
+            // Prefer a short detour near mid-room to a long walk back from the gate.
+            float rank = 400 - Math.Abs(detour - 300) - p.DistanceTo(preferred) * .18f;
+            if (rank <= score || _grid.GetPointPath((Vector2I)(Start / _cell), (Vector2I)(p / _cell)).Length == 0) continue;
+            score = rank;
+            best = p;
+        }
+        return best;
+    }
+
+    private Label? SpawnAnimatedLandmark(string textureFile, Vector2 pos, Color glowColor, float glowScale, string label, int captionY)
+    {
+        if (!ResourceLoader.Exists(Art + textureFile)) return null;
         var anchor = new Node2D { Position = pos };
         AddChild(anchor);
 
@@ -254,7 +307,7 @@ public partial class StoryWorld : Node2D
         };
         anchor.AddChild(halo);
         LitLightingHelper.AttachPointLight(anchor, new Vector2(0, -14), new Color(glowColor.R, glowColor.G, glowColor.B, 1f), 210f, 0.9f, 1.2f, "LandmarkLight");
-        Caption(anchor, label, captionY);
+        var caption = Caption(anchor, label, captionY);
 
         var anim = sprite.CreateTween().SetLoops();
         anim.TweenInterval(0.24);
@@ -263,6 +316,7 @@ public partial class StoryWorld : Node2D
             sprite.Frame = (sprite.Frame + 1) % 4;
             halo.Scale = Vector2.One * (glowScale * (sprite.Frame % 2 == 0 ? 0.94f : 1.08f));
         }));
+        return caption;
     }
 
     public static void AddShadow(Node2D actor, Vector2? scale = null)
@@ -384,7 +438,7 @@ public partial class StoryWorld : Node2D
         return gate;
     }
 
-    private static void Caption(Node2D parent, string text, int y)
+    private static Label Caption(Node2D parent, string text, int y)
     {
         var label = new Label
         {
@@ -396,6 +450,7 @@ public partial class StoryWorld : Node2D
         label.AddThemeColorOverride("font_outline_color", new Color("141224"));
         label.AddThemeConstantOverride("outline_size", 5);
         parent.AddChild(label);
+        return label;
     }
 
     // Village roofs extend past the blocked cells and over the northern alley.

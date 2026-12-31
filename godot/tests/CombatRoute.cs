@@ -102,6 +102,19 @@ public partial class CombatRoute : Node2D
                     restored.UnlockedRelicIds.Contains(glass.Id), "Backup recovery failed");
             gs.ContinueCampaign();
             Require(gs.EquippedRelics.Count == 1 && gs.UnlockedRelicIds.Count == 2, "Collection mismatch");
+            await Frames(55);
+            var caster = new Node2D { Position = new Vector2(-500, -500) };
+            AddChild(caster);
+            hero.Position = caster.Position + Vector2.Right * 46;
+            await Frames(3);
+            int before = hero.CurrentHp + hero.Shield;
+            int single = DamageModel.IncomingDamage(41, gs.GetEffectiveCombatStats().Defense, gs.BuildProfile.IncomingDamageTakenMultiplier);
+            Projectile2D.FireFan(caster, Vector2.Right, 2, 350, 41, Colors.Purple);
+            Projectile2D.FireFan(caster, Vector2.Right, 1, 290, 41, Colors.Green);
+            await Frames(16);
+            Require(before - hero.CurrentHp - hero.Shield == 2 * single,
+                "A single fan hit repeatedly, or one volley masked a separate attack");
+            GD.Print("VOLLEY_PASS • simultaneous five- and three-ray volleys, one damage event each");
             GD.Print("COMBAT_PASS • perfect dodge, no free healing, corrupt primary restored from backup");
             AudioManager.Instance!.StopAll();
             ulong end = Time.GetTicksMsec() + 300;

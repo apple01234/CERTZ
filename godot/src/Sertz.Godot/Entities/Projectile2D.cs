@@ -1,4 +1,5 @@
 using Godot;
+using Sertz.Core.Ai;
 
 namespace Sertz.Godot.Entities;
 
@@ -11,6 +12,32 @@ public partial class Projectile2D : CharacterBody2D
     public int Damage { get; set; } = 16;
     public float LifetimeSeconds { get; set; } = 2.6f;
     public Color CoreColor { get; set; } = new(0.75f, 0.35f, 1.0f);
+
+    // One wind-up, one threat. A wall only blocks the ray that struck it. Distinct
+    // casts (including simultaneous shots from two enemies) never share this latch.
+    private sealed class Volley(Node2D source)
+    {
+        public Node2D Source { get; } = source;
+        public bool Resolved { get; set; }
+    }
+
+    private Volley? _volley;
+
+    internal static void FireFan(Node2D source, Vector2 direction, int half, float speed, int damage, Color color)
+    {
+        var volley = new Volley(source);
+        for (int i = -half; i <= half; i++)
+        {
+            source.GetParent().AddChild(new Projectile2D
+            {
+                Position = source.Position,
+                Velocity = direction.Rotated(i * AttackZone.ProjectileSpacing) * speed,
+                Damage = damage,
+                CoreColor = color,
+                _volley = volley,
+            });
+        }
+    }
 
     public override void _Ready()
     {
@@ -26,10 +53,22 @@ public partial class Projectile2D : CharacterBody2D
 
     public override void _PhysicsProcess(double delta)
     {
+        if (_volley is { Resolved: true })
+        {
+            QueueFree();
+            return;
+        }
+
         // Sweep the full projectile shape, stopping at the first wall or actor.
         var impact = MoveAndCollide(Velocity * (float)delta);
         if (impact?.GetCollider() is HaruPlayer2D haru)
-            haru.ReceiveThreat(Damage, Velocity.Normalized() * 140f, shape: Core.Ai.TelegraphShape.ProjectileFan);
+        {
+            if (_volley != null) _volley.Resolved = true;
+            var source = _volley?.Source;
+            var attacker = IsInstanceValid(source) && !source!.IsQueuedForDeletion() ? source as IDamageableActor : null;
+            haru.ReceiveThreat(Damage, Velocity.Normalized() * 140f,
+                attacker is { IsAlive: true } ? attacker : null, TelegraphShape.ProjectileFan);
+        }
         LifetimeSeconds -= (float)delta;
         if (impact != null || LifetimeSeconds <= 0f)
         {

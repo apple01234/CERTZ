@@ -55,9 +55,13 @@ public partial class StoryRoute : Node
                 .Cast<Button>().Where(b => b.IsVisibleInTree()).ToList();
             if (buttons.Count > 0)
             {
-                var button = buttons[0];
-                if (buttons.Count == 3 && p.CurrentStageId == "lilacworld1x1") button = buttons[2];
-                if (buttons.Count == 2 && !_declined) { button = buttons[1]; _declined = true; }
+                var button = buttons.FirstOrDefault(b => b.Name == "EquipReward" && !b.Disabled)
+                    ?? buttons.FirstOrDefault(b => b.Name == "KeepReward" && !b.Disabled) ?? buttons[0];
+                if (!_world.GetNode<Control>("OverlayLayer/RelicDraftOverlay").Visible)
+                {
+                    if (buttons.Count == 3 && p.CurrentStageId == "lilacworld1x1") button = buttons[2];
+                    if (buttons.Count == 2 && !_declined) { button = buttons[1]; _declined = true; }
+                }
                 button.EmitSignal(BaseButton.SignalName.Pressed);
             }
             return;

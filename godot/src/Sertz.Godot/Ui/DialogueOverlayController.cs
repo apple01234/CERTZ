@@ -40,6 +40,7 @@ public partial class DialogueOverlayController : Control
     public override void _Ready()
     {
         _panel = GetNode<PanelContainer>("Panel");
+        _panel.AddThemeStyleboxOverride("panel", OathUi.Frame(10));
         AddChild(_shade);
         _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_actor);
@@ -49,6 +50,10 @@ public partial class DialogueOverlayController : Control
         _speakerLabel = GetNode<Label>("Panel/Margin/HBox/VBox/Speaker");
         _bodyLabel = GetNode<Label>("Panel/Margin/HBox/VBox/Body");
         _nextButton = GetNode<Button>("Panel/Margin/HBox/VBox/NextButton");
+        _nextButton.CustomMinimumSize = OathUi.Touch ? new(256, 68) : new(186, 48);
+        _bodyLabel.AddThemeConstantOverride("line_spacing", 6);
+        _bodyLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _portrait.CustomMinimumSize = Vector2.One * (OathUi.Touch ? 166 : 194);
 
         var vbox = GetNode<VBoxContainer>("Panel/Margin/HBox/VBox");
         _choicePromptLabel = new Label { Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -61,7 +66,7 @@ public partial class DialogueOverlayController : Control
         vbox.MoveChild(_choicePromptLabel, vbox.GetChildCount() - 3);
         vbox.MoveChild(_choicesBox, vbox.GetChildCount() - 2);
 
-        StyleButton(_nextButton);
+        OathUi.Button(_nextButton, true, OathUi.Touch ? 24 : 19);
         if (!VirtualTouchControls.Enabled) ControllerIconHelper.ApplyToButton(_nextButton, "ui_accept", 20);
         _nextButton.Pressed += Advance;
         Visible = false;
@@ -71,12 +76,14 @@ public partial class DialogueOverlayController : Control
     private void ArrangeSpeaker()
     {
         // Keep the face clear even when the three-choice panel grows upwards.
-        float height = Mathf.Min(Size.Y * .9f, Size.X * .51f);
-        _actor.Place(height * .35f, Size.Y + 2, height);
-        _panel.OffsetLeft = _actor.Visible ? Mathf.Round(height * .66f) : 72;
-        _panel.OffsetRight = _actor.Visible ? -40 : -72;
-        _panel.OffsetTop = _actor.Visible ? -282 : -236;
-        _panel.OffsetBottom = _actor.Visible ? -42 : -22;
+        var inset = OathUi.Inset(this);
+        float height = Mathf.Min(Size.Y * (OathUi.Touch ? .85f : .94f), Size.X * .53f);
+        _actor.Place(inset.X + height * .35f, Size.Y + 2, height);
+        float edge = (OathUi.Touch ? 22 : 52) + inset.X;
+        _panel.OffsetLeft = _actor.Visible ? inset.X + Mathf.Round(height * .63f) : edge;
+        _panel.OffsetRight = -edge;
+        _panel.OffsetBottom = -(OathUi.Touch ? 22 : 40) - inset.Y;
+        _panel.OffsetTop = _panel.OffsetBottom - (OathUi.Touch ? 272 : 246);
     }
 
     /// <summary>
@@ -289,7 +296,9 @@ public partial class DialogueOverlayController : Control
                 CustomMinimumSize = new Vector2(0, platform.MinTouchButtonHeight),
                 Alignment = HorizontalAlignment.Left,
             };
-            StyleButton(btn);
+            btn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            if (OathUi.Touch) btn.CustomMinimumSize = new(0, 66);
+            OathUi.Button(btn, false, OathUi.Touch ? 23 : 20);
             string capturedId = choice.Id;
             btn.Pressed += () => OnChoiceClicked(capturedId);
             _choicesBox.AddChild(btn);
@@ -367,7 +376,7 @@ public partial class DialogueOverlayController : Control
         _speakerLabel.AddThemeColorOverride("font_color",
             isNarration ? new Color("ffe478") : new Color(look?.Color ?? "fff0b8"));
         _speakerLabel.AddThemeFontSizeOverride("font_size", look is null ? 21 : 28);
-        _bodyLabel.AddThemeFontSizeOverride("font_size", look is null ? 21 : 25);
+        _bodyLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 25 : look is null ? 22 : 24);
 
         _fullText = line.Text.TrimStart('*', ' ');
         _bodyLabel.Text = _fullText;
@@ -395,25 +404,4 @@ public partial class DialogueOverlayController : Control
         }
     }
 
-    private static void StyleButton(Button btn)
-    {
-        PixelBox Box(Color bg, Color border)
-        {
-            var sb = new PixelBox { BgColor = bg, BorderColor = border };
-            sb.Border = 2;
-            sb.ContentMarginLeft = 16;
-            sb.ContentMarginRight = 16;
-            sb.ContentMarginTop = 8;
-            sb.ContentMarginBottom = 8;
-            return sb;
-        }
-        btn.AddThemeStyleboxOverride("normal", Box(new Color(0.08f, 0.10f, 0.19f, 0.95f), new Color("d8b26a")));
-        btn.AddThemeStyleboxOverride("hover", Box(new Color(0.14f, 0.17f, 0.30f, 0.98f), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("focus", Box(new Color(0.14f, 0.17f, 0.30f, 0.98f), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("pressed", Box(new Color(0.20f, 0.16f, 0.28f, 1.0f), new Color("fff4b8")));
-        btn.AddThemeColorOverride("font_color", new Color("f7f7ff"));
-        btn.AddThemeColorOverride("font_hover_color", new Color("ffe478"));
-        btn.AddThemeColorOverride("font_focus_color", new Color("ffe478"));
-        btn.AddThemeFontSizeOverride("font_size", 19);
-    }
 }

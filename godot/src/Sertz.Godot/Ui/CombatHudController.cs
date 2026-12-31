@@ -11,7 +11,7 @@ namespace Sertz.Godot.Ui;
 /// - 좌측 상단: 골드 프레임 하루 초상화 + 레벨 배지 + HP/검기/공명 게이지 + 골드
 /// - 중앙 상단: 현재 정본 구역 배너·퀘스트 요약·포털/상호작용 버튼·레이드 보스 바
 /// - 우측 상단(미니맵 하단): 보유 유물 요약
-/// - 하단 중앙: 원소 테두리 4스킬 핫바(ControllerIcons 자동 전환) + RPG 기능 도크(가방·전직·기억·지도·물약·마을·교감·MMO)
+/// - PC는 단축 기술 막대, 모바일은 두 엄지 조작. 모험 메뉴를 열면 전투 입력 중지.
 /// </summary>
 public partial class CombatHudController : Control
 {
@@ -19,6 +19,8 @@ public partial class CombatHudController : Control
     public event Action? ChallengeButtonPressed;
     public event Action? JobMenuButtonPressed;
     public event Action? GearMenuButtonPressed;
+    public event Action? ShopRequested;
+    public event Action? RelicsRequested;
     public event Action? PotionButtonPressed;
     public event Action? VillageReturnButtonPressed;
     public event Action? ForwardPortalButtonPressed;
@@ -41,7 +43,7 @@ public partial class CombatHudController : Control
     private Label _skill3Label = null!;
     private Label _skill4Label = null!;
     private readonly List<(TextureRect IconRect, PanelContainer Card, string ActionPath, Color Accent)> _skillSlots = [];
-    private readonly List<(Button Button, string IconPath)> _iconButtons = [];
+    private VirtualTouchControls? _pad;
 
     private PanelContainer _bossPanel = null!;
     private Label _bossNameLabel = null!;
@@ -69,8 +71,10 @@ public partial class CombatHudController : Control
     private Button _portalButton = null!;
     private string _portalLabel = "", _interaction = "";
     private Button _potionButton = null!;
-    private PanelContainer _dockPanel = null!;
-    private HBoxContainer _campaignActionRow = null!;
+    private Control _dockPanel = null!, _questPanel = null!;
+    private GridContainer _campaignActionRow = null!;
+    private Button _menuButton = null!;
+    private bool _campaign, _folded;
     private Callable _inputTypeChangedCallable;
 
     public override void _Ready()
@@ -110,9 +114,9 @@ public partial class CombatHudController : Control
         }
         if (VirtualTouchControls.Enabled)
         {
-            var pad = new VirtualTouchControls { Name = "VirtualTouchControls" };
-            AddChild(pad);
-            pad.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            _pad = new VirtualTouchControls { Name = "VirtualTouchControls" };
+            AddChild(_pad);
+            _pad.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
         RefreshControllerIcons();
 
@@ -160,11 +164,18 @@ public partial class CombatHudController : Control
     {
         // 1) Top-Left Character Portrait + Gold-Rimmed Status Card
         var topLeft = GetNode<PanelContainer>("TopLeft");
-        topLeft.OffsetLeft = 14;
-        topLeft.OffsetTop = 14;
-        topLeft.OffsetRight = 382;
-        topLeft.OffsetBottom = 132;
-        topLeft.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.92f), new Color("d8b26a"), 2));
+        var inset = OathUi.Inset(this);
+        topLeft.Position = inset + new Vector2(16, 16);
+        topLeft.Size = new Vector2(360, 116);
+        topLeft.AddThemeStyleboxOverride("panel", OathUi.Frame(12));
+        OathUi.Text(_jobLabel, 17, OathUi.Gold);
+        OathUi.Text(_hpLabel, 16, new Color("f0efff"));
+        _jobLabel.ClipText = _hpLabel.ClipText = true;
+        foreach (var (bar, color) in new[] { (_hpBar, "f56680"), (_auraBar, "54d4ec"), (_resonanceBar, "bc8cff"), (_bossHpBar, "ff5467") })
+        {
+            bar.AddThemeStyleboxOverride("background", new PixelBox { BgColor = new Color("32334e"), BorderColor = new Color("080920"), Border = 1 });
+            bar.AddThemeStyleboxOverride("fill", new PixelBox { BgColor = new Color(color), BorderColor = new Color(color).Lightened(.22f), Border = 1 });
+        }
 
         var oldVBox = GetNode<VBoxContainer>("TopLeft/VBox");
         topLeft.RemoveChild(oldVBox);
@@ -223,7 +234,7 @@ public partial class CombatHudController : Control
             HorizontalAlignment = HorizontalAlignment.Center,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _levelBadgeLabel.AddThemeFontSizeOverride("font_size", 11);
+        _levelBadgeLabel.AddThemeFontSizeOverride("font_size", 14);
         _levelBadgeLabel.AddThemeColorOverride("font_color", new Color("ffe48a"));
         lvBg.AddChild(_levelBadgeLabel);
         portraitStack.AddChild(lvBg);
@@ -231,28 +242,32 @@ public partial class CombatHudController : Control
         oldVBox.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(oldVBox);
 
-        // 2) Top-Right Relic Summary sits cleanly beneath the Top-Right Gold Minimap
+        // Keep the relic summary in the player column, clear of the objectives.
         var topRight = GetNode<PanelContainer>("TopRight");
-        topRight.OffsetLeft = -236;
-        topRight.OffsetTop = 194;
-        topRight.OffsetRight = -16;
-        topRight.OffsetBottom = 248;
+        topRight.SetAnchorsPreset(LayoutPreset.TopLeft);
+        topRight.Position = topLeft.Position + new Vector2(0, 124);
+        topRight.Size = new Vector2(360, 44);
+        _relicSummaryLabel.MaxLinesVisible = 2;
+        _relicSummaryLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         topRight.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.055f, 0.065f, 0.13f, 0.86f), new Color("c9a55c"), 2, 8));
 
         // 3) Boss Raid Bar (Crimson-Gold Frame)
         _bossPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.14f, 0.03f, 0.07f, 0.94f), new Color("ff5c72"), 2, 10));
-        _bossNameLabel.AddThemeFontSizeOverride("font_size", 17);
+        _bossNameLabel.AddThemeFontSizeOverride("font_size", 18);
+        _bossNameLabel.AutowrapMode = _bossPatternLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _bossNameLabel.AddThemeColorOverride("font_color", new Color("ffe8b8"));
-        _bossPatternLabel.AddThemeFontSizeOverride("font_size", 16);
+        _bossHpBar.CustomMinimumSize = new Vector2(0, 12);
+        _bossPatternLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 23 : 21);
         _bossPatternLabel.AddThemeColorOverride("font_color", new Color("ffc4d0"));
 
-        // 4) Bottom-Center Elemental Skill Cards with AAA Skill Art + ControllerIcons Badge
+        // PC hotbar, with an input-device badge on each skill.
         var bottomCenter = GetNode<PanelContainer>("BottomCenter");
-        bottomCenter.OffsetLeft = -286;
-        bottomCenter.OffsetTop = -145;
-        bottomCenter.OffsetRight = 286;
-        bottomCenter.OffsetBottom = -79;
-        bottomCenter.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.045f, 0.055f, 0.115f, 0.90f), new Color("c8a45c"), 2, 6));
+        bottomCenter.Visible = !VirtualTouchControls.Enabled;
+        bottomCenter.OffsetLeft = -338;
+        bottomCenter.OffsetTop = -100;
+        bottomCenter.OffsetRight = 338;
+        bottomCenter.OffsetBottom = -16;
+        bottomCenter.AddThemeStyleboxOverride("panel", OathUi.Frame(10));
 
         var skillsRow = GetNode<HBoxContainer>("BottomCenter/Skills");
         skillsRow.AddThemeConstantOverride("separation", 8);
@@ -281,7 +296,7 @@ public partial class CombatHudController : Control
 
             var artSlot = new Control
             {
-                CustomMinimumSize = new Vector2(40, 40),
+                CustomMinimumSize = new Vector2(48, 48),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
             var artRect = new TextureRect
@@ -303,17 +318,17 @@ public partial class CombatHudController : Control
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             iconRect.SetAnchorsPreset(LayoutPreset.BottomRight);
-            iconRect.OffsetLeft = -20;
-            iconRect.OffsetTop = -20;
-            iconRect.OffsetRight = 2;
-            iconRect.OffsetBottom = 2;
+            iconRect.OffsetLeft = -30;
+            iconRect.OffsetTop = -27;
+            iconRect.OffsetRight = 6;
+            iconRect.OffsetBottom = 9;
             artSlot.AddChild(iconRect);
 
             hbox.AddChild(artSlot);
 
             lbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             lbl.HorizontalAlignment = HorizontalAlignment.Left;
-            lbl.AddThemeFontSizeOverride("font_size", 13);
+            lbl.AddThemeFontSizeOverride("font_size", 17);
             lbl.AddThemeColorOverride("font_color", new Color("f4f6ff"));
             hbox.AddChild(lbl);
 
@@ -325,6 +340,26 @@ public partial class CombatHudController : Control
     private void BuildCampaignBar()
     {
         var topCenter = GetNode<VBoxContainer>("TopCenter");
+        var inset = OathUi.Inset(this);
+        topCenter.OffsetTop = 16 + inset.Y;
+        if (OathUi.Touch)
+        {
+            void FitCenter()
+            {
+                float width = Math.Clamp(Size.X - 2 * (inset.X + 392), 320, 530);
+                topCenter.OffsetLeft = -width / 2;
+                topCenter.OffsetRight = width / 2;
+            }
+            Resized += FitCenter;
+            FitCenter();
+        }
+        _waveLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _waveLabel.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        _waveLabel.AddThemeConstantOverride("outline_size", 6);
+        _waveLabel.AddThemeColorOverride("font_outline_color", new Color("111129"));
+        _waveLabel.AddThemeColorOverride("font_color", new Color("ffefc7"));
+        GetNode<Label>("TopCenter/SaveWarning").Text = "저장 실패 · 공간을 확보한 뒤 설정에서 저장을 다시 시도하세요";
+        GetNode<Label>("TopCenter/SaveWarning").AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _questSummaryLabel = new Label
         {
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -332,71 +367,31 @@ public partial class CombatHudController : Control
             MaxLinesVisible = 2,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
-        _questSummaryLabel.AddThemeFontSizeOverride("font_size", 14);
         _questSummaryLabel.AddThemeColorOverride("font_color", new Color("e8ecff"));
-        _questSummaryLabel.AddThemeConstantOverride("outline_size", 5);
-        _questSummaryLabel.AddThemeColorOverride("font_outline_color", new Color("12101f"));
-        topCenter.AddChild(_questSummaryLabel);
-        topCenter.MoveChild(_questSummaryLabel, 1);
+        BuildObjectives();
 
         _portalButton = new Button
         {
             FocusMode = FocusModeEnum.None,
             ClipText = true,
             Visible = false,
-            CustomMinimumSize = new Vector2(360, 52),
+            CustomMinimumSize = new Vector2(264, 50),
             SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
         };
-        StyleRpgButton(_portalButton, new Color("192444"), new Color("66d9ff"));
+        OathUi.Button(_portalButton, true, 20);
         _portalButton.Pressed += () => ForwardPortalButtonPressed?.Invoke();
         topCenter.AddChild(_portalButton);
-        topCenter.MoveChild(_portalButton, 2);
-        _iconButtons.Add((_portalButton, "key/g"));
+        topCenter.MoveChild(_portalButton, 1);
+        // Keep the warning in the same place even if a star or gate enters range.
+        topCenter.MoveChild(_bossPanel, 1);
+        _synergyBanner.Reparent(topCenter, false);
+        _synergyBanner.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color("12142be8"), new Color("ceae75"), 2, 7));
+        _synergyTitleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _synergyTitleLabel.AddThemeColorOverride("font_color", new Color("ffe397"));
+        _synergySubLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 19 : 16);
+        _synergySubLabel.AutowrapMode = _synergyTitleLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
-        // Bottom-Center MMORPG Icon Dock (가방/정비·캐릭터/전직·기억/퀘스트·세계지도·물약·마을·교감·MMO)
-        _dockPanel = new PanelContainer
-        {
-            Name = "RpgActionDock",
-        };
-        _dockPanel.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        _dockPanel.OffsetLeft = -370;
-        _dockPanel.OffsetTop = -74;
-        _dockPanel.OffsetRight = 370;
-        _dockPanel.OffsetBottom = -10;
-        _dockPanel.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.05f, 0.06f, 0.12f, 0.92f), new Color("d8b26a"), 2, 5));
-        AddChild(_dockPanel);
-
-        _campaignActionRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        _campaignActionRow.AddThemeConstantOverride("separation", 5);
-        _dockPanel.AddChild(_campaignActionRow);
-
-        Button ActionButton(string label, string keyIconPath, Action pressed)
-        {
-            var button = new Button
-            {
-                Text = label,
-                FocusMode = FocusModeEnum.None,
-                CustomMinimumSize = new Vector2(0, 46),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            };
-            StyleRpgButton(button, new Color("13182b"), new Color("c49f59"));
-            button.AddThemeFontSizeOverride("font_size", 16);
-            button.Pressed += pressed;
-            _campaignActionRow.AddChild(button);
-            if (keyIconPath.Length > 0) _iconButtons.Add((button, keyIconPath));
-            return button;
-        }
-
-        ActionButton("가방", "key/b", () => GearMenuButtonPressed?.Invoke());
-        ActionButton("전직", "key/k", () => JobMenuButtonPressed?.Invoke());
-        ActionButton("기억", "key/n", () => JournalButtonPressed?.Invoke());
-        ActionButton("지도", "key/m", () => WarpButtonPressed?.Invoke());
-        ActionButton("도전", "", () => ChallengeButtonPressed?.Invoke()).AddThemeColorOverride("font_color", new Color("ffe297"));
-        _potionButton = ActionButton("물약", "key/c", () => PotionButtonPressed?.Invoke());
-        ActionButton("마을", "key/h", () => VillageReturnButtonPressed?.Invoke());
-        ActionButton("교감", "key/t", () => ActMercyButtonPressed?.Invoke());
-        ActionButton("MMO", "key/p", () => MmoHubButtonPressed?.Invoke());
-        ActionButton("설정", "key/esc", () => PauseRequested?.Invoke());
+        BuildMenu();
     }
 
     private void RefreshControllerIcons()
@@ -406,15 +401,12 @@ public partial class CombatHudController : Control
         {
             iconRect.Texture = touchVisible ? null : ControllerIconHelper.ResolveIcon(this, actionPath);
         }
-        foreach (var (btn, iconPath) in _iconButtons)
-        {
-            if (touchVisible) { btn.Icon = null; continue; }
-            ControllerIconHelper.ApplyToButton(btn, iconPath, 18);
-        }
+        if (!touchVisible) ControllerIconHelper.ApplyToButton(_portalButton, "key/g", 34);
     }
 
     public override void _Process(double delta)
     {
+        if (_missTimer > 0) _missTimer -= delta;
         if (_comboDecayTimer > 0f)
         {
             _comboDecayTimer -= (float)delta;
@@ -579,19 +571,33 @@ public partial class CombatHudController : Control
             TriggerBattlePortraitReaction(Live2DProfileCatalog.SelectCombatReaction(_comboCount, false, false, tookDamage, newlyAwakened));
         }
         _awakened = berserker;
+        _pad?.SetActionHint("awaken", berserker ? "사용 중" : resonance >= HaruSwordsmanship.MaxResonance
+            ? "준비" : $"{(int)resonance}%", !berserker && resonance >= HaruSwordsmanship.MaxResonance);
 
         _levelBadgeLabel.Text = $"Lv.{lv}";
-        _jobLabel.Text = berserker
-            ? $"{actor} [{clsName}] 각성 폭주! · {gold:N0}G"
-            : (resonance >= HaruSwordsmanship.MaxResonance
-                ? $"{actor} [{clsName}] {(VirtualTouchControls.Enabled ? "" : "[V] ")}각성 가능 · {gold:N0}G"
-                : $"{actor} [{clsName}] · {gold:N0}G");
+        _jobLabel.Text = berserker ? $"{actor}   ·   각성 폭주!" : resonance >= HaruSwordsmanship.MaxResonance
+            ? $"{actor}   ·   {(OathUi.Touch ? "" : "[V] ")}각성 가능" : $"{actor} [{clsName}] · {gold:N0}G";
     }
 
-    private readonly (int Tenths, int Cost, bool Ready)?[] _skillDisplay = new (int, int, bool)?[4];
+    private readonly (int Tenths, int Cost, bool Ready, string Hint)?[] _skillDisplay = new (int, int, bool, string)?[4];
+    private HaruSkillId _missedSkill;
+    private double _missTimer;
+    private int _dashTenths;
 
-    public void UpdateSkillCooldowns(HaruSwordsmanship sword)
+    public void ShowNoSkillTarget(HaruSkillId skill)
     {
+        _missedSkill = skill;
+        _missTimer = .95;
+    }
+
+    public void UpdateSkillCooldowns(HaruSwordsmanship sword, int dashCooldownMs)
+    {
+        int dash = (dashCooldownMs + 99) / 100;
+        if (_pad is not null && _dashTenths != dash)
+        {
+            _dashTenths = dash;
+            _pad.SetActionHint("dash", dash > 0 ? $"{dash / 10.0:0.0}초" : "", dash == 0);
+        }
         UpdateSlot(0, _skill1Label, HaruSkillId.CrimsonSlash, "열상", sword.Style.FrostSlash ? "출혈·냉기" : "출혈 +2");
         UpdateSlot(1, _skill2Label, HaruSkillId.StarlightBrand, "낙인", "출혈 연계");
         UpdateSlot(2, _skill3Label, HaruSkillId.ResonanceDetonate, "기폭", "감전 폭발");
@@ -601,11 +607,19 @@ public partial class CombatHudController : Control
         {
             int tenths = (sword.GetCooldownMs(id) + 99) / 100;
             int cost = sword.AuraCost(id);
-            bool ready = sword.SwordAura >= cost;
-            if (_skillDisplay[index] == (tenths, cost, ready)) return;
-            _skillDisplay[index] = (tenths, cost, ready);
+            bool ready = tenths == 0 && sword.SwordAura >= cost;
+            bool missed = ready && _missTimer > 0 && _missedSkill == id;
+            string info = missed ? "대상 없음" : effect;
+            if (_skillDisplay[index] == (tenths, cost, ready, info)) return;
+            _skillDisplay[index] = (tenths, cost, ready, info);
             string resource = cost == 0 ? "+18" : $"−{cost}";
-            string hint = tenths > 0 ? $"{tenths / 10.0:0.0}초" : ready ? effect : "검기 부족";
+            string hint = tenths > 0 ? $"{tenths / 10.0:0.0}초" : ready ? info : "검기 부족";
+            if (_pad is not null)
+            {
+                _pad.SetActionHint(_skillSlots[index].ActionPath,
+                    tenths > 0 || missed ? hint : ready ? resource : $"{cost} 필요", ready && !missed);
+                return;
+            }
             label.Text = $"{title} {resource}\n{hint}";
             _skillSlots[index].Card.Modulate = tenths > 0 ? new Color("9299af") :
                 ready ? Colors.White : new Color("ffb79a");
@@ -614,9 +628,8 @@ public partial class CombatHudController : Control
 
     public void UpdateCampaignHud(string questSummary, PortalPreview portalPreview, bool showCampaignControls)
     {
-        _dockPanel.Visible = showCampaignControls;
-        _campaignActionRow.Visible = showCampaignControls;
-        _questSummaryLabel.Visible = showCampaignControls && !string.IsNullOrEmpty(questSummary);
+        _campaign = showCampaignControls;
+        _menuButton.Text = _campaign ? "메뉴" : "설정";
         _questSummaryLabel.Text = questSummary;
 
         _portalLabel = string.IsNullOrEmpty(portalPreview.DestinationId)
@@ -636,8 +649,12 @@ public partial class CombatHudController : Control
 
     private void RefreshInteraction()
     {
+        bool fighting = _bossPanel.Visible;
+        _waveLabel.Visible = !fighting;
+        _questPanel.Visible = _campaign && !fighting && _questSummaryLabel.Text.Length > 0;
+        _questSummaryLabel.Visible = !_folded;
         string label = _interaction.Length == 0 ? _portalLabel : _interaction;
-        _portalButton.Visible = _campaignActionRow.Visible && label.Length != 0;
+        _portalButton.Visible = _campaign && label.Length != 0 && !(fighting && label == "길 확인");
         _portalButton.Text = $" {label}";
     }
 
@@ -650,19 +667,24 @@ public partial class CombatHudController : Control
         if (_lastBoss?.Counter != counterOpen)
             _bossPatternLabel.AddThemeColorOverride("font_color", new Color(counterOpen ? "ffda75" : "ffc4d0"));
         _lastBoss = next;
-        _bossPanel.Visible = hp > 0;
+        if (_bossPanel.Visible != (hp > 0))
+        {
+            _bossPanel.Visible = hp > 0;
+            RefreshInteraction();
+        }
         _bossNameLabel.Text = $"{bossName}  ·  {phase}단계  ·  {hp:N0}/{maxHp:N0}";
         _bossHpBar.MaxValue = maxHp;
         _bossHpBar.Value = hp;
         _bossPatternLabel.Text = counterOpen
-            ? "반격 기회 · 금빛 고리가 사라지기 전에 공격하세요"
-            : (string.IsNullOrEmpty(patternName) ? "다음 공격을 주시하세요" : patternName);
+            ? "◆ 반격 기회 · 지금 공격하세요"
+            : (string.IsNullOrEmpty(patternName) ? "다음 공격을 주시하세요" : $"!  {patternName}");
     }
 
     public void HideBossBar()
     {
         _lastBoss = null;
         _bossPanel.Visible = false;
+        RefreshInteraction();
     }
 
     public void ResetEncounter()
@@ -698,11 +720,8 @@ public partial class CombatHudController : Control
     private void RefreshRelicSummary()
     {
         var relics = GameState.Instance?.EquippedRelics;
-        if (relics is null || relics.Count == 0)
-        {
-            _relicSummaryLabel.Text = "✦ 장착 유물 없음";
-            return;
-        }
+        GetNode<PanelContainer>("TopRight").Visible = !OathUi.Touch && relics is { Count: > 0 };
+        if (relics is null || relics.Count == 0) return;
 
         var profile = GameState.Instance!.BuildProfile;
         string names = string.Join(" · ", relics.Select(r => r.Name));
@@ -713,7 +732,7 @@ public partial class CombatHudController : Control
     {
         if (_potionButton is null) return;
         int hpPots = GameState.Instance?.Progression.HpPotions ?? 0;
-        _potionButton.Text = $"물약×{hpPots}";
+        _potionButton.Text = $"물약 ×{hpPots}" + (OathUi.Touch ? "" : "   C");
         _potionButton.Disabled = hpPots <= 0;
     }
 
@@ -732,12 +751,14 @@ public partial class CombatHudController : Control
     internal static void StyleRpgButton(Button btn, Color bg, Color border)
     {
         var normal = MakeRpgPanel(bg, border, 2, 6);
-        var hover = MakeRpgPanel(bg.Lightened(0.14f), border.Lightened(0.2f), 2, 6);
+        var hover = MakeRpgPanel(bg.Lerp(OathUi.Lilac, .54f), OathUi.Light, 2, 6);
         var pressed = MakeRpgPanel(bg.Darkened(0.12f), new Color("ffe48a"), 2, 6);
         btn.AddThemeStyleboxOverride("normal", normal);
         btn.AddThemeStyleboxOverride("hover", hover);
         btn.AddThemeStyleboxOverride("pressed", pressed);
-        btn.AddThemeStyleboxOverride("focus", hover);
+        btn.AddThemeStyleboxOverride("focus", new PixelBox { BorderColor = OathUi.Gold, Border = 2, ExpandMargin = 2 });
+        btn.AddThemeStyleboxOverride("disabled", MakeRpgPanel(new Color("181c33"), new Color("393e5c"), 2, 6));
+        btn.AddThemeColorOverride("font_disabled_color", new Color("9da3c2"));
         btn.AddThemeColorOverride("font_color", new Color("f4f6ff"));
         btn.AddThemeColorOverride("font_hover_color", new Color("ffe48a"));
     }
@@ -750,11 +771,13 @@ public partial class CombatHudController : Control
             HorizontalAlignment = HorizontalAlignment.Right,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _comboLabel.SetAnchorsPreset(LayoutPreset.TopRight);
-        _comboLabel.OffsetLeft = -260;
-        _comboLabel.OffsetTop = 254;
-        _comboLabel.OffsetRight = -24;
-        _comboLabel.OffsetBottom = 302;
+        _comboLabel.SetAnchorsPreset(OathUi.Touch ? LayoutPreset.TopLeft : LayoutPreset.TopRight);
+        _comboLabel.OffsetLeft = OathUi.Touch ? 28 + OathUi.Inset(this).X : -260;
+        _comboLabel.OffsetRight = _comboLabel.OffsetLeft + 236;
+        _comboLabel.OffsetTop = OathUi.Touch ? 348 : 324;
+        _comboLabel.OffsetBottom = _comboLabel.OffsetTop + 48;
+        if (OathUi.Touch) _comboLabel.HorizontalAlignment = HorizontalAlignment.Left;
+        else _comboLabel.PivotOffset = new(236, 24);
         _comboLabel.AddThemeFontSizeOverride("font_size", 32);
         _comboLabel.AddThemeColorOverride("font_color", new Color("ffe168"));
         _comboLabel.AddThemeColorOverride("font_outline_color", new Color("1a0a1e"));

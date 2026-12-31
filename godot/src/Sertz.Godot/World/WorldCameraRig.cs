@@ -34,6 +34,9 @@ public partial class WorldCameraRig : Node
         var tweenScript = ResourceLoader.Load<GDScript>(TweenResourcePath);
         if (hostScript is null || pcamScript is null) return;
 
+        // Before the first resize the plugin reads the physical design size, not the scaled playfield.
+        camera.GetNodeOrNull<Node>("/root/PhantomCameraManager")?.Set("screen_size", (Vector2I)camera.GetViewportRect().Size);
+
         // PhantomCameraHost drives Camera2D.GlobalPosition smoothly; disable built-in smoothing to avoid double lag.
         camera.PositionSmoothingEnabled = false;
         camera.TopLevel = true;

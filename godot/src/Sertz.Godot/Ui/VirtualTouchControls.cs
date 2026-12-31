@@ -12,7 +12,7 @@ public partial class VirtualTouchControls : Control
 {
     public static bool MobileRendering { get; } = OS.HasFeature("mobile") || OS.HasFeature("android") ||
         OS.HasFeature("ios") || OS.GetCmdlineUserArgs().Contains("--simulate-mobile");
-    public static bool Enabled { get; } = MobileRendering || DisplayServer.IsTouchscreenAvailable();
+    public static bool Enabled => MobileRendering;
 
     private readonly record struct TouchActionButton(
         string ActionName,
@@ -24,22 +24,36 @@ public partial class VirtualTouchControls : Control
 
     private static readonly TouchActionButton[] ActionButtons =
     [
-        new("attack", "공격", new Vector2(-110, -110), 46f, new Color(0.95f, 0.36f, 0.38f, 0.72f)),
-        new("dash", "회피", new Vector2(-218, -86), 38f, new Color(0.35f, 0.78f, 0.98f, 0.72f)),
-        new("skill_1", "열상", new Vector2(-242, -184), 38f, new Color(0.88f, 0.32f, 0.42f, 0.85f)),
-        new("skill_2", "낙인", new Vector2(-180, -258), 38f, new Color(0.9f, 0.54f, 0.14f, 0.85f)),
-        new("skill_3", "기폭", new Vector2(-84, -250), 38f, new Color(0.60f, 0.35f, 0.90f, 0.85f)),
-        new("skill_4", "일섬", new Vector2(-46, -172), 34f, new Color(0.90f, 0.66f, 0.18f, 0.85f)),
-        new("awaken", "각성", new Vector2(-112, -338), 38f, new Color(0.9f, 0.18f, 0.29f, 0.85f)),
+        new("attack", "공격", new(-136, -117), 68, new Color("ff737c")),
+        new("dash", "회피", new(-278, -82), 54, new Color("59d3fa")),
+        new("skill_1", "열상", new(-326, -210), 46, new Color("fa5865")),
+        new("skill_2", "낙인", new(-246, -302), 46, new Color("5ad2ff")),
+        new("skill_3", "기폭", new(-132, -326), 46, new Color("b67bff")),
+        new("skill_4", "일섬", new(-62, -230), 46, new Color("ffd166")),
+        new("awaken", "각성", new(-408, -78), 47, new Color("ff9b65")),
     ];
 
     private int _stickTouchIndex = -1;
     private Vector2 _stickOrigin = new(135f, 585f);
     private Vector2 _stickCurrent = new(135f, 585f);
-    private const float StickMaxRadius = 64f;
+    private const float StickMaxRadius = 82f;
+    private Vector2 _bottomRight;
+    private readonly Texture2D[] _art = [ItemArt.Icon("weapon"), ItemArt.Icon("resonant_mirror_step"),
+        ..new[] { "crimson", "starlight", "resonance", "issen" }.Select(name => GD.Load<Texture2D>($"res://assets/ui/phaser_skill_{name}.webp")),
+        ItemArt.Icon("resonant_berserker_heart")];
     private const float StickDeadzone = 14f;
 
     private readonly Dictionary<int, string> _activeButtonTouches = new();
+    private readonly Dictionary<string, (string Hint, bool Ready)> _states = new();
+
+    // The pad displays the same resource checks as the desktop hotbar. Don't
+    // disable the touch target: a cooldown can end inside the input buffer.
+    public void SetActionHint(string action, string hint, bool ready)
+    {
+        if (_states.TryGetValue(action, out var old) && old == (hint, ready)) return;
+        _states[action] = (hint, ready);
+        QueueRedraw();
+    }
 
     public override void _Ready()
     {
@@ -107,31 +121,37 @@ public partial class VirtualTouchControls : Control
                 _stickOrigin + axis * 43 + axis.Orthogonal() * 7], new Color("fff0bf"), 3);
         }
         Vector2 knobPos = _stickTouchIndex >= 0 ? _stickCurrent : _stickOrigin;
-        World.PixelDraw.Disc(this, knobPos, 26f, new Color(0.88f, 0.92f, 1.0f, 0.65f));
+        World.PixelDraw.Disc(this, knobPos, 32, new Color("cbc1fbe6"));
+        World.PixelDraw.Ring(this, knobPos, 32, 3, new Color("fff0c8"));
 
         // 우측 액션 버튼
         var font = GetThemeDefaultFont();
-        var br = GetViewportRect().Size;
-        foreach (var btn in ActionButtons)
+        for (int i = 0; i < ActionButtons.Length; ++i)
         {
-            Vector2 center = br + btn.OffsetFromBottomRight;
+            var btn = ActionButtons[i];
+            Vector2 center = _bottomRight + btn.OffsetFromBottomRight;
             bool pressed = _activeButtonTouches.ContainsValue(btn.ActionName);
-            var accent = new Color(btn.AccentColor.Lightened(.25f), 1f);
+            bool hasHint = _states.TryGetValue(btn.ActionName, out var state) && state.Hint.Length > 0;
+            bool ready = !hasHint || state.Ready;
+            var accent = ready ? new Color(btn.AccentColor.Lightened(.25f), 1f) : new Color("8487a3");
             World.PixelDraw.Disc(this, center, btn.Radius, new Color("101429e6").Lerp(accent, pressed ? .6f : .17f));
             World.PixelDraw.Ring(this, center, btn.Radius, 9, new Color("141222"));
             World.PixelDraw.Ring(this, center, btn.Radius, 3, pressed ? Colors.White : accent);
 
+            float side = i < 2 ? 48 : 32;
+            DrawTextureRect(_art[i], new Rect2(center - new Vector2(side / 2, side / 2 + 11), Vector2.One * side), false,
+                ready ? Colors.White : new Color("aaaabe"));
             if (font is not null)
             {
-                DrawString(
-                    font,
-                    center + new Vector2(-btn.Radius * 0.72f, 7f),
-                    btn.Label,
-                    HorizontalAlignment.Center,
-                    btn.Radius * 1.44f,
-                    19,
-                    Colors.White
-                );
+                DrawString(font, center + new Vector2(-btn.Radius, i < 2 ? 33 : 25), btn.Label,
+                    HorizontalAlignment.Center, btn.Radius * 2, i < 2 ? 23 : 19, Colors.White);
+                if (hasHint)
+                {
+                    var at = center - new Vector2(44, btn.Radius + 23);
+                    DrawRect(new Rect2(at, new Vector2(88, 25)), new Color("13132af2"));
+                    DrawString(font, at + new Vector2(0, 19), state.Hint,
+                        HorizontalAlignment.Center, 88, 17, ready ? accent : new Color("ffd7af"));
+                }
             }
         }
     }
@@ -139,7 +159,9 @@ public partial class VirtualTouchControls : Control
     private void UpdateStickOrigin()
     {
         var size = GetViewportRect().Size;
-        _stickOrigin = new Vector2(135f, Math.Max(200f, size.Y - 155f));
+        var inset = OathUi.Inset(this);
+        _bottomRight = size - inset;
+        _stickOrigin = new Vector2(148f + inset.X, Math.Max(200f, _bottomRight.Y - 162f));
         if (_stickTouchIndex < 0)
         {
             _stickCurrent = _stickOrigin;
@@ -149,7 +171,6 @@ public partial class VirtualTouchControls : Control
 
     private void HandleScreenTouch(InputEventScreenTouch touch)
     {
-        var size = GetViewportRect().Size;
         Vector2 pos = touch.Position;
 
         if (touch.Pressed && !touch.Canceled)
@@ -157,7 +178,7 @@ public partial class VirtualTouchControls : Control
             // 우측 액션 버튼 우선 판정
             foreach (var btn in ActionButtons)
             {
-                Vector2 center = size + btn.OffsetFromBottomRight;
+                Vector2 center = _bottomRight + btn.OffsetFromBottomRight;
                 if (pos.DistanceTo(center) <= btn.Radius * 1.1f)
                 {
                     _activeButtonTouches[touch.Index] = btn.ActionName;

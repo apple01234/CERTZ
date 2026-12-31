@@ -23,6 +23,8 @@ func button(container: Node, text: String) -> Button:
 	return null
 
 func press(container: Node, text: String) -> void:
+	if container.name == "CombatHud" and text in ["가방", "지도", "도전"]:
+		await press(container, "메뉴")
 	var b = button(container, text)
 	if b == null:
 		push_error("Missing active button: " + text)
@@ -55,7 +57,11 @@ func touch_button(container: Node, text: String) -> void:
 func check_wardrobe(hud: Node, overlay: Node) -> void:
 	var sprite: Sprite2D = current_scene.get_node("Entities/Player/Sprite2D")
 	var sheet := sprite.texture
+	await touch_button(hud, "메뉴")
+	assert(paused and not hud.get_node("VirtualTouchControls").is_visible_in_tree())
+	await capture("actions")
 	await touch_button(hud, "가방")
+	assert(paused and not hud.is_visible_in_tree())
 	assert(paused and sprite.frame_coords.y == 2)
 	var attack_frame := sprite.frame
 	var before := FileAccess.get_file_as_string("user://sertz_save.json")
@@ -88,7 +94,8 @@ func check_touch(hud: Node) -> void:
 	assert(pad.is_visible_in_tree() and pad.size.is_equal_approx(size))
 	var ground := current_scene.find_child("Ground", true, false) as TileMapLayer
 	assert(ground and ground.get_used_cells().size() > 0 and not ground.material)
-	assert(not button(hud, "가방").icon)
+	assert(not button(hud, "가방") and button(hud, "메뉴"))
+	assert(not hud.get_node("BottomCenter").visible and not hud.get_node("TopRight").visible)
 	var start: Vector2 = hero.position
 	var stick := Vector2(190, size.y - 155)
 	var attack := size - Vector2(110, 110)
@@ -106,7 +113,33 @@ func check_touch(hud: Node) -> void:
 	touch(0, stick, false)
 	assert(not Input.is_action_pressed("move_right"))
 	await check_wardrobe(hud, current_scene.get_node("OverlayLayer"))
-	for pair in [["dash",218,86],["skill_1",242,184],["skill_2",180,258],["skill_3",84,250],["skill_4",46,172],["awaken",112,338]]:
+	var overlay := current_scene.get_node("OverlayLayer")
+	await touch_button(current_scene.get_node("HudLayer/MmoChatBox"), "채팅")
+	assert(not pad.is_visible_in_tree())
+	current_scene.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	assert(pad.is_visible_in_tree() and not paused)
+	touch(1, attack, true)
+	assert(Input.is_action_pressed("attack"))
+	await touch_button(hud, "메뉴")
+	assert(not Input.is_action_pressed("attack") and paused)
+	touch(1, attack, false)
+	current_scene.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	assert(not paused and pad.is_visible_in_tree())
+	for page in [["설정", "계속하기", "settings"], ["지도", "닫기", "map"], ["MMO", "닫기", "party"]]:
+		await touch_button(hud, "메뉴")
+		await touch_button(hud, page[0])
+		assert(paused and not pad.is_visible_in_tree())
+		if page[0] == "MMO": await touch_button(overlay, "파티 · 동료")
+		for panel in overlay.find_children("*", "PanelContainer", true, false):
+			if panel.is_visible_in_tree():
+				assert(root.get_visible_rect().grow(1).encloses(panel.get_global_rect()), "Clipped: " + page[0])
+				break
+		await capture(page[2])
+		await touch_button(overlay, page[1])
+		assert(not paused and pad.is_visible_in_tree())
+	for pair in [["dash",278,82],["skill_1",326,210],["skill_2",246,302],["skill_3",132,326],["skill_4",62,230],["awaken",408,78]]:
 		var point := size - Vector2(pair[1], pair[2])
 		touch(1, point, true)
 		assert(Input.is_action_pressed(pair[0]))
@@ -139,13 +172,16 @@ func check_story_retry() -> void:
 	# The story Dio fight uses a different controller from boss rush.
 	var hero = current_scene.get_node("Entities/Player")
 	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
+	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var before = save_data()
+	hud.call("ShowSynergyBanner", "메아리 꽃", "이전 구역")
 	current_scene.call("LoadCampaignStage", "lilacworld2x3", false, false, false)
 	for i in 20:
 		if not dialogue.visible: break
 		await press(dialogue, "")
 	var boss = get_first_node_in_group("enemies")
 	assert(boss != null and boss.get_script().resource_path.ends_with("BossDio2D.cs"))
+	assert(not hud.get_node("TopCenter/SynergyBanner").visible)
 	var first_id = boss.get_instance_id()
 	await defeat_with_projectile(hero, dialogue)
 	await press(dialogue, "바로 재도전")
@@ -195,6 +231,7 @@ func check_epilogue() -> void:
 		if not dialogue.visible: break
 		await press(dialogue, "")
 	assert(not paused and save_data().completedQuestKeys.has("dlcneocity10:gpGrandfather"))
+	assert(not save_data().seenCutscenes.has("stage:dlcneocity10"))
 	hero.position = room.get("Exit")
 	await process_frame
 	await process_frame
@@ -222,25 +259,70 @@ func check_epilogue() -> void:
 	assert(save_data().seenCutscenes.has("ending:neocity") and save_data().gold == reward)
 	print("SERTZ_EPILOGUE_OK")
 
+func journal_button(node: Node, text: String) -> void:
+	if node.name == "RpgActionDock": await journal_button(node.get_parent(), "메뉴")
+	if OS.get_cmdline_user_args().has("--simulate-mobile"):
+		await touch_button(node, text)
+	else:
+		await press(node, text)
+
 func check_landmarks() -> void:
 	var room = current_scene.get_node("Entities/StoryWorld")
 	var hero = current_scene.get_node("Entities/Player")
 	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
+	var hud = current_scene.get_node("HudLayer/CombatHud")
+	var book = current_scene.get_node("OverlayLayer/MemoryJournalOverlay")
+	var echo := ""
 	for landmark in [["save_star.png", "기억의 별", "라일락 향기"], ["memory_flower.png", "메아리 꽃", "푸른 꽃잎"]]:
 		var art = room.find_children("*", "Sprite2D", true, false).filter(func(s): return s.texture and s.texture.resource_path.ends_with(landmark[0]))
 		assert(art.size() == 1)
-		hero.global_position = art.front().global_position
+		await journal_button(hud.get_node("RpgActionDock"), "기억")
+		assert(paused and book.visible)
+		await journal_button(book, landmark[1] + " 찾기")
+		assert(not paused and not book.visible)
+		var goal: Vector2 = art.front().global_position
+		var walked := 0
+		# Walk with the actual player body instead of placing it on the collectible.
+		while hero.position.distance_to(goal) > 58 and walked < 650:
+			var direction: Vector2 = hero.position.direction_to(room.call("Waypoint", hero, goal))
+			Input.action_press("move_right" if direction.x > 0 else "move_left", abs(direction.x))
+			Input.action_press("move_down" if direction.y > 0 else "move_up", abs(direction.y))
+			await physics_frame
+			for axis in ["move_left", "move_right", "move_up", "move_down"]: Input.action_release(axis)
+			walked += 1
+			if walked == 42 and landmark[1] == "메아리 꽃":
+				assert(room.get("Marker").visible)
+				await capture("flower-guide")
+		assert(walked < 650)
 		await process_frame
 		await process_frame
-		await press(current_scene.get_node("HudLayer/CombatHud"), landmark[1])
+		await journal_button(hud, landmark[1])
 		assert(dialogue.visible and not dialogue.get_node("Panel/Margin/HBox/Portrait").visible)
-		assert(landmark[2] in dialogue.get_node("Panel/Margin/HBox/VBox/Body").text)
+		echo = dialogue.get_node("Panel/Margin/HBox/VBox/Body").text
+		assert(landmark[2] in echo)
+		if landmark[1] == "기억의 별": assert("꽃" in echo)
 		for i in 6:
 			if not dialogue.visible: break
 			await press(dialogue, "")
 		assert(not paused)
+		if landmark[1] == "기억의 별":
+			await journal_button(hud, landmark[1])
+			assert(not paused and not dialogue.visible)
 	var journal = save_data().journal
 	assert(journal.stars.has("lilacworld1x1") and journal.flowers.has("lilacworld1x1"))
+	await journal_button(hud.get_node("RpgActionDock"), "기억")
+	if OS.get_cmdline_user_args().has("--simulate-mobile"):
+		await touch_button(book, "라일락과 만난 절벽")
+	assert(book.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and l.text == echo))
+	await capture("journal")
+	if OS.get_cmdline_user_args().has("--simulate-mobile"): await touch_button(book, "목록으로")
+	await journal_button(book, "오르골")
+	assert(button(book, "라일락의 기억") and button(book, "배경음으로 되돌리기"))
+	await capture("journal-music")
+	await journal_button(book, "꽃 다시 읽기")
+	assert(not button(book, "라일락의 기억"))
+	await journal_button(book, "닫기")
+	assert(not paused)
 	print("SERTZ_JOURNAL_OK")
 
 # Optional accelerated route: skip walking and deal lethal damage, but use real
@@ -275,6 +357,7 @@ func campaign_route() -> void:
 			await press(dialogue, "")
 			continue
 		if draft.visible:
+			await press(draft, "규칙")
 			await press(draft, "보관만")
 			continue
 		var state = save_data()
@@ -335,6 +418,8 @@ func play() -> void:
 	await capture("title")
 	var simulated := OS.get_cmdline_user_args().has("--simulate-mobile")
 	if simulated:
+		await touch_button(current_scene, "외형 변경")
+		await capture("outfits")
 		var pick := current_scene.get_node("BattleLooks/vellica") as Button
 		var at := pick.get_global_rect().get_center()
 		touch(0, at, true)
@@ -403,6 +488,7 @@ func play() -> void:
 	assert(root.get_visible_rect().has_point(hero.get_global_transform_with_canvas().origin))
 	var boss = get_first_node_in_group("enemies")
 	assert(boss != null and boss.get_script().resource_path.ends_with("StoryBoss2D.cs"))
+	assert(hud.get_node("TopCenter/BossPanel").visible and not button(hud, "길 확인"))
 	var boss_sprite: Sprite2D = boss.find_children("*", "Sprite2D", false, false).filter(func(s): return s.hframes == 12).front()
 	assert(boss_sprite.vframes == 7 and boss_sprite.texture.resource_path.ends_with("boss-dio.png"))
 	assert(boss.get("MaxHp") > 2000)
@@ -418,8 +504,16 @@ func play() -> void:
 	assert(button(overlay, "난이도") == null and button(overlay, "서약 탑") == null)
 	await press(overlay, "닫기")
 	boss.call("ApplyRawDamage", 1000000)
+	var draft := overlay.get_node("RelicDraftOverlay") as Control
+	await process_frame
+	await process_frame
+	assert(not button(draft, "장착하기") and not button(draft, "보관만"))
+	if simulated: await touch_button(draft, "규칙")
+	else: await press(draft, "규칙")
+	assert(paused and draft.visible and save_data().equippedRelicIds.is_empty())
 	await capture("relic")
-	await press(overlay.get_node("RelicDraftOverlay"), "규칙")
+	if simulated: await touch_button(draft, "장착하기")
+	else: await press(draft, "장착하기")
 	var progress = save_data()
 	assert(progress.challenges.rushIndex == 1 and progress.challenges.accessory == 2)
 	assert(progress.challenges.tier == 1 and progress.equippedRelicIds.size() == 1)
@@ -432,14 +526,17 @@ func play() -> void:
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.call("ApplyRawDamage", 1000000)
 	await process_frame
-	await press(overlay.get_node("RelicDraftOverlay"), "보관만")
+	await press(draft, "규칙")
+	await press(draft, "보관만")
 	assert(save_data().unlockedRelicIds.size() == 2 and save_data().equippedRelicIds.size() == 1)
 	await press(overlay, "유물")
 	await capture("relics")
+	await press(overlay, "유물 빼기")
 	await press(overlay, "해제")
 	assert(save_data().equippedRelicIds.is_empty())
-	await press(overlay, "장착")
-	await press(overlay, "장착")
+	for i in 2:
+		await press(overlay, "유물 넣기")
+		await press(overlay.find_child("Inspection", true, false), "장착")
 	await press(overlay, "도전")
 	progress = save_data()
 	assert(progress.challenges.floor == 2 and progress.challenges.bestFloor == 1)
@@ -455,23 +552,52 @@ func play() -> void:
 	await press(overlay, "전직")
 	assert(button(overlay, "마법사").icon != null)
 	await press(overlay, "마법사")
+	await press(overlay, "계열 전환")
 	assert(save_data().classKey == "mage")
 	await capture("family")
 	await press(overlay, "전사")
+	await press(overlay, "계열 전환")
 	assert(save_data().classKey == "warrior")
 	await press(overlay, "가방")
 	await capture("bag-empty")
 	await press(overlay, "상점 가기")
 	assert(button(overlay, "숲의 수호자 갑옷").icon != null)
 	await capture("shop")
-	await press(overlay, "숲의 수호자 갑옷")
+	if simulated:
+		var list := button(overlay, "왕국 기사검").get_parent().get_parent() as ScrollContainer
+		list.scroll_vertical = 92
+		await process_frame
+		var offset := list.scroll_vertical
+		assert(offset > 0)
+		await touch_button(overlay, "왕국 기사검")
+		assert(button(overlay, "구매 후 장착"))
+		await touch_button(overlay, "뒤로")
+		assert(list.is_visible_in_tree() and list.scroll_vertical == offset)
+		list.scroll_vertical = 0
+		await process_frame
+	if simulated: await touch_button(overlay, "숲의 수호자 갑옷")
+	else: await press(overlay, "숲의 수호자 갑옷")
+	await capture("compare")
+	assert(save_data().get("equippedArmorKey") != "sfa_forest")
+	if simulated:
+		await touch_button(overlay, "뒤로")
+		assert(not button(overlay, "구매 후 장착"))
+		await press(overlay, "숲의 수호자 갑옷")
+		current_scene.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await process_frame
+		assert(paused and not button(overlay, "구매 후 장착"))
+		await press(overlay, "숲의 수호자 갑옷")
+		await touch_button(overlay, "구매 후 장착")
+	else: await press(overlay, "구매 후 장착")
 	assert(save_data().equippedArmorKey == "sfa_forest")
 	await press(overlay, "방어구")
 	await capture("armor")
 	assert(button(overlay, "왕국 기사검") == null)
 	await press(overlay, "전체")
 	await press(overlay, "왕국 기사검")
+	await press(overlay, "구매 후 장착")
 	await press(overlay, "숲의 수호자 반지")
+	await press(overlay, "구매 후 장착")
 	var pots = save_data().mpPotions
 	await press(overlay, "검기 물약 구매")
 	assert(save_data().mpPotions == pots + 1)

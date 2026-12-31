@@ -38,6 +38,36 @@ public sealed class WorldAndProgressionTests
     }
 
     [Fact]
+    public void Journal_EachRoomHasItsOwnEcho_ChoiceIsThePlayersNotHarus()
+    {
+        var stages = LoadWorldCatalog().Document.Stages;
+        var entries = stages.Select(s => MemoryEchoes.Text(s, null)).ToArray();
+        Assert.DoesNotContain("아직 꽃잎이 닫혀 있다.", entries);
+        Assert.Equal(116, entries.Distinct().Count());
+        var ether = stages.Single(s => s.Id == "lilacworld14x4");
+        foreach (var choice in LoadPrologue().Steps.Single(s => s.Id == "opening").Choices)
+            Assert.Contains(choice.Label, MemoryEchoes.Text(ether, choice.Id));
+    }
+
+    [Fact]
+    public void SharedIntro_WaitsForRealInteraction_NeverForKillsOrPartialMatches()
+    {
+        var catalog = LoadWorldCatalog();
+        foreach (string key in new[] { "dlcprisma5", "dlcstargate5", "snorika1", StoryProgressionEngine.FinalStageId })
+            Assert.True(StoryProgressionEngine.IntroAtInteraction(catalog.FindStage(key)!));
+        foreach (string key in new[] { "dlcprisma7", "dlcneocity6", "dlcprisma10", "lilacworld8x5" })
+            Assert.False(StoryProgressionEngine.IntroAtInteraction(catalog.FindStage(key)!));
+
+        var loop = catalog.FindStage("dlcprisma5")!;
+        var line = loop.IntroLines[0];
+        Assert.False(StoryProgressionEngine.IntroAtInteraction(loop with { IntroLines = [line] }));
+        Assert.False(StoryProgressionEngine.IntroAtInteraction(loop with
+        {
+            IntroLines = [line with { Speaker = "하루" }, .. loop.IntroLines.Skip(1)]
+        }));
+    }
+
+    [Fact]
     public void Campaign_All116RoomsHaveCompletableObjectivesAndConnectedGates()
     {
         var catalog = LoadWorldCatalog();
@@ -457,6 +487,7 @@ public sealed class WorldAndProgressionTests
     [InlineData("scarlet_seal", StoryBossPattern.Ring, 210)]
     [InlineData("reversecore", StoryBossPattern.Nova, 165)]
     [InlineData("snorikaking", StoryBossPattern.ProjectileBarrage, 115)]
+    [InlineData("jade", StoryBossPattern.Refraction, 32)]
     [InlineData("dio", StoryBossPattern.Charge, 48)]
     public void BossAttacks_PreserveTelegraphedShapeThroughImpact(string key, StoryBossPattern type, int radius)
     {
@@ -480,6 +511,7 @@ public sealed class WorldAndProgressionTests
     [InlineData("dio", StoryBossAi.ChargeLength)]
     [InlineData("reversecore", 165)]
     [InlineData("scarlet_seal", 210)]
+    [InlineData("jade", StoryBossAi.BeamLength)]
     public void BossClosesDistanceAndStrikesOnceOnTheAdvertisedBeat(string key, double reach)
     {
         var ai = new StoryBossAi(LoadWorldCatalog().FindBoss(key)!);
@@ -499,6 +531,64 @@ public sealed class WorldAndProgressionTests
         for (int frame = 0; frame < 25; frame++)
             Assert.False(ai.Tick(.016, 1, reach, 0, false).TriggerAttackHitbox);
         Assert.Equal(StoryBossState.Recover, ai.State);
+    }
+
+    [Theory]
+    [InlineData("jade", StoryBossPattern.Refraction, StoryBossPattern.Refraction)]
+    [InlineData("snorikaking", StoryBossPattern.FrostRing, StoryBossPattern.Nova)]
+    public void PhaseTwoFollowup_WarnsSeparatelyAndCanBeBrokenByPerfectDodge(
+        string key, StoryBossPattern first, StoryBossPattern second)
+    {
+        var boss = LoadWorldCatalog().FindBoss(key)!;
+        foreach (bool dodge in new[] { false, true })
+        {
+            var ai = new StoryBossAi(boss);
+            StoryBossDecision Tick(double dt) => ai.Tick(dt, .50, 120, 0, false);
+            Assert.True(Tick(.01).EnteredNewPhase);
+            Tick(.76);
+            Assert.Equal(first, Tick(.56).Pattern);
+            Assert.True(ai.HasSecondBeat);
+            Assert.True(Tick(ai.PatternDuration).TriggerAttackHitbox);
+            if (dodge) ai.OnPlayerPerfectDodged();
+            var warning = ai.Tick(.26, .5, -60, 170, false);
+            if (dodge)
+            {
+                Assert.Equal(StoryBossState.Recover, warning.State);
+                Assert.True(ai.StateTimer > 1.4);
+                Assert.False(Tick(.93).TriggerAttackHitbox);
+                continue;
+            }
+            Assert.Equal(StoryBossState.Telegraph, warning.State);
+            Assert.Equal(second, warning.Pattern);
+            Assert.False(warning.TriggerAttackHitbox || ai.HasSecondBeat);
+            if (key == "jade")
+            {
+                Assert.Equal(Math.Sqrt(.5), ai.LockedDirX, 6);
+                Assert.Equal(Math.Sqrt(.5), ai.LockedDirY, 6);
+            }
+            Assert.False(Tick(.8).TriggerAttackHitbox);
+            Assert.True(Tick(.26).TriggerAttackHitbox);
+            Assert.Equal(StoryBossState.Recover, Tick(.26).State);
+        }
+    }
+
+    [Fact]
+    public void BeamHasFourFiniteArmsAndSafeDiagonals_SealUsesItsOwnCenter()
+    {
+        var shape = StoryBossAi.Shape(StoryBossPattern.Refraction);
+        bool Beam(double x, double y) => AttackZone.Contains(shape, x, y, 32, StoryBossAi.BeamLength);
+        Assert.True(Beam(-340, 32) && Beam(-32, -340) && Beam(0, 300) && Beam(300, 0));
+        Assert.False(Beam(341, 0) || Beam(0, -341) || Beam(33, -33));
+        var ai = new StoryBossAi(LoadWorldCatalog().FindBoss("scarlet_blood")!);
+        ai.Tick(.01, 1, 140, 0, false);
+        ai.Tick(1, 1, 140, 0, false);
+        ai.Tick(.37, 1, 140, 0, false);
+        ai.Tick(2, 1, 140, 0, false);
+        var seal = ai.Tick(.7, 1, 180, 0, false);
+        Assert.Equal(StoryBossPattern.BloodSeal, seal.Pattern);
+        var mark = StoryBossAi.Shape(seal.Pattern);
+        Assert.True(AttackZone.Contains(mark, 0, 96, seal.TelegraphRadius));
+        Assert.False(AttackZone.Contains(mark, 0, 97, seal.TelegraphRadius));
     }
 
     [Fact]

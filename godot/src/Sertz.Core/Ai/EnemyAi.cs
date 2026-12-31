@@ -30,6 +30,8 @@ public enum TelegraphShape
     ProjectileFan,
     AreaRing,
     Annulus,
+    CrossBeam,
+    GroundSeal,
 }
 
 // Distances are measured from the attack origin in the locked direction.
@@ -45,7 +47,9 @@ public static class AttackZone
         return shape switch
         {
             TelegraphShape.DashLine => forward >= 0 && forward <= length && Math.Abs(lateral) <= radius,
-            TelegraphShape.AreaRing => distanceSquared <= radius * radius,
+            TelegraphShape.CrossBeam => (Math.Abs(forward) <= length && Math.Abs(lateral) <= radius) ||
+                                        (Math.Abs(lateral) <= length && Math.Abs(forward) <= radius),
+            TelegraphShape.AreaRing or TelegraphShape.GroundSeal => distanceSquared <= radius * radius,
             TelegraphShape.Annulus => distanceSquared >= RingSafeRadius * RingSafeRadius && distanceSquared <= radius * radius,
             _ => false
         };

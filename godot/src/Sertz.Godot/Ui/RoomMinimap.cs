@@ -21,10 +21,11 @@ public partial class RoomMinimap : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.TopRight);
-        OffsetLeft = -236;
-        OffsetRight = -16;
-        OffsetTop = 14;
-        OffsetBottom = 186;
+        var inset = OathUi.Inset(this);
+        OffsetRight = (OathUi.Touch ? -152 : -16) - inset.X;
+        OffsetLeft = OffsetRight - (OathUi.Touch ? 194 : 276);
+        OffsetTop = 16 + inset.Y;
+        OffsetBottom = OffsetTop + (OathUi.Touch ? 136 : 164);
     }
 
     public void Bind(StoryWorld? room, Node2D? player, string title)
@@ -59,9 +60,7 @@ public partial class RoomMinimap : Control
         if (_room is null || _room.GridCols <= 0 || _room.GridRows <= 0) return;
 
         var box = new Rect2(Vector2.Zero, Size);
-        DrawRect(box, new Color(0.045f, 0.055f, 0.115f, 0.90f), true);
-        DrawRect(box, new Color("d8b26a"), false, 2.5f);
-        DrawRect(box.Grow(-4f), new Color(0.75f, 0.62f, 0.36f, 0.4f), false, 1f);
+        DrawStyleBox(_frame, box);
         DrawRect(new Rect2(2f, 2f, Size.X - 4f, 22f), new Color(0.09f, 0.11f, 0.21f, 0.92f), true);
 
         float padX = 12f;
@@ -109,6 +108,8 @@ public partial class RoomMinimap : Control
         {
             World.PixelDraw.Disc(this, ToMap(flower).Round(), 3.0f, new Color("8ce0ff"), 2);
         }
+        if (_room.TrackedLandmark is Vector2 tracked)
+            PixelDraw.Ring(this, ToMap(tracked).Round(), 8, 2, tracked == _room.MemoryFlowerPos ? new Color("8ceaff") : new Color("ffe177"), 2);
 
         // NPCs
         foreach (var npc in _room.Npcs)
@@ -133,12 +134,15 @@ public partial class RoomMinimap : Control
             World.PixelDraw.Disc(this, pp.Round(), 2.5f, new Color("ffe478"), 2);
         }
 
-        var font = ThemeDB.FallbackFont;
+        var font = GetThemeDefaultFont();
         if (font is not null)
         {
             string title = string.IsNullOrEmpty(_roomTitle) ? "미니맵" : _roomTitle;
-            if (!VirtualTouchControls.Enabled) title += " [Tab]";
-            DrawString(font, new Vector2(10, 17), title, HorizontalAlignment.Left, Size.X - 20, 12, new Color("fff1c2"));
+            if (_room.TrackedLandmark.HasValue)
+                title = _room.TrackedLandmark == _room.MemoryFlowerPos ? "메아리 꽃 안내 중" : "기억의 별 안내 중";
+            if (!VirtualTouchControls.Enabled && title.Length < 13) title += "  [Tab]";
+            DrawString(font, new Vector2(10, 19), title, HorizontalAlignment.Left, Size.X - 20, 16, new Color("fff1c2"));
         }
     }
+    private readonly PixelBox _frame = OathUi.Frame();
 }

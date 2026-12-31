@@ -46,6 +46,12 @@ public partial class WorldMenuOverlay : Control
     private Label _headerLabel = null!;
     private Label _statusLabel = null!;
     private VBoxContainer _contentBox = null!;
+    private ScrollContainer _scroll = null!;
+    private HBoxContainer _body = null!;
+    private PanelContainer _inspector = null!;
+    private Button? _selected;
+    private Button _close = null!;
+    private Control? _map;
     private string _gearFilter = "";
     private string _flashKey = "";
     private readonly Dictionary<MenuTab, Button> _tabs = new();
@@ -65,15 +71,8 @@ public partial class WorldMenuOverlay : Control
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(976, 608) };
-        var panelStyle = new PixelBox
-        {
-            BgColor = new Color(0.05f, 0.06f, 0.125f, 0.96f),
-            BorderColor = new Color("d8b26a"),
-            ShadowColor = new Color(0, 0, 0, 0.65f),
-        };
-        panelStyle.Border = 2;
-        panel.AddThemeStyleboxOverride("panel", panelStyle);
+        var panel = new PanelContainer();
+        OathUi.Window(this, panel, new(1192, 662));
         center.AddChild(panel);
 
         var margin = new MarginContainer();
@@ -92,7 +91,8 @@ public partial class WorldMenuOverlay : Control
         root.AddChild(topBar);
 
         _headerLabel = new Label { Text = "월드 메뉴", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _headerLabel.AddThemeFontSizeOverride("font_size", 22);
+        _headerLabel.ClipText = true;
+        OathUi.Text(_headerLabel, 25, OathUi.Gold);
         topBar.AddChild(_headerLabel);
 
         var warpTabBtn = new Button { Text = "지도" };
@@ -118,8 +118,8 @@ public partial class WorldMenuOverlay : Control
         var challengeTab = new Button { Text = "도전" };
         challengeTab.Pressed += () => SwitchTab(MenuTab.Challenge);
         topBar.AddChild(challengeTab);
-        var closeBtn = new Button { Text = "닫기" };
-        closeBtn.Pressed += Close;
+        var closeBtn = _close = new Button { Text = "닫기" };
+        closeBtn.Pressed += Back;
         topBar.AddChild(closeBtn);
         _tabs[MenuTab.Warp] = warpTabBtn;
         _tabs[MenuTab.ClassJob] = jobTabBtn;
@@ -128,23 +128,31 @@ public partial class WorldMenuOverlay : Control
         _tabs[MenuTab.Relics] = relicTab;
         _tabs[MenuTab.Challenge] = challengeTab;
         foreach (var (button, shortcut) in new[] { (warpTabBtn, "M"), (jobTabBtn, "K"), (gearTabBtn, "B / I"), (shopTab, "O"), (relicTab, "L"), (challengeTab, "U"), (closeBtn, "Esc") })
-            button.TooltipText = $"{button.Text}   [{shortcut}]";
+            if (!OathUi.Touch) button.TooltipText = $"{button.Text}   [{shortcut}]";
         foreach (var tab in topBar.GetChildren().OfType<Button>())
         {
-            tab.CustomMinimumSize = new Vector2(79, 48);
-            tab.AddThemeFontSizeOverride("font_size", 19);
-            CombatHudController.StyleRpgButton(tab, new Color("1d2341"), new Color("71668a"));
+            tab.CustomMinimumSize = OathUi.Touch ? new(104, 64) : new(92, 48);
+            OathUi.Button(tab, false, OathUi.Touch ? 22 : 18);
         }
 
         _statusLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _statusLabel.AddThemeStyleboxOverride("normal", CombatHudController.MakeRpgPanel(new Color("1b1e3b"), new Color("34365c"), 1, 10));
+        OathUi.Text(_statusLabel, OathUi.Touch ? 20 : 17, new Color("dedbf9"));
         root.AddChild(_statusLabel);
 
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
-        root.AddChild(scroll);
+        _body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        _body.AddThemeConstantOverride("separation", 14);
+        root.AddChild(_body);
+        _scroll = new ScrollContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        _body.AddChild(_scroll);
+        _inspector = new PanelContainer { Name = "Inspection", Visible = false, CustomMinimumSize = new(332, 0),
+            SizeFlagsHorizontal = OathUi.Touch ? SizeFlags.ExpandFill : SizeFlags.Fill };
+        _inspector.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("1a1c3b"), new Color("7771a5"), 2, 20));
+        _body.AddChild(_inspector);
 
         _contentBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _contentBox.AddThemeConstantOverride("separation", 8);
-        scroll.AddChild(_contentBox);
+        _scroll.AddChild(_contentBox);
     }
 
     internal static MenuTab? Shortcut(Key key) => key switch
@@ -170,8 +178,7 @@ public partial class WorldMenuOverlay : Control
         }
         else if (@event.IsActionPressed("ui_cancel"))
         {
-            if (_activeTab == MenuTab.Wardrobe) SwitchTab(MenuTab.GearAndVillage);
-            else Close();
+            Back();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -193,6 +200,73 @@ public partial class WorldMenuOverlay : Control
         GetTree().Paused = false;
     }
 
+    internal void Back()
+    {
+        if (_inspector.Visible && _selected != null && (OathUi.Touch || GetViewport().GuiGetFocusOwner() is { } focus && _inspector.IsAncestorOf(focus)))
+        {
+            _scroll.Show();
+            if (OathUi.Touch) _inspector.Hide();
+            _close.Text = "닫기";
+            _selected.GrabFocus();
+        }
+        else if (_activeTab == MenuTab.Wardrobe) SwitchTab(MenuTab.GearAndVillage);
+        else Close();
+    }
+
+    // PC keeps the comparison beside the list. On touch the list stays mounted behind its detail view.
+    private void Inspectable(Button item, string title, string category, string description, string verb, bool blocked, Action apply)
+    {
+        void Select(bool focus)
+        {
+            if (_selected != item)
+            {
+                if (_selected != null && _selected.HasMeta("surface"))
+                    _selected.AddThemeStyleboxOverride("normal", _selected.GetMeta("surface").As<StyleBox>());
+                _selected = item;
+                item.SetMeta("surface", item.GetThemeStylebox("normal"));
+                item.AddThemeStyleboxOverride("normal", CombatHudController.MakeRpgPanel(new Color("3d3260"), OathUi.Gold, 2, 6));
+                foreach (Node child in _inspector.GetChildren()) { _inspector.RemoveChild(child); child.QueueFree(); }
+                var stack = new VBoxContainer();
+                stack.AddThemeConstantOverride("separation", 12);
+                _inspector.AddChild(stack);
+                var heading = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+                heading.AddThemeConstantOverride("separation", 16);
+                if (item.Icon != null)
+                {
+                    var art = ItemArt.Picture(item.Icon, OathUi.Touch ? 100 : 66);
+                    art.SelfModulate = item.GetThemeColor("icon_normal_color");
+                    heading.AddChild(art);
+                }
+                var names = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                names.AddChild(Caption(category, "c8b2ff", OathUi.Touch ? 21 : 16));
+                var name = Caption(title, "ffe1a2", OathUi.Touch ? 30 : 21);
+                name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                names.AddChild(name);
+                heading.AddChild(names);
+                stack.AddChild(heading);
+                stack.AddChild(new HSeparator());
+                var reader = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+                var info = Caption(description, "eceaff", OathUi.Touch ? 23 : 18);
+                info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                info.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                info.AddThemeConstantOverride("line_spacing", 6);
+                reader.AddChild(info);
+                stack.AddChild(reader);
+                var confirm = new Button { Name = "Apply", Text = verb, Disabled = blocked, CustomMinimumSize = new(0, OathUi.Touch ? 70 : 54) };
+                OathUi.Button(confirm, true, OathUi.Touch ? 24 : 20);
+                confirm.Pressed += () => { if (!confirm.Disabled && _selected == item && Visible) apply(); };
+                stack.AddChild(confirm);
+            }
+            _inspector.Show();
+            if (OathUi.Touch) { _scroll.Hide(); _close.Text = "뒤로"; }
+            else if (focus && !blocked) ((Button)_inspector.FindChild("Apply", true, false)).GrabFocus();
+        }
+        item.Pressed += () => Select(true);
+        if (OathUi.Touch) return;
+        item.FocusEntered += () => Select(false);
+        if (_selected == null) Select(false);
+    }
+
     private void SwitchTab(MenuTab tab, string feedback = "")
     {
         _gearFilter = "";
@@ -203,6 +277,11 @@ public partial class WorldMenuOverlay : Control
 
     private void ClearContent()
     {
+        _selected = null;
+        _close.Text = "닫기";
+        _scroll.Show();
+        _inspector.Hide();
+        if (_map != null) { _map.Hide(); _map.QueueFree(); _map = null; }
         foreach (Node child in _contentBox.GetChildren())
         {
             if (child is Control control) control.Hide();
@@ -229,7 +308,7 @@ public partial class WorldMenuOverlay : Control
         foreach (var (id, tab) in _tabs)
         {
             bool selected = id == (_activeTab == MenuTab.Wardrobe ? MenuTab.GearAndVillage : _activeTab);
-            CombatHudController.StyleRpgButton(tab, new Color(selected ? "473620" : "1d2341"), new Color(selected ? "edbe69" : "71668a"));
+            OathUi.Button(tab, selected, OathUi.Touch ? 22 : 18);
         }
         switch (_activeTab)
         {
@@ -237,11 +316,12 @@ public partial class WorldMenuOverlay : Control
                 RenderWardrobe(gs);
                 break;
             case MenuTab.Warp:
-                _headerLabel.Text = "지역 이동 부적 · 정본 월드맵";
+                _headerLabel.Text = "세계 지도 · 지역 이동";
+                _statusLabel.Text = $"현재 위치   {catalog.FindStage(prog.CurrentStageId)?.Name}     ·     방문한 구역 {prog.VisitedStages.Count} / 116";
                 RenderWarpTab(catalog, prog);
                 break;
             case MenuTab.ClassJob:
-                _headerLabel.Text = "직업 선택 · 전직관 (5계열 · 35직업)";
+                _headerLabel.Text = "전직관";
                 RenderClassTab(catalog, prog);
                 break;
             case MenuTab.GearAndVillage:
@@ -249,8 +329,8 @@ public partial class WorldMenuOverlay : Control
                 bool shop = _activeTab == MenuTab.Shop;
                 _headerLabel.Text = shop ? "장비 상점" : "가방  ·  장비와 물약";
                 _statusLabel.Text = feedback.Length > 0 ? feedback :
-                    shop ? "구매하면 즉시 장착합니다. 괄호 안은 현재 장비와의 차이입니다." :
-                           "보유한 장비는 무료로 교체할 수 있습니다. 물약을 선택하면 바로 사용합니다.";
+                    shop ? "장비를 고르면 현재 장비와 비교할 수 있어요. 구매한 장비는 바로 장착해요." :
+                           "장비를 선택해 능력치를 비교하세요. 물약은 누르면 바로 사용해요.";
                 RenderGearAndVillageTab(catalog, prog);
                 break;
             case MenuTab.Relics:
@@ -271,7 +351,8 @@ public partial class WorldMenuOverlay : Control
         bool full = count >= RelicLoadout.Capacity;
         bool locked = ChallengeUnderway || gs.RunMode != GameRunMode.StoryCampaign ||
             GetTree().GetNodesInGroup("enemies").OfType<IDamageableActor>().Any(actor => actor.IsAlive);
-        _headerLabel.Text = $"유물   ·   장착 {count}/{RelicLoadout.Capacity}   ·   수집 {gs.UnlockedRelicIds.Count}/{RelicCatalog.All.Count}";
+        _headerLabel.Text = $"유물   {count}/{RelicLoadout.Capacity}";
+        _statusLabel.Text = $"수집   {gs.UnlockedRelicIds.Count}/{RelicCatalog.All.Count}     ·     유물을 선택하면 효과와 대가를 확인할 수 있어요.";
         string hint = gs.UnlockedRelicIds.Count == 0 ? "레지스터에게 수련 결과를 보고하면 첫 유물을 고를 수 있습니다."
             : locked ? "전투가 끝나면 유물을 바꿀 수 있습니다."
             : count > RelicLoadout.Capacity ? "이전 장착을 유지 중입니다. 해제하면 3칸 제한이 적용됩니다."
@@ -283,42 +364,27 @@ public partial class WorldMenuOverlay : Control
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         summary.AddThemeColorOverride("font_color", new Color("85dbef"));
+        summary.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 17);
         _contentBox.AddChild(summary);
 
         foreach (var relic in RelicCatalog.All.Where(r => gs.UnlockedRelicIds.Contains(r.Id)))
         {
             bool equipped = profile.Equipped.Contains(relic);
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 12);
-            _contentBox.AddChild(row);
-            var action = new Button
-            {
-                Text = equipped ? "해제" : full ? "빈 칸 필요" : "장착",
-                Disabled = locked || (!equipped && full),
-                CustomMinimumSize = new Vector2(126, 62),
-            };
-            action.AccessibilityName = $"{relic.Name} {action.Text}";
-            CombatHudController.StyleRpgButton(action, new Color("1d2542"), new Color(equipped ? "ecc779" : "6d8ba6"));
-            var picture = ItemArt.Picture(ItemArt.Icon(relic.Id), 64);
-            row.AddChild(picture);
-            if (_flashKey == relic.Id) ItemArt.Flash(picture);
-            row.AddChild(action);
             string tags = string.Join(" · ", relic.Tags.Select(RelicCatalog.TagDisplayName));
-            var info = new Label
+            bool blocked = locked || (!equipped && full);
+            var entry = ItemButton(relic.Id, $"{relic.Name}    ·    {(equipped ? "장착 중" : "보관")}\n{tags}", equipped ? "ecc779" : "6d8ba6", false);
+            entry.AccessibilityName = blocked ? relic.Name : equipped ? "유물 빼기" : "유물 넣기";
+            _contentBox.AddChild(entry);
+            var next = RelicCatalog.BuildProfile(equipped ? profile.Equipped.Where(r => r != relic) : profile.Equipped.Append(relic));
+            string preview = blocked ? hint : $"최대 HP   {profile.MaxHealth(baseHp)} → {next.MaxHealth(baseHp)}\n직접 피해   ×{profile.MultiplicativeDamage:0.##} → ×{next.MultiplicativeDamage:0.##}";
+            Inspectable(entry, relic.Name, equipped ? "장착 중" : "보관 중", $"{relic.RuleSummary}\n\n대가  ·  {relic.TradeoffSummary}\n\n{preview}",
+                locked ? "전투 중" : equipped ? "해제" : full ? "빈 칸 필요" : "장착", blocked, () =>
             {
-                Text = $"{(equipped ? "[장착 중]" : "[보관]")} {relic.Name}   ·   {tags}\n{relic.RuleSummary}   /   {relic.TradeoffSummary}",
-                AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            };
-            if (equipped) info.AddThemeColorOverride("font_color", new Color("ffe2a0"));
-            row.AddChild(info);
-            action.Pressed += () =>
-            {
-                if (action.Disabled || !gs.ToggleRelic(relic)) return;
+                if (!gs.ToggleRelic(relic)) return;
                 ProgressionChanged?.Invoke();
                 if (!equipped) _flashKey = relic.Id;
                 Refresh($"{relic.Name} {(equipped ? "해제" : "장착")}");
-            };
+            });
         }
     }
 
@@ -327,21 +393,26 @@ public partial class WorldMenuOverlay : Control
         void Line(string text, int size, string color)
         {
             var label = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
-            label.AddThemeFontSizeOverride("font_size", size);
+            label.AddThemeFontSizeOverride("font_size", OathUi.Touch ? Math.Max(20, size) : size);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             label.AddThemeColorOverride("font_color", new Color(color));
             _contentBox.AddChild(label);
         }
+        var choices = new GridContainer { Columns = 2 };
+        choices.AddThemeConstantOverride("h_separation", 12);
+        choices.AddThemeConstantOverride("v_separation", 12);
         void ActionRow(string text, Action action, bool locked = false, string art = "book")
         {
-            var button = new Button { Text = text, Disabled = locked, CustomMinimumSize = new Vector2(0, 54) };
-            CombatHudController.StyleRpgButton(button, new Color("1d2542"), new Color("5d6587"));
+            if (choices.GetParent() == null) _contentBox.AddChild(choices);
+            var button = new Button { Text = text, Disabled = locked, CustomMinimumSize = new Vector2(0, OathUi.Touch ? 105 : 92),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            OathUi.Button(button, choices.GetChildCount() < 2, OathUi.Touch ? 22 : 19);
             button.Icon = ItemArt.Icon(art);
             button.TextureFilter = TextureFilterEnum.Nearest;
             button.AddThemeConstantOverride("icon_max_width", 42);
             button.AddThemeConstantOverride("h_separation", 14);
-            button.AddThemeFontSizeOverride("font_size", 19);
             button.Pressed += () => { Close(); action(); };
-            _contentBox.AddChild(button);
+            choices.AddChild(button);
         }
         var p = gs.Progression;
         var c = gs.Challenges;
@@ -381,7 +452,12 @@ public partial class WorldMenuOverlay : Control
         }
         ActionRow("저장 후 시작 화면으로", () =>
         {
-            gs.SaveCampaignProgress();
+            if (!gs.SaveCampaignProgress())
+            {
+                Open(_activeTab);
+                _statusLabel.Text = "저장하지 못했어요. 저장 공간을 확인한 뒤 ‘저장 후 시작 화면으로’를 다시 눌러 주세요.";
+                return;
+            }
             GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn");
         });
     }
@@ -397,7 +473,7 @@ public partial class WorldMenuOverlay : Control
             title.AddThemeFontSizeOverride("font_size", 17);
             _contentBox.AddChild(title);
 
-            var grid = new GridContainer { Columns = 2 };
+            var grid = new GridContainer { Columns = OathUi.Touch ? 2 : 1 };
             grid.AddThemeConstantOverride("h_separation", 8);
             grid.AddThemeConstantOverride("v_separation", 6);
             _contentBox.AddChild(grid);
@@ -414,6 +490,9 @@ public partial class WorldMenuOverlay : Control
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 };
                 string targetId = st.Id;
+                OathUi.Button(btn, isHere, 17);
+                btn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                btn.CustomMinimumSize = new(0, OathUi.Touch ? 64 : 48);
                 btn.Pressed += () =>
                 {
                     Close();
@@ -424,11 +503,11 @@ public partial class WorldMenuOverlay : Control
         }
 
         // 선택 수련 원정 (본편 입장과 독립)
-        var trainHeader = new Label { Text = "■ 선택 수련 원정 (본편 서사·진행과 독립)" };
+        var trainHeader = new Label { Text = "■ 선택 수련 원정 · 본편과 별도" };
         trainHeader.AddThemeFontSizeOverride("font_size", 17);
         _contentBox.AddChild(trainHeader);
 
-        var trainGrid = new GridContainer { Columns = 2 };
+        var trainGrid = new GridContainer { Columns = OathUi.Touch ? 2 : 1 };
         trainGrid.AddThemeConstantOverride("h_separation", 8);
         trainGrid.AddThemeConstantOverride("v_separation", 6);
         _contentBox.AddChild(trainGrid);
@@ -441,6 +520,8 @@ public partial class WorldMenuOverlay : Control
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
             };
             var captured = tr;
+            OathUi.Button(btn, false, 17);
+            btn.CustomMinimumSize = new(0, OathUi.Touch ? 62 : 46);
             btn.Pressed += () =>
             {
                 Close();
@@ -454,8 +535,7 @@ public partial class WorldMenuOverlay : Control
     {
         var mapFrame = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(0, 310),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = OathUi.Touch ? new(0, 370) : new(760, 0),
         };
         var frameStyle = new PixelBox
         {
@@ -464,11 +544,17 @@ public partial class WorldMenuOverlay : Control
         };
         frameStyle.Border = 2;
         mapFrame.AddThemeStyleboxOverride("panel", frameStyle);
-        _contentBox.AddChild(mapFrame);
+        if (OathUi.Touch) _contentBox.AddChild(mapFrame);
+        else
+        {
+            _map = mapFrame;
+            _body.AddChild(mapFrame);
+            _body.MoveChild(mapFrame, 0);
+        }
 
         var mapRoot = new Control
         {
-            CustomMinimumSize = new Vector2(820, 304),
+            CustomMinimumSize = new Vector2(0, 304),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClipContents = true,
         };
@@ -491,11 +577,11 @@ public partial class WorldMenuOverlay : Control
         (string Title, string StageId, float Rx, float Ry, string ColorHex)[] pins =
         [
             ("시작 마을", "village", 0.22f, 0.74f, "ffe48a"),
-            ("라일락 1~5장", "lilacworld1x1", 0.36f, 0.65f, "d9a8ff"),
+            ("라일락 1~5장", "lilacworld1x1", 0.43f, 0.65f, "d9a8ff"),
             ("라일락 성채", "lilacworld6x1", 0.52f, 0.43f, "ffd27d"),
-            ("스타게이트", "dlcstargate1", 0.24f, 0.25f, "66e3ff"),
-            ("네오시티", "dlcneocity1", 0.12f, 0.27f, "74b8ff"),
-            ("프라이즈프리즈마", "dlcprisma1", 0.33f, 0.15f, "f09eff"),
+            ("스타게이트", "dlcstargate1", 0.26f, 0.39f, "66e3ff"),
+            ("네오시티", "dlcneocity1", 0.115f, 0.16f, "74b8ff"),
+            ("프라이즈프리즈마", "dlcprisma1", 0.37f, 0.15f, "f09eff"),
             ("스노리카 외전", "snorika1", 0.76f, 0.23f, "c2f0ff"),
         ];
 
@@ -518,20 +604,20 @@ public partial class WorldMenuOverlay : Control
 
             var pinBtn = new Button
             {
-                Text = isCurrent ? $"★ {title}" : (unlocked ? $"✦ {title}" : $"🔒 {title}"),
+                Text = isCurrent ? $"★ {title}" : (unlocked ? $"◆ {title}" : title),
                 Disabled = !unlocked,
-                FocusMode = FocusModeEnum.None,
+                FocusMode = FocusModeEnum.All,
                 TooltipText = unlocked ? $"{title}(으)로 즉시 이동" : "라일락 월드 진행 후 개방됩니다",
             };
             pinBtn.AnchorLeft = rx;
             pinBtn.AnchorRight = rx;
             pinBtn.AnchorTop = ry;
             pinBtn.AnchorBottom = ry;
-            pinBtn.OffsetLeft = -66;
-            pinBtn.OffsetRight = 66;
-            pinBtn.OffsetTop = -15;
-            pinBtn.OffsetBottom = 15;
-            pinBtn.AddThemeFontSizeOverride("font_size", 12);
+            pinBtn.OffsetLeft = OathUi.Touch ? -100 : -76;
+            pinBtn.OffsetRight = -pinBtn.OffsetLeft;
+            pinBtn.OffsetTop = OathUi.Touch ? -29 : -21;
+            pinBtn.OffsetBottom = -pinBtn.OffsetTop;
+            pinBtn.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 19 : 16);
 
             var pinStyle = new PixelBox
             {
@@ -540,7 +626,8 @@ public partial class WorldMenuOverlay : Control
             };
             pinStyle.Border = 2;
             pinBtn.AddThemeStyleboxOverride("normal", pinStyle);
-            pinBtn.AddThemeStyleboxOverride("hover", pinStyle);
+            pinBtn.AddThemeStyleboxOverride("hover", CombatHudController.MakeRpgPanel(OathUi.Lilac, OathUi.Gold, 2, 2));
+            pinBtn.AddThemeStyleboxOverride("focus", new PixelBox { BorderColor = OathUi.Gold, ExpandMargin = 2 });
             pinBtn.AddThemeStyleboxOverride("disabled", pinStyle);
             pinBtn.AddThemeColorOverride("font_color", isCurrent ? new Color("ffe48a") : Colors.White);
 
@@ -564,12 +651,14 @@ public partial class WorldMenuOverlay : Control
                 Text = $"{cur.Name} [{cur.Title}] ({cur.Tier}차) · {FamilyStyle.For(cur.Family).Hint}\n열상 → 낙인 → 기폭으로 초신성 · 출혈 또는 낙인 적에게 일섬은 확정 치명타\n기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
             };
+            OathUi.Text(info, OathUi.Touch ? 20 : 17, new Color("c9dafc"));
+            info.AddThemeConstantOverride("line_spacing", 4);
             _contentBox.AddChild(info);
         }
 
         if (cur is null || cur.Tier == 1)
         {
-            var baseHeader = new Label { Text = "■ 1차 기본 계열 전환 (첫 전직 전까지 자유 전환)" };
+            var baseHeader = new Label { Text = "기본 계열   ·   첫 전직 전까지 자유롭게 바꿀 수 있어요" };
             baseHeader.AddThemeFontSizeOverride("font_size", 17);
             _contentBox.AddChild(baseHeader);
 
@@ -585,8 +674,8 @@ public partial class WorldMenuOverlay : Control
                 {
                     Text = def.Name + "\n" + (fam switch
                     {
-                        "ranger" => "Q·E 사거리 +70",
-                        "mage" => "Q 냉기",
+                        "ranger" => "사거리 +70",
+                        "mage" => "열상 냉기",
                         "thief" => "회피 감전",
                         "pirate" => "막타 검기 +24",
                         _ => "막타 낙인",
@@ -603,16 +692,12 @@ public partial class WorldMenuOverlay : Control
                     IconAlignment = HorizontalAlignment.Center,
                     TextureFilter = TextureFilterEnum.Nearest,
                     CustomMinimumSize = new Vector2(0, 136),
-                    Disabled = prog.ClassKey == def.Key,
                     SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 };
-                CombatHudController.StyleRpgButton(btn, new Color("19243c"), new Color("6faadd"));
-                btn.AddThemeFontSizeOverride("font_size", 16);
-                btn.AddThemeStyleboxOverride("disabled", CombatHudController.MakeRpgPanel(new Color("3b3126"), new Color("e9b769"), 2, 6));
-                btn.AddThemeColorOverride("font_disabled_color", new Color("ffe1ac"));
-                btn.AddThemeColorOverride("icon_disabled_color", Colors.White);
                 string key = def.Key;
-                btn.Pressed += () =>
+                OathUi.Button(btn, prog.ClassKey == key, OathUi.Touch ? 21 : 16);
+                Inspectable(btn, def.Name, $"{def.Tier}차 계열", $"{FamilyStyle.For(def.Family).Hint}\n\n기술 피해   ×{cur?.SkillMult:0.##} → ×{def.SkillMult:0.##}\n재사용 시간   ×{cur?.CdMult:0.##} → ×{def.CdMult:0.##}\n보스 피해   +{cur?.TotalBossDmgPct}% → +{def.TotalBossDmgPct}%",
+                    key == prog.ClassKey ? "현재 직업" : "계열 전환", key == prog.ClassKey, () =>
                 {
                     if (prog.TrySwitchBaseFamily(catalog, key))
                     {
@@ -621,7 +706,7 @@ public partial class WorldMenuOverlay : Control
                         ProgressionChanged?.Invoke();
                         Refresh($"{def.Name} 계열로 전환했어요.");
                     }
-                };
+                });
                 row.AddChild(btn);
             }
         }
@@ -639,12 +724,14 @@ public partial class WorldMenuOverlay : Control
             bool can = prog.CanPromote(catalog, opt.Key);
             var btn = new Button
             {
-                Text = $"{opt.Name} [{opt.Title}] · 요구 Lv.{opt.ReqLevel} · 공격 +{opt.TotalAtkPct}% · HP +{opt.TotalHpAdd} · 보스피해 +{opt.TotalBossDmgPct}%",
-                Disabled = !can,
+                Text = $"{opt.Name}   ·   {opt.Title}      Lv.{opt.ReqLevel}",
+                CustomMinimumSize = new(0, 56),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
             };
             string key = opt.Key;
-            btn.Pressed += () =>
+            OathUi.Button(btn);
+            Inspectable(btn, opt.Name, $"{opt.Tier}차 전직", $"{opt.Title}\n\n공격   +{cur?.TotalAtkPct}% → +{opt.TotalAtkPct}%\n체력   +{cur?.TotalHpAdd} → +{opt.TotalHpAdd}\n보스 피해   +{cur?.TotalBossDmgPct}% → +{opt.TotalBossDmgPct}%\n\n전직 후에는 기본 계열을 변경할 수 없어요.",
+                can ? "전직하기" : $"Lv.{opt.ReqLevel} 필요", !can, () =>
             {
                 if (prog.TryPromote(catalog, key))
                 {
@@ -654,7 +741,7 @@ public partial class WorldMenuOverlay : Control
                     AudioManager.Instance?.PlaySaveStarChime();
                     Refresh($"{opt.Name}({opt.Title}) 전직 완료!");
                 }
-            };
+            });
             _contentBox.AddChild(btn);
         }
     }
@@ -663,7 +750,7 @@ public partial class WorldMenuOverlay : Control
     {
         _headerLabel.Text = "가방  ·  전투 외형";
         _statusLabel.Text = "전투 모습만 바뀌어요. 직업과 능력치, 이야기 속 인물은 그대로예요.";
-        var layout = new HBoxContainer { Name = "Wardrobe" };
+        var layout = new HBoxContainer { Name = "Wardrobe", Alignment = BoxContainer.AlignmentMode.Center };
         layout.AddThemeConstantOverride("separation", 32);
         _contentBox.AddChild(layout);
 
@@ -745,11 +832,12 @@ public partial class WorldMenuOverlay : Control
             vHeader.AddThemeFontSizeOverride("font_size", 17);
             _contentBox.AddChild(vHeader);
 
-            var vRow = new HBoxContainer();
-            vRow.AddThemeConstantOverride("separation", 8);
+            var vRow = new HFlowContainer();
+            vRow.AddThemeConstantOverride("h_separation", 8);
             _contentBox.AddChild(vRow);
 
             var restBtn = new Button { Text = "여관 무료 휴식 (HP/검기 회복)" };
+            OathUi.Button(restBtn);
             restBtn.Pressed += () =>
             {
                 VillageRestRequested?.Invoke();
@@ -760,6 +848,7 @@ public partial class WorldMenuOverlay : Control
             foreach (var npc in currentStage.VillageNpcs)
             {
                 var npcBtn = new Button { Text = $"대화: {npc.Name}" };
+                OathUi.Button(npcBtn);
                 var capturedNpc = npc;
                 npcBtn.Pressed += () =>
                 {
@@ -773,12 +862,15 @@ public partial class WorldMenuOverlay : Control
         bool shop = _activeTab == MenuTab.Shop;
         var hero = GetTree().GetFirstNodeInGroup("player") as HaruPlayer2D;
         var stats = prog.ComputeCombatStats(catalog);
-        var layout = new HBoxContainer { CustomMinimumSize = new Vector2(0, currentStage?.IsVillage == true ? 382 : 460) };
+        var layout = new HBoxContainer { CustomMinimumSize = new Vector2(0, currentStage?.IsVillage == true ? 380 : 492) };
         layout.AddThemeConstantOverride("separation", 16);
         _contentBox.AddChild(layout);
 
-        var side = new VBoxContainer { CustomMinimumSize = new Vector2(252, 0) };
-        layout.AddChild(side);
+        var profileFrame = new PanelContainer();
+        profileFrame.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("181b35"), OathUi.Edge, 1, 14));
+        layout.AddChild(profileFrame);
+        var side = new VBoxContainer { CustomMinimumSize = new Vector2(OathUi.Touch ? 314 : 252, 0) };
+        profileFrame.AddChild(side);
         side.AddThemeConstantOverride("separation", 8);
         var profile = new HBoxContainer();
         profile.AddThemeConstantOverride("separation", 10);
@@ -815,7 +907,7 @@ public partial class WorldMenuOverlay : Control
             var row = new HBoxContainer();
             side.AddChild(row);
             row.AddThemeConstantOverride("separation", 10);
-            var art = ItemArt.Picture(ItemArt.Icon(item?.Key ?? id), 64, item == null);
+            var art = ItemArt.Picture(ItemArt.Icon(item?.Key ?? id), 54, item == null);
             if (item != null) art.SelfModulate = ItemArt.Tint(item.Key);
             row.AddChild(art);
             if (item?.Key == _flashKey) ItemArt.Flash(art);
@@ -833,7 +925,7 @@ public partial class WorldMenuOverlay : Control
             CustomMinimumSize = new(0, 48),
         };
         swap.AddThemeConstantOverride("icon_max_width", 36);
-        CombatHudController.StyleRpgButton(swap, new Color("392f25"), new Color("cd9c57"));
+        OathUi.Button(swap, true);
         swap.Pressed += () => SwitchTab(shop ? MenuTab.GearAndVillage : MenuTab.Shop);
         side.AddChild(swap);
 
@@ -872,8 +964,7 @@ public partial class WorldMenuOverlay : Control
         foreach (var (id, label) in slots.Prepend(("", "전체")))
         {
             var tab = new Button { Text = label, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(0, 42) };
-            CombatHudController.StyleRpgButton(tab, new Color(_gearFilter == id ? "234050" : "182039"),
-                new Color(_gearFilter == id ? "79d3d8" : "425575"));
+            OathUi.Button(tab, _gearFilter == id);
             filters.AddChild(tab);
             tab.Pressed += () => { _gearFilter = id; Refresh(); };
         }
@@ -884,7 +975,7 @@ public partial class WorldMenuOverlay : Control
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
         right.AddChild(list);
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var grid = new GridContainer { Columns = OathUi.Touch ? 2 : 1, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", 10);
         grid.AddThemeConstantOverride("v_separation", 10);
         list.AddChild(grid);
@@ -909,21 +1000,24 @@ public partial class WorldMenuOverlay : Control
                 _ => ("일반", "71839e"),
             };
             string line = CompareStats(item, equipped);
-            var button = ItemButton(item.Key, $"{item.Name}\n{line}\n{rank}   {action}", active ? "eac375" : accent,
-                active || locked || expensive);
+            var button = ItemButton(item.Key, $"{item.Name}\n{rank}    {action}", active ? "eac375" : accent, false);
             button.AccessibilityName = $"{item.Name} {line} {action}";
             button.TooltipText = $"{item.Name}   Lv.{item.ReqLevel}\n{line}\n{(shop ? $"가격 {item.Price:N0} G" : action)}";
             grid.AddChild(button);
-            button.Pressed += () =>
+            string detail = $"현재 장비   ·   {equipped?.Name ?? "미장착"}\n{(equipped == null ? "" : CompareStats(equipped, null) + "\n")}\n선택한 장비\n{line}\n\n" +
+                (shop ? $"가격   {item.Price:N0} G\n보유   {prog.Gold:N0} G" : "보유 중인 장비예요.");
+            Inspectable(button, item.Name, $"{rank}   ·   Lv.{item.ReqLevel}", detail,
+                active || locked || expensive ? action : shop ? "구매 후 장착" : "장비 교체", active || locked || expensive, () =>
             {
                 bool ok = prog.TryBuyAndEquip(catalog, item.Key, out string msg);
                 if (ok) _flashKey = item.Key;
                 AfterTransaction(ok, msg);
-            };
+            });
         }
         if (grid.GetChildCount() == 0)
         {
-            var empty = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsVertical = SizeFlags.ExpandFill };
+            grid.Columns = 1;
+            var empty = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill };
             grid.AddChild(empty);
             var art = ItemArt.Picture(ItemArt.Icon("shop"), 88);
             art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
@@ -947,7 +1041,7 @@ public partial class WorldMenuOverlay : Control
     {
         var label = new Label { Text = text };
         label.AddThemeColorOverride("font_color", new Color(color));
-        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeFontSizeOverride("font_size", OathUi.Touch ? Math.Max(19, size) : size);
         return label;
     }
 
@@ -966,7 +1060,9 @@ public partial class WorldMenuOverlay : Control
         var tint = ItemArt.Tint(key);
         foreach (var state in new[] { "normal", "hover", "pressed", "focus", "disabled" })
             button.AddThemeColorOverride($"icon_{state}_color", state == "disabled" ? tint * new Color("dbe1f0") : tint);
-        button.AddThemeFontSizeOverride("font_size", 16);
+        button.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 17);
+        button.ExpandIcon = true;
+        button.AddThemeConstantOverride("icon_max_width", OathUi.Touch ? 56 : 44);
         button.AddThemeConstantOverride("h_separation", 10);
         button.AddThemeConstantOverride("line_spacing", 3);
         return button;

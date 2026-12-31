@@ -61,6 +61,7 @@ public partial class WorldController : Node2D
 
     public override void _Ready()
     {
+        if (OathUi.Touch) GetTree().QuitOnGoBack = false;
         _enemyScene = ResourceLoader.Load<PackedScene>("res://scenes/Enemy.tscn");
         _bossDioScene = ResourceLoader.Load<PackedScene>("res://scenes/BossDio.tscn");
 
@@ -79,8 +80,6 @@ public partial class WorldController : Node2D
 
         _dialogue.VisibilityChanged += () =>
         {
-            _hud.Visible = !_dialogue.Visible;
-            GetNode<CanvasLayer>("HudLayer").Visible = !_dialogue.Visible;
             _cameraRig?.SetDialogueFocus(_dialogue.Visible);
             if (_room != null && _dialogue.Visible) _room.Marker.Hide();
         };
@@ -99,7 +98,11 @@ public partial class WorldController : Node2D
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_journal);
         _mmoChat = new MmoChatBox { Name = "MmoChatBox" };
         _mmoChat.LocalChatSent += text => _player.ShowSpeechBubble(text);
-        _mmoChat.TypingChanged += typing => _player.IsTyping = typing;
+        _mmoChat.TypingChanged += typing =>
+        {
+            _player.IsTyping = typing;
+            if (OathUi.Touch) _hud.Visible = !typing && !_transitioning;
+        };
         _desktop = new DesktopMenu { Name = "DesktopMenu" };
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_desktop);
         _hud.PauseRequested += _desktop.Open;
@@ -111,6 +114,10 @@ public partial class WorldController : Node2D
         _mmoSocial = new MmoSocialOverlay { Name = "MmoSocialOverlay" };
         _mmoSocial.ProgressionBoosted += () => { _player.RefreshNameplate(); RefreshCampaignHud(); };
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_mmoSocial);
+        var dialogs = new Control[] { _dialogue, _relicDraft, _worldMenu, _journal, _desktop, _mmoSocial };
+        void RefreshFieldVisibility() => GetNode<CanvasLayer>("HudLayer").Visible = !dialogs.Any(item => item.Visible);
+        foreach (var dialog in dialogs) dialog.VisibilityChanged += RefreshFieldVisibility;
+        RefreshFieldVisibility();
 
         var net = MmoNetworkManager.Instance;
         if (net is not null)
@@ -136,6 +143,7 @@ public partial class WorldController : Node2D
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
         _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
+        _player.NoSkillTarget += _hud.ShowNoSkillTarget;
 
         _relicDraft.RelicChosen += OnRelicChosen;
 
@@ -152,11 +160,13 @@ public partial class WorldController : Node2D
         };
         _hud.JobMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.ClassJob);
         _hud.GearMenuButtonPressed += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.GearAndVillage);
+        _hud.ShopRequested += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.Shop);
+        _hud.RelicsRequested += () => _worldMenu.Open(WorldMenuOverlay.MenuTab.Relics);
         _hud.PotionButtonPressed += OnUsePotion;
         _hud.VillageReturnButtonPressed += OnReturnToNearestVillage;
         _hud.ForwardPortalButtonPressed += OnForwardPortalPressed;
         _hud.ActMercyButtonPressed += OnActMercyPressed;
-        _hud.JournalButtonPressed += () => _journal.Open();
+        _hud.JournalButtonPressed += () => _journal.Open(_room);
         _hud.MmoHubButtonPressed += () => _mmoSocial.Open(0);
 
         _worldMenu.StageWarpRequested += stageId => LoadCampaignStage(stageId);
@@ -188,6 +198,13 @@ public partial class WorldController : Node2D
     {
         if ((what == NotificationApplicationPaused || what == NotificationWMCloseRequest) && IsNodeReady())
             GameState.Instance?.SaveCampaignProgress();
+        if (what != NotificationWMGoBackRequest || !IsNodeReady() || _transitioning || !OathUi.Touch) return;
+        if (_desktop.Visible) _desktop.Close();
+        else if (_worldMenu.Visible) _worldMenu.Back();
+        else if (_journal.Visible) _journal.Back();
+        else if (_mmoSocial.Visible) _mmoSocial.Close();
+        else if (_mmoChat.IsTyping) _mmoChat.CloseInput();
+        else if (!_hud.CloseMenu() && !GetTree().Paused) _desktop.Open();
     }
 
     public override void _ExitTree()
@@ -226,7 +243,7 @@ public partial class WorldController : Node2D
             int relics = GameState.Instance?.BuildProfile?.Equipped.Count ?? 0;
             _perfOverlay.Text = $"FPS {fps:F0} ({ms:F1}ms) | Nodes {nodes} | 티어:[{_endgame.CurrentTier.Name}] | 탑:{_endgame.TowerFloor}층(최고{_endgame.TowerBestFloor}) | 유물:{relics} | [F6]탑 [F7]보스러시 [F8]티어 [F9]숨김";
         }
-        _hud.UpdateSkillCooldowns(_player.Swordsmanship);
+        _hud.UpdateSkillCooldowns(_player.Swordsmanship, _player.Combat.DashCooldownTimerMs);
         if (_room != null && !_transitioning) Guide((float)delta);
         if (_currentStage is not null)
         {
@@ -276,7 +293,7 @@ public partial class WorldController : Node2D
                 GetViewport().SetInputAsHandled();
                 break;
             case Key.N:
-                _journal.Open();
+                _journal.Open(_room);
                 GetViewport().SetInputAsHandled();
                 break;
             case Key.Tab:
@@ -375,17 +392,27 @@ public partial class WorldController : Node2D
             }
         }
 
-        // 미열람 구역 정본 컷씬 재생
+        // 똑같은 대화는 말 걸기·조사·출구에서만 듣는다. 전투 의뢰는 입장 대사를 유지한다.
         string cutsceneKey = $"stage:{stage.Id}";
-        // 리안의 마지막 회상은 입장 대사와 같아 그림 앞에서 대화할 때 한 번만 재생한다.
-        if (stage.Id != StoryProgressionEngine.FinalStageId && stage.IntroLines.Count > 0 && gs.Progression.MarkCutsceneSeen(cutsceneKey))
+        if (stage.IntroLines.Count > 0 && (_room is null || !StoryProgressionEngine.IntroAtInteraction(stage))
+            && !gs.Progression.SeenCutscenes.Contains(cutsceneKey))
         {
-            var lines = PrologueLoader.ToDialogueLines(stage.IntroLines);
-            _dialogue.PlaySequence(lines, () => BeginStageGameplay(stage));
+            PlayStageLines(stage, stage.IntroLines, () => BeginStageGameplay(stage, retryBoss));
             return;
         }
 
         BeginStageGameplay(stage, retryBoss);
+    }
+
+    private void PlayStageLines(StageDefinition stage, IReadOnlyList<PrologueLine> lines, Action then)
+    {
+        _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(lines), () =>
+        {
+            // The last painting already has its own quest and epilogue markers in existing saves.
+            if (stage.Id != StoryProgressionEngine.FinalStageId && stage.IntroLines.SequenceEqual(lines))
+                GameState.Instance!.Progression.MarkCutsceneSeen($"stage:{stage.Id}");
+            then();
+        });
     }
 
     private void BeginStageGameplay(StageDefinition stage, bool retryBoss = false)
@@ -482,6 +509,8 @@ public partial class WorldController : Node2D
 
     private void SpawnCanonicalBossForStage(StageDefinition stage, bool retryBoss)
     {
+        // An exploration toast can survive a map jump while the intro pauses its timer.
+        _hud.ClearBanner();
         var gs = GameState.Instance;
         var bossDef = gs?.Catalog?.FindBoss(stage.BossKey);
 
@@ -507,7 +536,7 @@ public partial class WorldController : Node2D
             SpawnStoryBoss(bossDef, gs?.Progression.Level ?? 1);
         };
 
-        if (retryBoss)
+        if (retryBoss || (stage.BossIntroLines.Count > 0 && stage.BossIntroLines.SequenceEqual(stage.IntroLines)))
         {
             spawnAction();
             return;
@@ -1090,6 +1119,8 @@ public partial class WorldController : Node2D
                 TelegraphShape.AreaRing => "충격파가 닿았어. 빛이 테두리에 닿기 전에 원 밖으로 나가자.",
                 TelegraphShape.Annulus => "고리 한가운데는 안전해. 안쪽으로 파고들자.",
                 TelegraphShape.ProjectileFan => "탄막은 멀어질수록 벌어져. 한 걸음 물러나서 틈으로 피하자.",
+                TelegraphShape.CrossBeam => "빛줄기 사이로 비켜서자. 십자가 돌아가면 처음 빛났던 자리가 안전해.",
+                TelegraphShape.GroundSeal => "발밑에 각인이 새겨진 순간, 그 자리를 벗어나. 원은 널 따라오지 않아.",
                 _ => "금빛 고리가 줄어드는 동안이 반격할 기회야."
             };
             _player.FullRestore();

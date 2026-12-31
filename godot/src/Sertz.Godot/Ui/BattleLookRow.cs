@@ -6,7 +6,7 @@ namespace Sertz.Godot.Ui;
 // The title applies each pick immediately. The bag uses the same row for previews only.
 internal static class BattleLookRow
 {
-    public static void Populate(HBoxContainer row, Action<BattleLook, bool> select)
+    public static void Populate(BoxContainer row, Action<BattleLook, bool> select)
     {
         row.AddThemeConstantOverride("separation", 12);
         static PixelBox Frame(string edge, int width)
@@ -36,7 +36,7 @@ internal static class BattleLookRow
         focus.ExpandMargin = 4;
         foreach (var look in BattleLook.Choices)
         {
-            var item = new Button { Name = look.Id, CustomMinimumSize = new(84,84),
+            var item = new Button { Name = look.Id, CustomMinimumSize = Vector2.One * (OathUi.Touch ? 98 : 84),
                 Icon = look.Face, IconAlignment = HorizontalAlignment.Center, ExpandIcon = true,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest, ToggleMode = true, AccessibilityName = $"{look.Name} 전투 외형",
                 TooltipText = $"{look.Name} 전투 외형" };

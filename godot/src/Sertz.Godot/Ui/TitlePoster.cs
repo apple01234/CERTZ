@@ -8,7 +8,8 @@ public partial class TitleScreenController
 {
     private readonly Node2D _stage = new(), _logo = new();
     private readonly CastPortrait _hero = new() { Name = "Lead" };
-    private readonly HBoxContainer _looks = new() { Name = "BattleLooks" };
+    private readonly BoxContainer _looks = new() { Name = "BattleLooks", Vertical = !OathUi.Touch };
+    private Button _outfits = null!;
     private readonly Label _costume = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private static Texture2D Art(string layer) => GD.Load<Texture2D>($"res://assets/title/{layer}.webp");
 
@@ -55,7 +56,19 @@ public partial class TitleScreenController
     {
         AddChild(_costume);
         AddChild(_looks);
-        _costume.AddThemeFontSizeOverride("font_size", 25);
+        _costume.AddThemeFontSizeOverride("font_size", 22);
+        if (OathUi.Touch)
+        {
+            _looks.Hide();
+            _outfits = new Button { Name = "Outfits", Text = "외형 변경" };
+            AddChild(_outfits);
+            OathUi.Button(_outfits, true, 23);
+            _outfits.Pressed += () =>
+            {
+                _looks.Visible = !_looks.Visible;
+                _outfits.Text = _looks.Visible ? "접기" : "외형 변경";
+            };
+        }
         _costume.VerticalAlignment = VerticalAlignment.Center;
         _costume.AddThemeStyleboxOverride("normal", new PixelBox { BgColor = new Color("201b3cf0"), BorderColor = new Color("8d7bb8") });
         _costume.AddThemeColorOverride("font_color", new Color("ffefc7"));
@@ -79,6 +92,7 @@ public partial class TitleScreenController
 
     private void LayoutPoster()
     {
+        if (!IsInsideTree()) return;
         // Both the landscape (3px art dots) and the logo (2px) land on whole screen pixels.
         float zoom = GetViewportTransform().Scale.Y;
         float cover = Mathf.Max(Size.X / 1024, Size.Y / 571);
@@ -86,24 +100,32 @@ public partial class TitleScreenController
         _stage.Scale = Vector2.One * scale;
         Vector2 crop = (Size - new Vector2(1024, 571) * scale) * .5f;
         _stage.Position = crop.Round();
-        float right = Size.X * .715f;
+        var inset = OathUi.Inset(this);
+        float right = Size.X * (OathUi.Touch ? .722f : .68f);
         _hero.Place(right, Size.Y + 3, Mathf.Min(Size.Y * .995f, Size.X * .6f));
         var row = _looks.GetCombinedMinimumSize();
         _looks.Size = row;
-        _looks.Position = new Vector2(right - row.X / 2, Size.Y - row.Y - 38).Round();
-        _costume.Size = new Vector2(row.X, 44);
-        _costume.Position = _looks.Position - new Vector2(0, 54);
+        _looks.Position = OathUi.Touch ? new Vector2(Math.Min(right - row.X / 2, Size.X - inset.X - row.X - 24), Size.Y - row.Y - 110 - inset.Y).Round()
+            : new Vector2(Size.X - row.X - 42, (Size.Y - row.Y) / 2).Round();
+        _costume.Size = new Vector2(280, OathUi.Touch ? 64 : 50);
+        _costume.Position = new Vector2(right - (OathUi.Touch ? 232 : 140), Size.Y - _costume.Size.Y - 30 - inset.Y).Round();
+        if (OathUi.Touch)
+        {
+            _outfits.Size = new Vector2(170, 64);
+            _outfits.Position = _costume.Position + new Vector2(290, 0);
+        }
 
         // Keep the menu below the title while the landscape covers the viewport.
-        float center = Mathf.Max(221, Size.X * .276f);
-        float logoScale = Mathf.Min(cover, Mathf.Min((Size.Y - 405) / 232, Size.X * .44f / 388));
-        float dots = Mathf.Ceil(logoScale * 2 * zoom) / (2 * zoom);
-        bool roomy = 388 * dots <= Size.X * .47f && 232 * dots + 346 <= Size.Y;
-        logoScale = roomy ? dots : Mathf.Max(1, Mathf.Floor(logoScale * 2 * zoom)) / (2 * zoom);
-        float y = Mathf.Max(26, (Size.Y - 232 * logoScale - 320) * .5f);
+        var menu = GetNode<PanelContainer>("Menu");
+        var min = menu.GetCombinedMinimumSize();
+        float center = Mathf.Max(inset.X + min.X / 2 + 24, Size.X * .26f);
+        float available = Size.Y - inset.Y * 2 - min.Y - 80;
+        float logoScale = Mathf.Max(1, Mathf.Floor(Mathf.Min(1.35f, available / 232) * 2 * zoom)) / (2 * zoom);
+        float y = Mathf.Max(inset.Y + 12, (Size.Y - 232 * logoScale - min.Y - 35) * .5f);
         _logo.Position = new Vector2(center - 194 * logoScale, y).Round();
         _logo.Scale = Vector2.One * logoScale;
-        GetNode<PanelContainer>("Menu").Position = new Vector2(center - 195, y + 232 * logoScale + 22).Round();
+        menu.Size = min;
+        menu.Position = new Vector2(center - min.X / 2, y + 232 * logoScale + 30).Round();
     }
 
     public override void _UnhandledInput(InputEvent @event)

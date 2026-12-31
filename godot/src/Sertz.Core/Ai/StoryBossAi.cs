@@ -21,6 +21,9 @@ public enum StoryBossPattern
     Nova,
     ProjectileBarrage,
     Ring,
+    Refraction,
+    BloodSeal,
+    FrostRing,
 }
 
 public readonly record struct StoryBossDecision(
@@ -45,12 +48,22 @@ public readonly record struct StoryBossDecision(
 public sealed class StoryBossAi
 {
     public const float ChargeLength = 270f;
+    public const float BeamLength = 340f;
+
+    public static float Length(StoryBossPattern pattern) => pattern switch
+    {
+        StoryBossPattern.Refraction => BeamLength,
+        StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => 480,
+        _ => ChargeLength,
+    };
 
     public static TelegraphShape Shape(StoryBossPattern pattern) => pattern switch
     {
         StoryBossPattern.Charge => TelegraphShape.DashLine,
         StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => TelegraphShape.ProjectileFan,
-        StoryBossPattern.Ring => TelegraphShape.Annulus,
+        StoryBossPattern.Ring or StoryBossPattern.FrostRing => TelegraphShape.Annulus,
+        StoryBossPattern.Refraction => TelegraphShape.CrossBeam,
+        StoryBossPattern.BloodSeal => TelegraphShape.GroundSeal,
         StoryBossPattern.Nova => TelegraphShape.AreaRing,
         _ => TelegraphShape.None
     };
@@ -60,7 +73,9 @@ public sealed class StoryBossAi
     private static double RadiusFor(StoryBossPattern pattern) => pattern switch
     {
         StoryBossPattern.Nova => 165,
-        StoryBossPattern.Ring => 210,
+        StoryBossPattern.Ring or StoryBossPattern.FrostRing => 210,
+        StoryBossPattern.Refraction => 32,
+        StoryBossPattern.BloodSeal => 96,
         StoryBossPattern.Charge => 48,
         _ => 115
     };
@@ -74,6 +89,10 @@ public sealed class StoryBossAi
     public double LockedDirX { get; private set; } = 1.0;
     public double LockedDirY { get; private set; }
     public int SummonedAlive { get; set; }
+    public bool SecondBeat { get; private set; }
+    public bool HasSecondBeat => !SecondBeat && Phase >= 2 &&
+        (ActivePattern == StoryBossPattern.FrostRing ||
+         ActivePattern == StoryBossPattern.Refraction && Definition.Key == "jade");
 
     private int _patternCursor;
     private StoryBossPattern _nextPattern;
@@ -84,6 +103,22 @@ public sealed class StoryBossAi
     }
 
     public int MaxSummonCap => Definition.Key == "dio" ? 2 : 3;
+
+    // A perfect dodge breaks the sequence instead of granting a buff while
+    // the boss dashes out of reach or prepares a second hit.
+    public void OnPlayerPerfectDodged()
+    {
+        if (State is StoryBossState.Execute or StoryBossState.Recover) Recover(.45);
+    }
+
+    private void Recover(double bonusSeconds = 0)
+    {
+        State = StoryBossState.Recover;
+        double duration = Definition.Key == "dio"
+            ? (Phase == 1 ? 2.0 : 1.35)
+            : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
+        StateTimer = PatternDuration = duration + bonusSeconds;
+    }
 
     public StoryBossDecision Tick(
         double dt,
@@ -106,6 +141,7 @@ public sealed class StoryBossAi
             StateTimer = 0.75;
             PatternDuration = 0.75;
             ActivePattern = _nextPattern = StoryBossPattern.None;
+            SecondBeat = false;
             return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, true, 0, 0);
         }
 
@@ -133,8 +169,9 @@ public sealed class StoryBossAi
                         ? StoryBossPattern.Charge : _nextPattern;
                     double reach = pattern switch
                     {
-                        StoryBossPattern.Charge => ChargeLength,
-                        StoryBossPattern.Nova or StoryBossPattern.Ring => RadiusFor(pattern),
+                        StoryBossPattern.Charge or StoryBossPattern.Refraction => Length(pattern),
+                        StoryBossPattern.Nova or StoryBossPattern.Ring or StoryBossPattern.FrostRing => RadiusFor(pattern),
+                        StoryBossPattern.BloodSeal => 320,
                         _ => 480
                     };
                     if (dist <= reach)
@@ -164,12 +201,21 @@ public sealed class StoryBossAi
                 double my = ActivePattern == StoryBossPattern.Charge ? LockedDirY * 2.5 : 0;
                 if (StateTimer <= 0.0)
                 {
-                    State = StoryBossState.Recover;
-                    // CANON.md: 디오 첫 전투 후딜 2.0초 기준 (2페이즈는 1.35초로 압축하되 반격 기회 유지)
-                    StateTimer = Definition.Key == "dio"
-                        ? (Phase == 1 ? 2.0 : 1.35)
-                        : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
-                    PatternDuration = StateTimer;
+                    if (HasSecondBeat)
+                    {
+                        // The second warning is a fresh, fixed footprint, never a re-aim.
+                        SecondBeat = true;
+                        State = StoryBossState.Telegraph;
+                        if (ActivePattern == StoryBossPattern.Refraction)
+                        {
+                            double cos = Math.Sqrt(.5);
+                            (LockedDirX, LockedDirY) = ((LockedDirX - LockedDirY) * cos, (LockedDirX + LockedDirY) * cos);
+                        }
+                        else ActivePattern = StoryBossPattern.Nova;
+                        StateTimer = PatternDuration = ActivePattern == StoryBossPattern.Nova ? 1.05 : .85;
+                    }
+                    else Recover();
+                    return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, 0, Radius);
                 }
                 return new StoryBossDecision(Phase, State, ActivePattern, mx, my, false, false, false, 0, Radius);
 
@@ -215,6 +261,7 @@ public sealed class StoryBossAi
         _patternCursor++;
         _nextPattern = StoryBossPattern.None;
         ActivePattern = pattern;
+        SecondBeat = false;
 
         LockedDirX = nx;
         LockedDirY = ny;
@@ -224,12 +271,17 @@ public sealed class StoryBossAi
         PatternDuration = Definition.Key == "dio" && ActivePattern == StoryBossPattern.Charge
             ? (Phase == 1 ? 1.20 : 0.85)
             : Math.Max(0.55, 0.95 - (Phase - 1) * 0.14);
+        if (pattern is StoryBossPattern.BloodSeal or StoryBossPattern.FrostRing or StoryBossPattern.Refraction)
+            PatternDuration = Math.Max(.85, PatternDuration);
         StateTimer = PatternDuration;
     }
 
     private static StoryBossPattern MapPattern(string raw)
     {
         string key = raw.ToLowerInvariant();
+        if (key == "beam") return StoryBossPattern.Refraction;
+        if (key == "bloodseal") return StoryBossPattern.BloodSeal;
+        if (key == "frostnova") return StoryBossPattern.FrostRing;
         if (key is "ring" or "ringpush" or "rosecore" or "shieldcast" or "counter") return StoryBossPattern.Ring;
         if (key is "volley" or "inkflood") return StoryBossPattern.ProjectileBarrage;
         if (key is "slam" or "tentacleslam" or "quake" or "corruption" or "cursefield") return StoryBossPattern.Nova;

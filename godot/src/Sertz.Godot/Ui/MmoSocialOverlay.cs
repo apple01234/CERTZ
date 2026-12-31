@@ -14,6 +14,7 @@ public partial class MmoSocialOverlay : Control
 
     private VBoxContainer _contentBox = null!;
     private Label _statusLabel = null!;
+    private readonly HBoxContainer _tabs = new();
 
     public override void _Ready()
     {
@@ -29,19 +30,9 @@ public partial class MmoSocialOverlay : Control
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var style = new PixelBox
-        {
-            BgColor = new Color(0.025f, 0.028f, 0.055f, 0.98f),
-            BorderColor = new Color(0.95f, 0.95f, 1.0f, 1.0f),
-        };
-        style.Border = 4;
-        style.ContentMarginLeft = 22;
-        style.ContentMarginRight = 22;
-        style.ContentMarginTop = 18;
-        style.ContentMarginBottom = 18;
-
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(780, 560) };
-        panel.AddThemeStyleboxOverride("panel", style);
+        var panel = new PanelContainer();
+        OathUi.Window(this, panel, new(1060, 620));
+        panel.AddThemeStyleboxOverride("panel", OathUi.Frame(22));
         center.AddChild(panel);
 
         var root = new VBoxContainer();
@@ -49,29 +40,33 @@ public partial class MmoSocialOverlay : Control
         panel.AddChild(root);
 
         var top = new HBoxContainer();
-        var title = new Label { Text = "✦  SERTZ MMORPG (main 서버 연동 허브)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        title.AddThemeFontSizeOverride("font_size", 22);
+        var title = new Label { Text = "동료와 파티", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        title.AddThemeFontSizeOverride("font_size", 27);
         title.AddThemeColorOverride("font_color", new Color("ffe478"));
         top.AddChild(title);
-        top.AddChild(MakeBtn("닫기 [Esc / P]", Close, 140));
+        top.AddChild(MakeBtn(OathUi.Touch ? "닫기" : "닫기   Esc", Close, 140));
         root.AddChild(top);
 
         _statusLabel = new Label();
-        _statusLabel.AddThemeFontSizeOverride("font_size", 14);
+        _statusLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 17);
+        _statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _statusLabel.AddThemeColorOverride("font_color", new Color("9ee4ff"));
         root.AddChild(_statusLabel);
 
-        var tabs = new HBoxContainer();
-        tabs.AddThemeConstantOverride("separation", 8);
-        tabs.AddChild(MakeBtn("1. main 서버·멀티", () => ShowTab(0), 175));
-        tabs.AddChild(MakeBtn("2. 파티 (코드·동료)", () => ShowTab(1), 175));
-        tabs.AddChild(MakeBtn("3. 거래소 (/api/market)", () => ShowTab(2), 185));
-        tabs.AddChild(MakeBtn("4. 랭킹 (/api/rank)", () => ShowTab(3), 175));
-        root.AddChild(tabs);
-
-        _contentBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        _contentBox.AddThemeConstantOverride("separation", 8);
-        root.AddChild(_contentBox);
+        _tabs.AddThemeConstantOverride("separation", 10);
+        foreach (string name in new[] { "연결", "파티 · 동료", "거래소", "길드 · 랭킹" })
+        {
+            int index = _tabs.GetChildCount();
+            var button = MakeBtn(name, () => ShowTab(index), 160);
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            _tabs.AddChild(button);
+        }
+        root.AddChild(_tabs);
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        root.AddChild(scroll);
+        _contentBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _contentBox.AddThemeConstantOverride("separation", 15);
+        scroll.AddChild(_contentBox);
     }
 
     public void Open(int tab = 0)
@@ -101,33 +96,42 @@ public partial class MmoSocialOverlay : Control
 
     private void ShowTab(int tab)
     {
-        foreach (Node c in _contentBox.GetChildren()) c.QueueFree();
+        foreach (Control c in _contentBox.GetChildren()) { c.Hide(); c.QueueFree(); }
+        foreach (Button button in _tabs.GetChildren()) OathUi.Button(button, button.GetIndex() == tab);
+        _tabs.GetChild<Button>(tab).GrabFocus();
+        _contentBox.GetParent<ScrollContainer>().ScrollVertical = 0;
 
         var net = MmoNetworkManager.Instance!;
         var gs = GameState.Instance;
         int gold = gs?.Progression.Gold ?? 0;
         string partyTag = string.IsNullOrEmpty(net.ActivePartyCode) ? "없음" : net.ActivePartyCode;
-        _statusLabel.Text = $"서버: {net.ApiBaseUrl} · {net.StatusText} · 파티코드 [{partyTag}] · 소지금 {gold} G";
+        _statusLabel.Text = $"{net.StatusText}    ·    파티 코드   {partyTag}    ·    소지금   {gold:N0} G";
 
         if (tab == 0) BuildServerTab(net);
         else if (tab == 1) BuildPartyTab(net);
         else if (tab == 2) BuildMarketTab(net);
         else BuildRankGuildTab(net);
+        foreach (var edit in _contentBox.FindChildren("*", "LineEdit", true, false).OfType<LineEdit>())
+        {
+            edit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            edit.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 21 : 18);
+            edit.AddThemeStyleboxOverride("normal", CombatHudController.MakeRpgPanel(OathUi.Ink, OathUi.Edge, 2, 12));
+        }
     }
 
     private void BuildServerTab(MmoNetworkManager net)
     {
-        AddInfo("main 브랜치 웹/APK 게임 서버(server.js Socket.IO + REST API)와 직접 연동합니다.");
+        AddInfo("온라인으로 함께할 모험가의 접속 주소를 입력하세요.");
 
         var urlRow = new HBoxContainer();
         urlRow.AddThemeConstantOverride("separation", 8);
         var urlEdit = new LineEdit { Text = net.ApiBaseUrl, CustomMinimumSize = new Vector2(360, 40), PlaceholderText = "https://sertz.vercel.app 또는 http://localhost:3000" };
         urlRow.AddChild(urlEdit);
-        urlRow.AddChild(MakeBtn("소켓+API 접속", () => { net.ConnectMainSocket(urlEdit.Text); ShowTab(0); }, 155));
+        urlRow.AddChild(MakeBtn("접속하기", () => { net.ConnectMainSocket(urlEdit.Text); ShowTab(0); }, 155));
         urlRow.AddChild(MakeBtn("채팅 동기화", () => { net.SetServerUrl(urlEdit.Text); _ = net.PollRestChatAsync(); }, 135));
         _contentBox.AddChild(urlRow);
 
-        AddInfo("로컬 LAN 직접 멀티플레이 (ENet · 포트 24560):");
+        AddInfo("같은 네트워크에서 함께하기   ·   방을 열거나 상대의 주소로 접속하세요.");
         var lanRow = new HBoxContainer();
         lanRow.AddThemeConstantOverride("separation", 8);
         var ipEdit = new LineEdit { Text = "127.0.0.1", CustomMinimumSize = new Vector2(200, 40), PlaceholderText = "LAN IP" };
@@ -143,7 +147,7 @@ public partial class MmoSocialOverlay : Control
 
     private void BuildPartyTab(MmoNetworkManager net)
     {
-        AddInfo("main 서버 온라인 파티(/api/party 4자리 코드) 또는 필드 동행 AI 파티원을 관리합니다.");
+        AddInfo("파티를 만들거나 네 자리 코드를 입력해 참가하세요.");
 
         var pRow = new HBoxContainer();
         pRow.AddThemeConstantOverride("separation", 8);
@@ -152,20 +156,25 @@ public partial class MmoSocialOverlay : Control
         resultLabel.AddThemeFontSizeOverride("font_size", 14);
         resultLabel.AddThemeColorOverride("font_color", new Color("ffe478"));
 
-        pRow.AddChild(MakeBtn("온라인 파티 생성", async () => { resultLabel.Text = await net.CreateOrJoinRestPartyAsync("create"); }, 165));
+        async void Submit(string action)
+        {
+            var message = await net.CreateOrJoinRestPartyAsync(action, action == "join" ? codeEdit.Text : "");
+            if (IsInstanceValid(resultLabel)) resultLabel.Text = message;
+        }
+        pRow.AddChild(MakeBtn("온라인 파티 생성", () => Submit("create"), 165));
         pRow.AddChild(codeEdit);
-        pRow.AddChild(MakeBtn("코드 참가", async () => { resultLabel.Text = await net.CreateOrJoinRestPartyAsync("join", codeEdit.Text); }, 120));
-        pRow.AddChild(MakeBtn("파티 탈퇴", async () => { resultLabel.Text = await net.CreateOrJoinRestPartyAsync("leave"); }, 120));
+        pRow.AddChild(MakeBtn("코드 참가", () => Submit("join"), 120));
+        pRow.AddChild(MakeBtn("파티 탈퇴", () => Submit("leave"), 120));
         _contentBox.AddChild(pRow);
         _contentBox.AddChild(resultLabel);
 
-        AddInfo("솔로/오프라인 지원 동료 (필드에서 함께 전투·힐):");
+        AddInfo("동행할 동료   ·   혼자 모험할 때도 전투와 회복을 도와줘요.");
         foreach (var comp in MmoNetworkManager.AllCompanions)
         {
             bool active = net.ActiveCompanionIds.Contains(comp.Id);
             string id = comp.Id;
             string label = active
-                ? $"✦ [동행 중] {comp.Name} ({comp.Role}) — 클릭해 해제"
+                ? $"◆ 동행 중   {comp.Name} ({comp.Role})   ·   동행 해제"
                 : $"+ [영입] {comp.Name} ({comp.Role}) — \"{comp.Greeting}\"";
             var btn = MakeBtn(label, () => { net.ToggleCompanion(id); ShowTab(1); }, 700);
             btn.Alignment = HorizontalAlignment.Left;
@@ -176,7 +185,7 @@ public partial class MmoSocialOverlay : Control
     private void BuildMarketTab(MmoNetworkManager net)
     {
         var gs = GameState.Instance;
-        AddInfo($"실시간 거래소({net.ApiBaseUrl}/api/market) 조회 및 모험가 보급품 구매:");
+        AddInfo("거래소 매물과 모험가 보급품");
 
         var liveLabel = new Label { Text = "서버 거래소 매물을 불러오는 중...", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         liveLabel.AddThemeFontSizeOverride("font_size", 14);
@@ -219,15 +228,15 @@ public partial class MmoSocialOverlay : Control
             if (!IsInstanceValid(target)) return;
             target.Text = items.Count == 0
                 ? "* 현재 온라인 거래소 매물이 없거나 오프라인 상태입니다."
-                : "✦ main 서버 실시간 거래소 매물:\n" + string.Join("\n", items.Select(i => $"  · {i.ItemName} — {i.Price} G (판매자: {i.Seller})"));
+                : "실시간 매물\n" + string.Join("\n", items.Select(i => $"  · {i.ItemName} — {i.Price} G (판매자: {i.Seller})"));
         }).CallDeferred();
     }
 
     private void BuildRankGuildTab(MmoNetworkManager net)
     {
         AddInfo("길드 태그 선택:");
-        var gRow = new HBoxContainer();
-        gRow.AddThemeConstantOverride("separation", 8);
+        var gRow = new HFlowContainer();
+        gRow.AddThemeConstantOverride("h_separation", 8);
         foreach (string g in MmoNetworkManager.GuildOptions)
         {
             string captured = g;
@@ -235,7 +244,7 @@ public partial class MmoSocialOverlay : Control
         }
         _contentBox.AddChild(gRow);
 
-        var rankLabel = new Label { Text = "main 서버 랭킹(/api/rank)을 불러오는 중...", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        var rankLabel = new Label { Text = "순위를 불러오고 있어요.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         rankLabel.AddThemeFontSizeOverride("font_size", 15);
         rankLabel.AddThemeColorOverride("font_color", new Color("fff1c8"));
         _contentBox.AddChild(rankLabel);
@@ -254,7 +263,7 @@ public partial class MmoSocialOverlay : Control
                 target.Text = $"* 오프라인 랭킹 스냅샷 — <{net.GuildName}> Lv.{myLv} {net.Nickname} (나)";
                 return;
             }
-            target.Text = "✦ main 서버 실시간 랭킹:\n" + string.Join("\n",
+            target.Text = "실시간 순위\n" + string.Join("\n",
                 list.Select(r => $"  {r.Rank}위  Lv.{r.Level}  {r.Name}  ({r.Job})  ·  환생 {r.Rebirths}회"));
         }).CallDeferred();
     }
@@ -262,28 +271,15 @@ public partial class MmoSocialOverlay : Control
     private void AddInfo(string text)
     {
         var lbl = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        lbl.AddThemeFontSizeOverride("font_size", 15);
+        lbl.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 21 : 18);
         lbl.AddThemeColorOverride("font_color", new Color("e8ecff"));
         _contentBox.AddChild(lbl);
     }
 
     private static Button MakeBtn(string text, Action onPressed, int minW)
     {
-        var btn = new Button { Text = text, CustomMinimumSize = new Vector2(minW, 38) };
-        PixelBox Box(Color bg, Color border)
-        {
-            var sb = new PixelBox { BgColor = bg, BorderColor = border };
-            sb.Border = 2;
-            sb.ContentMarginLeft = 10;
-            sb.ContentMarginRight = 10;
-            return sb;
-        }
-        btn.AddThemeStyleboxOverride("normal", Box(new Color("0b0c18"), new Color("c4cae0")));
-        btn.AddThemeStyleboxOverride("hover", Box(new Color("1b1a30"), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("focus", Box(new Color("1f1d36"), new Color("ffe478")));
-        btn.AddThemeColorOverride("font_color", new Color("f4f6ff"));
-        btn.AddThemeColorOverride("font_hover_color", new Color("ffe478"));
-        btn.AddThemeFontSizeOverride("font_size", 14);
+        var btn = new Button { Text = text, CustomMinimumSize = new Vector2(minW, OathUi.Touch ? 64 : 48) };
+        OathUi.Button(btn);
         btn.Pressed += onPressed;
         return btn;
     }

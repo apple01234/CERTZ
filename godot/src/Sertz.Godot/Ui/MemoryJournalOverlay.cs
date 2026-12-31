@@ -1,5 +1,8 @@
 using Godot;
+using Sertz.Core.Narrative;
+using Sertz.Core.World;
 using Sertz.Godot.Autoload;
+using Sertz.Godot.World;
 
 namespace Sertz.Godot.Ui;
 
@@ -15,7 +18,15 @@ public partial class MemoryJournalOverlay : Control
     private Label _statsLabel = null!;
     private Label _nowPlayingLabel = null!;
     private string _activeTrackTitle = "현재 구역 배경음";
-
+    private StoryWorld? _room;
+    private Label _location = null!;
+    private Button _findFlower = null!, _findStar = null!, _echoTab = null!, _musicTab = null!;
+    private VBoxContainer _music = null!, _entries = null!;
+    private ScrollContainer _scroll = null!;
+    private HBoxContainer _pages = null!;
+    private VBoxContainer _reading = null!;
+    private Label _entryTitle = null!, _entryText = null!;
+    private Button? _activeEntry;
 
     private static readonly (string Title, string Subtitle, string Path)[] Tracks =
     [
@@ -39,42 +50,34 @@ public partial class MemoryJournalOverlay : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(backdrop);
 
-        var panelStyle = new PixelBox
-        {
-            BgColor = new Color(0.055f, 0.065f, 0.13f, 0.96f),
-            BorderColor = new Color("d8b26a"),
-            ShadowColor = new Color(0f, 0f, 0f, 0.55f),
-        };
-        panelStyle.Border = 2;
-        panelStyle.ContentMarginLeft = 24;
-        panelStyle.ContentMarginRight = 24;
-        panelStyle.ContentMarginTop = 20;
-        panelStyle.ContentMarginBottom = 20;
-
         var center = new CenterContainer();
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(720, 510) };
-        panel.AddThemeStyleboxOverride("panel", panelStyle);
+        var panel = new PanelContainer();
+        OathUi.Window(this, panel, new(1120, 650));
+        panel.AddThemeStyleboxOverride("panel", OathUi.Frame(20));
         center.AddChild(panel);
 
         var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 12);
+        root.AddThemeConstantOverride("separation", 10);
         panel.AddChild(root);
 
         var headerRow = new HBoxContainer();
         var title = new Label
         {
-            Text = "모험 일지 · 사운드트랙",
+            Text = "모험 일지",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         title.AddThemeFontSizeOverride("font_size", 24);
         title.AddThemeColorOverride("font_color", new Color("ffe478"));
         headerRow.AddChild(title);
 
-        var closeBtn = MakeButton("닫기 [Esc / N]", Close);
-        closeBtn.CustomMinimumSize = new Vector2(148, 40);
+        headerRow.AddChild(_echoTab = MakeButton("꽃 다시 읽기", () => ShowMusic(false)));
+        headerRow.AddChild(_musicTab = MakeButton("오르골", () => ShowMusic(true)));
+        var closeBtn = MakeButton(VirtualTouchControls.Enabled ? "닫기" : "닫기 [Esc / N]", Close);
+        closeBtn.CustomMinimumSize = new Vector2(154, OathUi.Touch ? 62 : 46);
+        headerRow.AddThemeConstantOverride("separation", 10);
         headerRow.AddChild(closeBtn);
         root.AddChild(headerRow);
 
@@ -82,36 +85,83 @@ public partial class MemoryJournalOverlay : Control
         {
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
-        _statsLabel.AddThemeFontSizeOverride("font_size", 17);
+        _statsLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 17);
         _statsLabel.AddThemeColorOverride("font_color", new Color("edf0ff"));
         root.AddChild(_statsLabel);
 
-        var jukeHeader = new Label { Text = "♪  오르골 주크박스 (라이트모티프 OST)" };
+        var actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", 10);
+        _location = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        _location.AddThemeColorOverride("font_color", new Color("ffe4a3"));
+        _location.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 21 : 18);
+        actions.AddChild(_location);
+        actions.AddChild(_findFlower = MakeButton("메아리 꽃 찾기", () => GuideTo(_room?.MemoryFlowerPos)));
+        actions.AddChild(_findStar = MakeButton("기억의 별 찾기", () => GuideTo(_room?.SaveStarPos)));
+        root.AddChild(actions);
+
+        _pages = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        _pages.AddThemeConstantOverride("separation", 20);
+        root.AddChild(_pages);
+        _scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            SizeFlagsHorizontal = OathUi.Touch ? SizeFlags.ExpandFill : SizeFlags.Fill,
+            CustomMinimumSize = new(394, 0), FollowFocus = true,
+        };
+        _entries = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _entries.AddThemeConstantOverride("separation", 14);
+        _scroll.AddChild(_entries);
+        _pages.AddChild(_scroll);
+        _reading = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _pages.AddChild(_reading);
+        var frame = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        frame.AddThemeStyleboxOverride("panel", CombatHudController.MakeRpgPanel(new Color("1a1d3a"), OathUi.Edge, 2, 28));
+        _reading.AddChild(frame);
+        var prose = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        prose.AddThemeConstantOverride("separation", 18);
+        frame.AddChild(prose);
+        _entryTitle = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        OathUi.Text(_entryTitle, OathUi.Touch ? 27 : 23, OathUi.Gold);
+        prose.AddChild(_entryTitle);
+        prose.AddChild(new HSeparator());
+        _entryText = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        OathUi.Text(_entryText, OathUi.Touch ? 24 : 20, new Color("efeaff"));
+        _entryText.AddThemeConstantOverride("line_spacing", 9);
+        prose.AddChild(_entryText);
+        if (OathUi.Touch) _reading.AddChild(MakeButton("목록으로", BackToList));
+        _music = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        _music.AddThemeConstantOverride("separation", 8);
+        root.AddChild(_music);
+        var jukeHeader = new Label { Text = "오르골 · 모험의 선율" };
         jukeHeader.AddThemeFontSizeOverride("font_size", 19);
         jukeHeader.AddThemeColorOverride("font_color", new Color("9ee4ff"));
-        root.AddChild(jukeHeader);
+        _music.AddChild(jukeHeader);
 
         _nowPlayingLabel = new Label { Text = "재생 중: 현재 구역 배경음" };
         _nowPlayingLabel.AddThemeFontSizeOverride("font_size", 15);
         _nowPlayingLabel.AddThemeColorOverride("font_color", new Color("ffe6a8"));
-        root.AddChild(_nowPlayingLabel);
+        _music.AddChild(_nowPlayingLabel);
 
-        var trackBox = new VBoxContainer();
-        trackBox.AddThemeConstantOverride("separation", 6);
+        var trackBox = new GridContainer { Columns = 2 };
+        trackBox.AddThemeConstantOverride("h_separation", 10);
+        trackBox.AddThemeConstantOverride("v_separation", 10);
         foreach (var (tTitle, tSub, tPath) in Tracks)
         {
             string capturedTitle = tTitle;
             string capturedPath = tPath;
-            var btn = MakeButton($"▶  {tTitle}   —   {tSub}", () =>
+            var btn = MakeButton($"▶  {tTitle}\n    {tSub}", () =>
             {
                 _activeTrackTitle = capturedTitle;
                 _nowPlayingLabel.Text = $"재생 중: {capturedTitle}";
                 AudioManager.Instance?.PlayBgm(capturedPath, -7f, 0.5f);
             });
             btn.Alignment = HorizontalAlignment.Left;
+            btn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            btn.CustomMinimumSize = new(0, OathUi.Touch ? 84 : 70);
+            btn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             trackBox.AddChild(btn);
         }
-        var restoreBtn = MakeButton("↺  현재 구역 배경음으로 되돌리기", () =>
+        var restoreBtn = MakeButton("현재 구역 배경음으로 되돌리기", () =>
         {
             _activeTrackTitle = "현재 구역 배경음";
             _nowPlayingLabel.Text = "재생 중: 현재 구역 배경음";
@@ -119,11 +169,13 @@ public partial class MemoryJournalOverlay : Control
         });
         restoreBtn.Alignment = HorizontalAlignment.Left;
         trackBox.AddChild(restoreBtn);
-        root.AddChild(trackBox);
+        _music.AddChild(trackBox);
 
         var controls = new Label
         {
-            Text = "단축키: WASD 이동 · J 공격 · Space 회피 · F 교감/화해 · G 상호작용/포털 · Tab 미니맵 · M 이동 · K 전직 · B 정비 · C 물약 · H 마을",
+            Text = VirtualTouchControls.Enabled
+                ? "열상으로 검기를 모으세요. 낙인 후 기폭을 쓰면 연쇄가 일어나고 일섬으로 마무리할 수 있어요."
+                : "WASD 이동 · J 공격 · Space 회피 · T 교감 · G 상호작용\nTab 미니맵 · M 지도 · K 전직 · B 가방 · C 물약 · H 마을",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         controls.AddThemeFontSizeOverride("font_size", 14);
@@ -131,16 +183,86 @@ public partial class MemoryJournalOverlay : Control
         root.AddChild(controls);
     }
 
-    public void Open()
+    private void GuideTo(Vector2? pos)
     {
+        if (_room is null || pos is null) return;
+        _room.TrackedLandmark = _room.TrackedLandmark == pos ? null : pos;
+        Close();
+    }
+
+    private void ShowMusic(bool music)
+    {
+        _music.Visible = music;
+        _pages.Visible = !music;
+        OathUi.Button(_echoTab, !music);
+        OathUi.Button(_musicTab, music);
+    }
+
+    public void Open(StoryWorld? room)
+    {
+        _room = room;
+        _findFlower.Visible = room?.MemoryFlowerPos != null;
+        _findStar.Visible = room?.SaveStarPos != null;
+        _findFlower.Text = room?.TrackedLandmark == room?.MemoryFlowerPos ? "꽃 안내 해제" : "메아리 꽃 찾기";
+        _findStar.Text = room?.TrackedLandmark == room?.SaveStarPos ? "별 안내 해제" : "기억의 별 찾기";
         RefreshStats();
+        ShowMusic(false);
+        RefreshEntries();
         Visible = true;
         GetTree().Paused = true;
+        if (!OathUi.Touch) _echoTab.GrabFocus();
+    }
+
+    private void BackToList()
+    {
+        _scroll.Show();
+        _reading.Hide();
+        _activeEntry?.GrabFocus();
+    }
+
+    private void RefreshEntries()
+    {
+        foreach (Control old in _entries.GetChildren()) { old.Hide(); old.QueueFree(); }
+        _activeEntry = null;
+        _scroll.ScrollVertical = 0;
+        if (GameState.Instance is not { Catalog: { } catalog } gs) return;
+        var current = catalog.FindStage(gs.Progression.CurrentStageId);
+        _location.Text = _room != null && current != null ? $"현재 구역   {current.Name}" : "본편에서 꽃과 별을 찾을 수 있어요.";
+
+        bool empty = gs.HeardFlowers.Count == 0;
+        _reading.Visible = !OathUi.Touch || empty;
+        _scroll.Visible = !empty;
+        if (OathUi.Touch) _reading.GetChild<Button>(1).Visible = !empty;
+        if (empty)
+        {
+            _entryTitle.Text = "아직 듣지 못한 꽃의 이야기";
+            _entryText.Text = "구역마다 한 송이씩 피어 있어요. ‘메아리 꽃 찾기’를 누르고 표지를 따라가세요.\n꽃 앞에서 한 번 들은 이야기는 여기서 다시 읽을 수 있어요.";
+            return;
+        }
+        foreach (var stage in catalog.Document.Stages.Where(s => gs.HeardFlowers.Contains(s.Id)).OrderByDescending(s => s == current))
+        {
+            var entry = new Button { Text = StoryProgressionEngine.FormatStageBadge(stage), CustomMinimumSize = new(0, OathUi.Touch ? 70 : 56),
+                Alignment = HorizontalAlignment.Left, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            OathUi.Button(entry);
+            _entries.AddChild(entry);
+            void Read()
+            {
+                if (_activeEntry != null) OathUi.Button(_activeEntry);
+                _activeEntry = entry;
+                OathUi.Button(entry, true);
+                _entryTitle.Text = entry.Text;
+                _entryText.Text = MemoryEchoes.Text(stage, gs.Progression.StoryChoices.GetValueOrDefault("haruWho"));
+                if (OathUi.Touch) { _scroll.Hide(); _reading.Show(); }
+            }
+            entry.Pressed += Read;
+            if (!OathUi.Touch) { entry.FocusEntered += Read; if (_activeEntry == null) Read(); }
+        }
     }
 
     public void Close()
     {
         if (!Visible) return;
+        _room = null;
         Visible = false;
         GetTree().Paused = false;
     }
@@ -151,9 +273,15 @@ public partial class MemoryJournalOverlay : Control
         if (@event is InputEventKey { Pressed: true, Echo: false } key
             && (key.Keycode == Key.Escape || key.Keycode == Key.N))
         {
-            Close();
+            Back();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    internal void Back()
+    {
+        if (OathUi.Touch && _pages.Visible && _reading.Visible && _activeEntry != null) BackToList();
+        else Close();
     }
 
     private void RefreshStats()
@@ -166,8 +294,8 @@ public partial class MemoryJournalOverlay : Control
         int gold = gs?.Progression.Gold ?? 0;
 
         _statsLabel.Text =
-            $"* 레벨 Lv.{level}  ·  소지금 {gold} G  ·  방문 구역 {visited}/116  ·  격퇴 보스 {bosses}/14\n" +
-            $"화해한 존재: {gs?.SparedCount ?? 0}  ·  ✦ 기억의 별: {gs?.DiscoveredStars.Count ?? 0}곳  ·  ✿ 메아리 꽃: {gs?.HeardFlowers.Count ?? 0}송이  ·  유물: {relics}종";
+            $"Lv.{level}   ·   {gold:N0} G   ·   방문 구역 {visited}/116   ·   격퇴 보스 {bosses}/14   ·   유물 {relics}종\n" +
+            $"메아리 꽃 {gs?.HeardFlowers.Count ?? 0}/116   ·   기억의 별 {gs?.DiscoveredStars.Count ?? 0}곳   ·   화해한 존재 {gs?.SparedCount ?? 0}";
         _nowPlayingLabel.Text = $"재생 중: {_activeTrackTitle}";
     }
 
@@ -176,22 +304,9 @@ public partial class MemoryJournalOverlay : Control
         var btn = new Button
         {
             Text = text,
-            CustomMinimumSize = new Vector2(0, 38),
+            CustomMinimumSize = new Vector2(0, 44),
         };
-        PixelBox Box(Color bg, Color border)
-        {
-            var sb = new PixelBox { BgColor = bg, BorderColor = border };
-            sb.Border = 2;
-            sb.ContentMarginLeft = 12;
-            sb.ContentMarginRight = 12;
-            return sb;
-        }
-        btn.AddThemeStyleboxOverride("normal", Box(new Color("0a0a14"), new Color("c8cce0")));
-        btn.AddThemeStyleboxOverride("hover", Box(new Color("19162b"), new Color("ffe478")));
-        btn.AddThemeStyleboxOverride("focus", Box(new Color("1c182f"), new Color("ffe478")));
-        btn.AddThemeColorOverride("font_color", new Color("f4f6ff"));
-        btn.AddThemeColorOverride("font_hover_color", new Color("ffe478"));
-        btn.AddThemeFontSizeOverride("font_size", 15);
+        OathUi.Button(btn);
         btn.Pressed += onPressed;
         return btn;
     }

@@ -32,6 +32,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private float _flashTimer;
     private CastAnimation _cast = null!;
     private Vector2 _knockbackVel;
+    private Vector2 _sealCenter;
     private bool _dying;
 
     public Vector2 ActorPosition => GlobalPosition;
@@ -114,13 +115,17 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         float moveSpeed = Math.Clamp(Definition.Speed * 1.55f, 110f, 220f);
         _knockbackVel = _knockbackVel.MoveToward(Vector2.Zero, 780f * (float)delta);
         Velocity = new Vector2((float)(tick.MoveDirX * moveSpeed * speedMult), (float)(tick.MoveDirY * moveSpeed * speedMult)) + _knockbackVel;
-        if (!tick.TriggerAttackHitbox) MoveAndSlide();
+        bool casting = tick.State == StoryBossState.Telegraph;
+        if (!tick.TriggerAttackHitbox && !casting) MoveAndSlide();
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
-        var shape = tick.State == StoryBossState.Telegraph ? StoryBossAi.Shape(tick.Pattern) : TelegraphShape.None;
+        var shape = casting ? StoryBossAi.Shape(tick.Pattern) : TelegraphShape.None;
+        // A seal stays where the player stood at the first warning, even if either actor moves.
+        if (shape == TelegraphShape.GroundSeal && tick.TelegraphRatio == 0) _sealCenter = player.GlobalPosition;
+        _telegraph.GlobalPosition = shape == TelegraphShape.GroundSeal ? _sealCenter : GlobalPosition;
         double progress = IsInCounterWindow ? Ai.StateTimer / Ai.PatternDuration : tick.TelegraphRatio;
         _telegraph.UpdateTelegraph(shape, progress, (float)tick.TelegraphRadius, lockDir,
-            tick.State == StoryBossState.Recover, StoryBossAi.ChargeLength, tick.Pattern == StoryBossPattern.Wall ? 2 : 1);
+            IsInCounterWindow, StoryBossAi.Length(tick.Pattern), tick.Pattern == StoryBossPattern.Wall ? 2 : 1);
 
         if (tick.TriggerAttackHitbox && CombatPath.Clear(this, player.GlobalPosition))
         {
@@ -134,9 +139,9 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         _stateChart?.Sync(
             tick.Phase,
-            MapStateChartAction(tick.State),
+            MapStateChartAction(Ai.State),
             (double)CurrentHp / Math.Max(1, MaxHp),
-            tick.State == StoryBossState.Recover,
+            IsInCounterWindow,
             FormatPatternName(tick.Pattern)
         );
         var attack = tick.Pattern switch
@@ -185,7 +190,11 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
     public void NotifyPerfectDodged()
     {
-        EmitBossStats("★ 저스트 회피 성공 — 반격 기회!");
+        Ai.OnPlayerPerfectDodged();
+        if (!IsInCounterWindow) return;
+        _telegraph.Position = Vector2.Zero;
+        _telegraph.UpdateTelegraph(TelegraphShape.None, 1, 48, Vector2.Right, true);
+        EmitBossStats("");
     }
 
     private void ExecutePattern(HaruPlayer2D player, StoryBossPattern pattern, Vector2 lockDir, float radius)
@@ -195,26 +204,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         if (pattern is StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall)
         {
-            int count = pattern == StoryBossPattern.Wall ? 5 : 3;
-            int half = count / 2;
-            for (int i = -half; i <= half; i++)
-            {
-                Vector2 dir = lockDir.Rotated(i * AttackZone.ProjectileSpacing);
-                var proj = new Projectile2D
-                {
-                    GlobalPosition = GlobalPosition,
-                    Velocity = dir * 350f,
-                    Damage = dmg,
-                    CoreColor = new Color(0.86f, 0.34f, 0.96f),
-                };
-                GetParent()?.AddChild(proj);
-            }
+            Projectile2D.FireFan(this, lockDir, pattern == StoryBossPattern.Wall ? 2 : 1, 350, dmg, new Color(0.86f, 0.34f, 0.96f));
             AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
             return;
         }
 
-        var delta = player.GlobalPosition - GlobalPosition;
-        if (AttackZone.Contains(StoryBossAi.Shape(pattern), lockDir.Dot(delta), lockDir.Cross(delta), radius, StoryBossAi.ChargeLength))
+        var delta = player.GlobalPosition - (pattern == StoryBossPattern.BloodSeal ? _sealCenter : GlobalPosition);
+        if (AttackZone.Contains(StoryBossAi.Shape(pattern), lockDir.Dot(delta), lockDir.Cross(delta), radius, StoryBossAi.Length(pattern)))
         {
             player.ReceiveThreat(dmg, lockDir * 240f, this, StoryBossAi.Shape(pattern));
         }
@@ -303,10 +299,17 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         _ => "Chase",
     };
 
-    private static string FormatPatternName(StoryBossPattern p) => p switch
+    private string FormatPatternName(StoryBossPattern p) => p switch
     {
         StoryBossPattern.Charge => "돌진 강습 · 옆으로 회피",
         StoryBossPattern.Ring => "공명 고리 · 안쪽 안전",
+        StoryBossPattern.Refraction when Ai.SecondBeat => "굴절 2타 · 처음 빛났던 선으로",
+        StoryBossPattern.Refraction when Ai.HasSecondBeat => "수정 십자 → 회전 · 저스트 회피로 2타 차단",
+        StoryBossPattern.Refraction => "수정 십자 · 빛줄기 사이로",
+        StoryBossPattern.BloodSeal => "핏빛 각인 · 발밑의 원 밖으로",
+        StoryBossPattern.FrostRing when Ai.HasSecondBeat => "서리 고리 → 폭발 · 저스트 회피로 2타 차단",
+        StoryBossPattern.FrostRing => "서리 고리 · 안쪽 안전",
+        StoryBossPattern.Nova when Ai.SecondBeat => "빙결 폭발 · 원 밖으로",
         StoryBossPattern.Summon => "사념체 소환",
         StoryBossPattern.Wall => "결계 탄막 · 다섯 갈래 사이로",
         StoryBossPattern.Nova => "충격파 · 원 밖으로",

@@ -189,6 +189,7 @@ func pause_and_chat() -> void:
 	await tap(KEY_ENTER)
 	var entry := root.gui_get_focus_owner() as LineEdit
 	if not entry or not fits(entry): return stop("Chat input did not receive focus")
+	if entry.get_global_rect().intersects(hud.get_node("BottomCenter").get_global_rect()): return stop("Chat obscures skills")
 	var before := swings
 	send_key(KEY_W, true)
 	send_key(KEY_J, true)
@@ -207,6 +208,23 @@ func pause_and_chat() -> void:
 func menus() -> void:
 	var before := swings
 	var origin := hero.position
+	await click_button(hud, "목표")
+	if not "펼치기" in hud.get_node("Objectives/Fold").text: return stop("Cannot minimize objective")
+	await click_button(hud, "목표")
+	await click_button(hud, "메뉴")
+	if not paused: return stop("Adventure menu did not pause")
+	await capture("actions")
+	var first := root.gui_get_focus_owner()
+	for down in [true, false]:
+		var pad := InputEventJoypadButton.new()
+		pad.button_index = JOY_BUTTON_DPAD_RIGHT
+		pad.pressed = down
+		root.push_input(pad, true)
+		await process_frame
+	if not first or first == root.gui_get_focus_owner(): return stop("D-pad did not move menu focus")
+	await tap(KEY_ESCAPE)
+	if paused: return stop("Escape did not close adventure menu")
+	await click_button(hud, "메뉴")
 	await click_button(hud, "가방")
 	heading("가방")
 	var sprite := hero.get_node("Sprite2D") as Sprite2D
@@ -239,6 +257,10 @@ func menus() -> void:
 		return stop("Menu clicks leaked to combat")
 	await tap(KEY_O)
 	heading("상점")
+	await click_button(overlay, "숲의 수호자 반지")
+	var panel := overlay.find_child("Inspection", true, false) as Control
+	if not fits(panel) or not panel.find_children("*", "Label", true, false).any(func(l): return l.text == "숲의 수호자 반지"):
+		return stop("Equipment comparison failed")
 	await capture("shop")
 	await tap(KEY_B)
 	heading("가방")
@@ -251,7 +273,30 @@ func menus() -> void:
 		await capture(page[2])
 		await tap(KEY_ESCAPE)
 		if paused: return stop("Could not dismiss " + page[2])
-	print("DESKTOP_MENUS mouse and O B L M K U passed")
+	await tap(KEY_K)
+	await click_button(overlay, "마법사")
+	if root.gui_get_focus_owner().name != "Apply": return stop("Class comparison did not focus the action")
+	await tap(KEY_ESCAPE)
+	if not paused or root.gui_get_focus_owner().name == "Apply": return stop("Esc skipped class list")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_P)
+	await click_button(overlay, "파티 · 동료")
+	await capture("party")
+	await tap(KEY_ESCAPE)
+	if paused: return stop("Party menu did not close")
+	var journal := overlay.get_node("MemoryJournalOverlay")
+	await tap(KEY_N)
+	if not journal.visible or not paused: return stop("N did not open the journal")
+	await capture("journal-empty")
+	await click_button(journal, "메아리 꽃 찾기")
+	if paused or not current_scene.get_node("Entities/StoryWorld").get("Marker").visible:
+		return stop("Flower guide failed to resume the walk")
+	await tap(KEY_N)
+	await click_button(journal, "꽃 안내 해제")
+	await tap(KEY_N)
+	await tap(KEY_ESCAPE)
+	if paused or journal.visible: return stop("Escape did not close the journal")
+	print("DESKTOP_MENUS mouse and O B L M K U N passed")
 
 func mouse_combat() -> void:
 	var before := swings

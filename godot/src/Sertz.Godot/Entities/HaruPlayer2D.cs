@@ -34,6 +34,7 @@ public partial class HaruPlayer2D : CharacterBody2D
     [Signal] public delegate void ImpactRequestedEventHandler(int hitstopMs, double cameraTrauma, double flashAlpha);
     [Signal] public delegate void PlayerDefeatedEventHandler();
     [Signal] public delegate void HitLandedEventHandler(int damage, bool isCritical);
+    public event Action<HaruSkillId>? NoSkillTarget;
 
     [Export] public float BaseMoveSpeed { get; set; } = 245f;
     [Export] public float DashSpeed { get; set; } = 690f;
@@ -419,7 +420,12 @@ public partial class HaruPlayer2D : CharacterBody2D
         var targets = GetOverlappingTargets(reach);
         var profile = GameState.Instance?.BuildProfile;
 
-        if (targets.Count == 0) return;
+        if (targets.Count == 0)
+        {
+            if (Swordsmanship.GetCooldownMs(skillId) == 0 && Swordsmanship.SwordAura >= Swordsmanship.AuraCost(skillId))
+                NoSkillTarget?.Invoke(skillId);
+            return;
+        }
 
         var stats = GameState.Instance?.GetEffectiveCombatStats();
         var rolls = new SkillTarget[targets.Count];
@@ -785,6 +791,7 @@ public partial class HaruPlayer2D : CharacterBody2D
     {
         _nameplate = new Label
         {
+            Name = "PlayerNameplate",
             Position = new Vector2(-120, -102),
             Size = new Vector2(240, 36),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -813,6 +820,11 @@ public partial class HaruPlayer2D : CharacterBody2D
         AddChild(_speechBubble);
 
         RefreshNameplate();
+    }
+
+    public void SetNameplateVisible(bool visible)
+    {
+        if (_nameplate is not null && _nameplate.Visible != visible) _nameplate.Visible = visible;
     }
 
     public void RefreshNameplate()

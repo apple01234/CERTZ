@@ -9,6 +9,7 @@ public partial class TitleScreenController : Control
 {
     public override void _Ready()
     {
+        if (OathUi.Touch) GetTree().QuitOnGoBack = false;
         var menu = GetNode<PanelContainer>("Menu");
         var options = menu.GetNode<VBoxContainer>("Options");
         var start = options.GetNode<Button>("StartButton");
@@ -58,16 +59,29 @@ public partial class TitleScreenController : Control
             ShowNotice("이야기 자료를 열 수 없습니다. 설치 파일을 확인하세요.");
         }
 
-        Style(start, !hasSave);
-        Style(resume, true);
-        Style(arena, false);
-        Style(settings, false, 17);
-        Style(quit, false, 17);
+        menu.AddThemeStyleboxOverride("panel", OathUi.Frame(18));
+        menu.CustomMinimumSize = new Vector2(OathUi.Touch ? 474 : 428, 0);
+        OathUi.Button(start, !hasSave, hasSave ? 21 : 26);
+        OathUi.Button(resume, true, 25);
+        OathUi.Button(arena, false, 20);
+        OathUi.Button(settings);
+        OathUi.Button(quit);
+        foreach (var (btn, icon) in new[] { (start, "weapon"), (resume, "book"), (arena, "armor") })
+        {
+            btn.Icon = ItemArt.Icon(icon);
+            btn.IconAlignment = HorizontalAlignment.Left;
+            btn.ExpandIcon = true;
+            btn.AddThemeConstantOverride("icon_max_width", 36);
+            btn.AddThemeConstantOverride("h_separation", 10);
+        }
+        OathUi.Text(records, OathUi.Touch ? 20 : 17, OathUi.Gold);
+        OathUi.Button(confirm.GetCancelButton(), true);
+        OathUi.Button(confirm.GetOkButton());
         confirm.Confirmed += StartCampaign;
         start.Pressed += () =>
         {
             if (!hasSave && manager.State != SaveState.Damaged) { StartCampaign(); return; }
-            confirm.PopupCentered(new Vector2I(440, 154));
+            confirm.PopupCentered(OathUi.Touch ? new Vector2I(596, 220) : new Vector2I(478, 180));
             confirm.GetCancelButton().GrabFocus();
         };
         resume.Pressed += () =>
@@ -84,7 +98,7 @@ public partial class TitleScreenController : Control
         if (!platform.ShowKeyboardHints) settings.Text = "설정";
         quit.Visible = platform.ShowQuitButton;
         foreach (var btn in new[] { start, resume, arena, settings, quit })
-            btn.CustomMinimumSize = new Vector2(btn.CustomMinimumSize.X, Math.Max(btn.CustomMinimumSize.Y, platform.MinTouchButtonHeight));
+            btn.CustomMinimumSize = new Vector2(btn.CustomMinimumSize.X, OathUi.Touch ? 68 : btn == (hasSave ? resume : start) ? 68 : 50);
         quit.Pressed += () => GetTree().Quit();
         settings.Pressed += desktop.Open;
 
@@ -94,24 +108,17 @@ public partial class TitleScreenController : Control
         Resized += LayoutPoster;
         LayoutPoster();
         (start.Disabled ? arena : hasSave ? resume : start).GrabFocus();
-        Callable.From(menu.ResetSize).CallDeferred();
+        menu.MinimumSizeChanged += LayoutPoster;
+        Callable.From(LayoutPoster).CallDeferred();
         AudioManager.Instance?.PlayBgm("res://assets/audio/bgm_ut_title.ogg", -8f, 0.2f);
     }
 
-    private static void Style(Button button, bool primary, int size = 20)
+    public override void _Notification(int what)
     {
-        PixelBox Skin(string fill, string edge)
-        {
-            var box = new PixelBox { BgColor = new Color(fill), BorderColor = new Color(edge) };
-            box.Border = 2;
-            return box;
-        }
-        button.AddThemeStyleboxOverride("normal", primary ? Skin("6142a0", "efcdff") : Skin("252442", "686990"));
-        button.AddThemeStyleboxOverride("hover", primary ? Skin("7755af", "ffda86") : Skin("443959", "ccaa91"));
-        button.AddThemeStyleboxOverride("pressed", Skin("432474", "ffcc88"));
-        button.AddThemeStyleboxOverride("focus", Skin("ffffff08", "ffe5a4"));
-        button.AddThemeColorOverride("font_color", new Color("fff1d6"));
-        button.AddThemeFontSizeOverride("font_size", primary ? 23 : size);
+        if (what != NotificationWMGoBackRequest || !IsNodeReady() || !OathUi.Touch) return;
+        if (GetNode<ConfirmationDialog>("Overwrite") is { Visible: true } confirm) confirm.Hide();
+        else if (GetNode<DesktopMenu>("DesktopMenu") is { Visible: true } menu) menu.Close();
+        else if (_looks.Visible) { _looks.Hide(); _outfits.Text = "외형 변경"; }
     }
 
     private void StartCampaign()
