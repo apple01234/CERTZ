@@ -62,6 +62,13 @@ public partial class TelegraphRing2D : Node2D
         var dangerFill = new Color(0.95f, 0.24f, 0.28f, alphaBase * (0.20f + 0.44f * _progress));
         var dangerEdge = new Color(1.0f, 0.58f, 0.36f, alphaBase);
         var dangerCore = new Color(1.0f, 0.85f, 0.62f, alphaBase * 0.85f);
+        // Keep the fixed damage boundary legible on bright snow and sand as well as dark stone.
+        var ink = new Color("39192f", alphaBase);
+        void OutlineRing(float radius)
+        {
+            PixelDraw.Ring(this, Vector2.Zero, radius, 8, ink);
+            PixelDraw.Ring(this, Vector2.Zero, radius, 3, dangerEdge);
+        }
 
         switch (_shape)
         {
@@ -69,7 +76,7 @@ public partial class TelegraphRing2D : Node2D
             case TelegraphShape.GroundSeal:
                 PixelDraw.Disc(this, Vector2.Zero, _radius, new Color(dangerFill, alphaBase * 0.13f));
                 PixelDraw.Disc(this, Vector2.Zero, _radius * _progress, dangerFill);
-                PixelDraw.Ring(this, Vector2.Zero, _radius, 3, dangerEdge);
+                OutlineRing(_radius);
                 PixelDraw.Ring(this, Vector2.Zero, _radius * _progress, 3, dangerCore);
                 if (_shape == TelegraphShape.GroundSeal)
                     for (int i = 0; i < 4; i++)
@@ -82,8 +89,8 @@ public partial class TelegraphRing2D : Node2D
             case TelegraphShape.Annulus:
                 float inner = AttackZone.RingSafeRadius;
                 PixelDraw.Ring(this, Vector2.Zero, (_radius + inner) / 2, _radius - inner, dangerFill);
-                PixelDraw.Ring(this, Vector2.Zero, inner, 3, dangerEdge);
-                PixelDraw.Ring(this, Vector2.Zero, _radius, 3, dangerEdge);
+                OutlineRing(inner);
+                OutlineRing(_radius);
                 PixelDraw.Ring(this, Vector2.Zero, Mathf.Lerp(_radius, inner, _progress), 3, dangerCore);
                 break;
 
@@ -107,7 +114,8 @@ public partial class TelegraphRing2D : Node2D
                 for (int i = -_fanHalf; i <= _fanHalf; i++)
                 {
                     Vector2 ray = _direction.Rotated(i * AttackZone.ProjectileSpacing) * fanLength;
-                    PixelDraw.Line(this, Vector2.Zero, ray, 1.5f, dangerCore);
+                    PixelDraw.Line(this, Vector2.Zero, ray, 7, ink);
+                    PixelDraw.Line(this, Vector2.Zero, ray, 3, dangerCore);
                     PixelDraw.Line(this, Vector2.Zero, ray * _progress, 3, dangerEdge);
                 }
                 break;
@@ -119,6 +127,7 @@ public partial class TelegraphRing2D : Node2D
             Vector2 side = axis.Orthogonal() * _radius;
             Vector2[] poly = [side, end + side, end - side, -side];
             PixelDraw.Fill(this, poly, dangerFill);
+            for (int i = 0; i < 4; i++) PixelDraw.Line(this, poly[i], poly[(i + 1) % 4], 7, ink);
             for (int i = 0; i < 4; i++) PixelDraw.Line(this, poly[i], poly[(i + 1) % 4], 3, dangerEdge);
             PixelDraw.Line(this, Vector2.Zero, end * _progress, 3, dangerCore);
         }

@@ -5,10 +5,8 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
+import { verifySheets } from "./story-sheets.mjs";
 import assert from "node:assert/strict";
-import { countryside } from "./lilac-paths.mjs";
-import { stoneRoom } from "./stone-rooms.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const source = join(root, "public/assets/");
@@ -89,13 +87,7 @@ function copyAsset(relPath) {
   }
 }
 
-// Verify original CC0 sheets
-for (const [file, digest] of [
-  ["Overworld.png", "2172a3629161c3c4a8c319efa5584f77d2ec28d6bf498b1d04e3e548e7717697"],
-  ["objects.png", "fe55d5fda9f5d2a6d1052e51e9c64657e09b2f8b8486dbc708b53091c8422a44"],
-]) {
-  assert.equal(createHash("sha256").update(readFileSync(join(target, file))).digest("hex"), digest);
-}
+verifySheets(target);
 
 // Copy all cast sprites used across the 116 stages
 const neededSprites = new Set([
@@ -139,8 +131,17 @@ function themeFor(stage) {
   return ["castle", "ruin", "machine", "astral", "wood", "earth"].includes(stage.terrain) ? "stone" : "meadow";
 }
 
+// 160px bands, one per local craft in Trailwork.png. Keep the original sanctuary
+// type independent of the artwork so repainting an arena doesn't move save stars.
+function trailBand(stage) {
+  if (stage.isVillage) return undefined;
+  const chapter = {snorika:0, dlcprisma:2, dlcreverse:3, dlcstargate:4, dlcneocity:6};
+  const boss = {scarlet_blood:7, scarlet_dark:5, scarlet_seal:12, desknis:5};
+  const terrain = {snow:0, sand:1, machine:2, astral:4, castle:8, ruin:9, wood:10, earth:11};
+  return boss[stage.bossKey] ?? chapter[stage.chapterKey] ?? terrain[stage.terrain];
+}
+
 function buildOpenMask(stage) {
-  const seed = hashStr(stage.id);
   let cols, rows, width, height;
   if (stage.isVillage) {
     cols = 10; rows = 8; width = 1500; height = 860;
@@ -164,18 +165,26 @@ function buildOpenMask(stage) {
     }
   };
 
-  const entry = mid * cols + 1;
-  const exit = mid * cols + (cols - 2);
+  let entry = mid * cols + 1;
+  let exit = mid * cols + (cols - 2);
+  let flower;
   let focus = mid * cols + center;
 
   if (stage.isBoss) {
-    // Undertale Judgment Hall / Last Corridor approach into a solemn sanctum
-    rect(1, mid - 1, cols - 2, mid + 1);
-    rect(Math.max(4, center - 2), 1, Math.min(cols - 3, center + 3), rows - 2);
-    // Symmetrical alcove pillars along the western approach
-    if (cols >= 12) {
-      open[1 * cols + 3] = false;
-      open[(rows - 2) * cols + 3] = false;
+    // Leave the entire duelling square clear. Only the approach, flanks and exits vary.
+    rect(4, 1, 9, 6);
+    rect(1, 2, 10, 4);
+    switch (stage.bossKey) {
+      case 'jade': case 'scarlet_seal': // crossing galleries
+        rect(2, 1, 3, 5); rect(9, 1, 10, 5); exit = cols + 7; break;
+      case 'snorikaking': case 'littlestar': // broad terrace for the two ring attacks
+        rect(2, 2, 10, 5); rect(3, 1, 9, 6); exit = 6 * cols + 8; break;
+      case 'rasion': case 'scarlet_blood': case 'fabian': // long charge lane
+        rect(1, 2, 10, 5); rect(1, 1, 2, 6); break;
+      case 'harold': case 'reversecore': // staggered docks
+        rect(1, 4, 5, 6); rect(8, 1, 10, 3); entry = 5 * cols + 1; exit = 2 * cols + 10; break;
+      case 'desknis': case 'scarlet_dark': // split west wing
+        rect(1, 1, 3, 6); open[3 * cols + 3] = false; entry = 2 * cols + 1; exit = 6 * cols + 6; break;
     }
     focus = mid * cols + Math.min(cols - 3, center + 1);
   } else if (stage.isVillage) {
@@ -184,52 +193,46 @@ function buildOpenMask(stage) {
     rect(2, 2, cols - 3, rows - 3);
     rect(3, 1, cols - 4, rows - 2);
     focus = mid * cols + center;
+  } else if (['lilacworld4x3','lilacworld9x2','lilacworld15x2','dlcneocity10'].includes(stage.id)) {
+    // Short promenades for assembly, remembrance and the final farewell.
+    rect(1, mid-1, cols-2, mid+1);
+    rect(3, 1, cols-4, rows-2);
   } else {
-    const variant = seed % 5;
-    if (variant === 0) {
-      // Forked road around a central scenic island
-      rect(1, mid - 1, 4, mid + 1);
-      rect(cols - 5, mid - 1, cols - 2, mid + 1);
-      rect(3, 1, cols - 4, 2);
-      rect(3, rows - 3, cols - 4, rows - 2);
-      rect(3, 1, 4, rows - 2);
-      rect(cols - 5, 1, cols - 4, rows - 2);
-      focus = 2 * cols + center;
-    } else if (variant === 1) {
-      // S-bend valley with a wide southern clearing
-      rect(1, mid - 1, 5, mid + 1);
-      rect(4, mid, cols - 4, rows - 2);
-      rect(cols - 5, 2, cols - 2, rows - 2);
-      rect(2, 1, 6, mid);
-      focus = (rows - 3) * cols + center;
-    } else if (variant === 2) {
-      // Twin chambers connected by north & south passages
-      rect(1, 2, Math.max(4, center - 1), rows - 3);
-      rect(Math.min(cols - 5, center + 1), 2, cols - 2, rows - 3);
-      rect(2, 1, cols - 3, 2);
-      rect(2, rows - 3, cols - 3, rows - 2);
-      focus = (mid - 1) * cols + Math.max(3, center - 2);
-    } else if (variant === 3) {
-      // Undertale Ruins-style pillared promenade with quiet north/south memory alcoves
-      rect(1, mid - 1, cols - 2, mid + 1);
-      rect(3, 1, cols - 4, rows - 2);
-      for (let px = 4; px <= cols - 5; px += 3) {
-        if (px !== center) {
-          open[(mid - 2) * cols + px] = false;
-          open[(mid + 2) * cols + px] = false;
-        }
-      }
-      focus = mid * cols + center;
-    } else {
-      // Quiet Waterfall-style bridge corridor opening into an overlook clearing
-      rect(1, mid - 1, cols - 2, mid + 1);
-      rect(3, 1, cols - 4, rows - 2);
-      open[1 * cols + 3] = false;
-      open[1 * cols + (cols - 4)] = false;
-      open[(rows - 2) * cols + 3] = false;
-      open[(rows - 2) * cols + (cols - 4)] = false;
-      focus = mid * cols + center;
+    // Each trail has a signposted route via the quest and a separate flower spur or loop.
+    const chapter = stage.chapterNumber || ['dlcstargate','dlcprisma','dlcreverse','dlcneocity','snorika'].indexOf(stage.chapterKey) + 16;
+    const shape = stage.id === 'lilacworld10x3' ? 5 : (chapter * 5 + stage.subIndex) % 6;
+    const flip = (chapter + Math.floor(stage.subIndex / 2)) % 2;
+    const end = rows - 2, r = cols - 2, c = center, m = mid;
+    const row = y => flip ? end + 1 - y : y;
+    const cell = (x, y) => row(y) * cols + x;
+    const lane = (x, y, x2, y2) => rect(x, row(flip ? y2 : y), x2, row(flip ? y : y2));
+    switch (shape) {
+      case 0: // horseshoe: the inside bridge skips the high garden
+        lane(1, 2, 4, end); lane(3, 1, r-2, 2); lane(4, m+1, r, end);
+        lane(r-4, 1, r-2, end);
+        entry=cell(1,end-1); focus=cell(c,m+1); exit=cell(r-2,2); flower=cell(c,1); break;
+      case 1: // twin banks, with a short crossing and an outer quay
+        lane(1, 1, c-2, 3); lane(3, 2, 4, end); lane(3, end-1, r-2, end);
+        lane(c-3, 2, r, 3); lane(r-4, 1, r, end-1);
+        entry=cell(1,2); focus=cell(r-3,3); exit=cell(r,end-1); flower=cell(c,end); break;
+      case 2: // switchback with a lookout behind the first turn
+        lane(1, m, 5, end); lane(4, 1, 5, end-1); lane(5, 1, r-2, 2);
+        lane(r-4, 2, r, end); lane(c, end-1, r-3, end);
+        entry=cell(1,end-1); focus=cell(c,2); exit=cell(r-2,end); flower=cell(c,end); break;
+      case 3: // stepped ascent, hollow summit
+        lane(1, end-2, c, end); lane(c-2, 2, c+1, end-1); lane(2, 1, c, 2);
+        lane(c, 1, r, 3); lane(r-2, 3, r, end-1);
+        entry=cell(1,end-1); focus=cell(c,m); exit=cell(r-1,1); flower=cell(3,1); break;
+      case 4: // diagonal through the central court; optional exit-side orchard
+        lane(1, 1, 4, m+1); lane(3, m-1, r-2, m+1); lane(c-1, m, r, end);
+        lane(r-3, 1, r-1, m); lane(c, 1, r-1, 2);
+        entry=cell(1,2); focus=cell(c,m+1); exit=cell(r,end-1); flower=cell(c+1,1); break;
+      case 5: // two islands and three crossings; the middle one rejoins before the gate
+        lane(1, 2, 3, end-1); lane(2, 1, r-2, 2); lane(2, end-1, r, end);
+        lane(c-1, 2, c, end); lane(r-3, 1, r, end);
+        entry=cell(1,m); focus=cell(c,end-1); exit=cell(r-2,1); flower=cell(3,end); break;
     }
+    assert(open[flower] && open[exit-1] && open[entry+1], stage.id + ' invalid landing');
   }
 
   // Ensure entry, focus, exit are strictly open
@@ -253,7 +256,11 @@ function buildOpenMask(stage) {
   for (let i = 0; i < open.length; i++) if (open[i] && !reachable.has(i)) open[i] = false;
   assert(open[entry] && open[focus] && open[exit], stage.id + " disconnected S/F/E");
 
-  return { width, height, cols, rows, entry, focus, exit, open };
+  if (flower != null) {
+    const steps = (a,b) => bfsPath(cols, rows, open, a,b).length - 1;
+    assert(steps(entry,flower) + steps(flower,exit) > steps(entry,exit), stage.id + ' flower needs a detour');
+  }
+  return { width, height, cols, rows, entry, focus, exit, open, flower };
 }
 
 function bfsPath(cols, rows, open, start, end) {
@@ -287,7 +294,7 @@ function pathTile(road, x, y) {
   return [col, 29 + row];
 }
 
-function buildProceduralTiles(stage, room, theme) {
+function buildProceduralTiles(stage, room, theme, band) {
   const w = room.cols * 4, h = room.rows * 4;
   const cells = () => Array(w * h).fill(-1);
   const result = { Border: cells(), Ground: cells(), Detail: cells(), Props: [] };
@@ -310,6 +317,38 @@ function buildProceduralTiles(stage, room, theme) {
     return (v ^ (v >>> 16)) >>> 0;
   };
 
+  const p1 = bfsPath(room.cols, room.rows, room.open, room.entry, room.focus);
+  const p2 = bfsPath(room.cols, room.rows, room.open, room.focus, room.exit);
+  const spine = [...p1, ...p2.slice(1)];
+  if (band != null) {
+    const path = new Set(spine);
+    const fx = room.focus % room.cols * 4 + 2, fy = Math.floor(room.focus / room.cols) * 4 + 2;
+    const id = (x,y) => (band * 10 + y) * 24 + x;
+    for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
+      const i = y*w+x;
+      if (!open(x,y)) {
+        result.Border[i] = id(8+x%4, y%4);
+        // Props face down a ledge, never into a walkway behind them.
+        const wild = [0,2,4,5,9].includes(band);
+        if (x%6 === 2 && open(x,y+1) && !open(x,y-2)) {
+          prop('beacon', x+.5, y+.85, 1.6 + scatter(x,y)%3 * .25);
+        } else if (wild && x%4 === 0 && y%3 === 2 && scatter(x,y)%3 !== 0 &&
+                   !open(x-1,y) && !open(x+1,y) && !open(x,y-1) && !open(x,y-2) && !open(x,y-3)) {
+          prop('beacon',x+.5,y+.85,1.3 + scatter(x,y)%6 * .23);
+        }
+        continue;
+      }
+      const road = !stage.isBoss && path.has(Math.floor(y/4)*room.cols + Math.floor(x/4));
+      result.Ground[i] = id((road ? 4 : 0)+x%4, y%4);
+      const edge = (!open(x,y-1)?1:0) | (!open(x+1,y)?2:0) | (!open(x,y+1)?4:0) | (!open(x-1,y)?8:0);
+      if (edge) result.Detail[i] = id(edge%4,4+Math.floor(edge/4));
+      if (stage.isBoss && x>=fx-5 && x<fx+5 && y>=fy-5 && y<fy+5) {
+        assert(!edge, stage.id+' obstructed arena');
+        result.Detail[i] = id(12+x-fx+5,y-fy+5);
+      }
+    }
+    return result;
+  }
   if (theme === "stone") {
     const inside = (x, y) => open(x, y);
     const side = (x, y) => !inside(x - 1, y) ? -1 : !inside(x + 1, y) ? 1 : 0;
@@ -324,14 +363,8 @@ function buildProceduralTiles(stage, room, theme) {
           const south = !inside(x, y + 1);
           const limestone = [23 + edge, south ? 2 : 1];
           const pavers = [13 + (x % 2), 15 + (y % 2)];
-          if (stage.isBoss) {
-            const dx = Math.abs(x - fx), dy = Math.abs(y - fy);
-            const ring = Math.max(dx, dy, dx + dy - 4.5);
-            tile("Ground", x, y, ...(ring === 8.5 || (dy < 1 && dx > 8.5) ? limestone : (edge || north || south) ? [12, 13 + (x % 2)] : pavers));
-          } else {
-            const accent = Math.abs(x - fx) <= 3 && Math.abs(y - fy) <= 2;
-            tile("Ground", x, y, ...(accent ? limestone : (edge || north || south) ? [14, 11 + ((x + y) % 2)] : pavers));
-          }
+          const accent = Math.abs(x - fx) <= 3 && Math.abs(y - fy) <= 2;
+          tile("Ground", x, y, ...(accent ? limestone : (edge || north || south) ? [14, 11 + ((x + y) % 2)] : pavers));
           if (scatter(x, y) % 41 === 0) tile("Detail", x, y, 11 + (x % 2), 22 + (y % 2));
         } else {
           let face = null;
@@ -358,7 +391,7 @@ function buildProceduralTiles(stage, room, theme) {
           const s = scatter(x, y) % 5;
           if (s === 0) prop("torch", x + 0.5, y + 0.75, 1);
           else if (s === 1) prop("banner", x + 0.5, y + 0.8, 1.6);
-          else if (s === 2) prop(stage.isBoss ? "statue" : "crate", x + 0.5, y + 0.9, stage.isBoss ? 1.9 : 1.5);
+          else if (s === 2) prop("crate", x + 0.5, y + 0.9, 1.5);
           else if (s === 3) prop("barrel", x + 0.5, y + 0.9, 1.3);
           else prop("rocks", x + 0.5, y + 0.9, 2.0);
         }
@@ -368,9 +401,6 @@ function buildProceduralTiles(stage, room, theme) {
   }
 
   // Outdoor (meadow/forest/snow/sand/village)
-  const p1 = bfsPath(room.cols, room.rows, room.open, room.entry, room.focus);
-  const p2 = bfsPath(room.cols, room.rows, room.open, room.focus, room.exit);
-  const spine = [...p1, ...p2.slice(1)];
   const road = new Set();
   for (let i = 1; i < spine.length; i++) {
     const ax = (spine[i - 1] % room.cols) * 4 + 2, ay = Math.floor(spine[i - 1] / room.cols) * 4 + 2;
@@ -467,7 +497,8 @@ for (const stage of worldData.stages) {
   }
   const room = buildOpenMask(stage);
   const theme = themeFor(stage);
-  const result = buildProceduralTiles(stage, room, theme);
+  const band = trailBand(stage);
+  const result = buildProceduralTiles(stage, room, theme, band);
   const npcs = buildNpcsFor(stage);
 
   // Strict invariants
@@ -485,11 +516,10 @@ for (const stage of worldData.stages) {
     assert.equal(id >= 0, room.open[coarse], stage.id + " floor mismatch");
   }
 
-  const desc = stage.isVillage
-    ? `${stage.name}을 둘러보고 동쪽 출구로`
-    : stage.isBoss
-      ? `${stage.name} 결전을 마치고 다음 구역으로`
-      : `${stage.name}을 지나 동쪽 출구로`;
+  const gateY = Math.floor(room.exit / room.cols);
+  const direction = gateY === 1 ? '북쪽' : gateY === room.rows-2 ? '남쪽' :
+    gateY < Math.floor(room.entry/room.cols) ? '북동쪽' : gateY > Math.floor(room.entry/room.cols) ? '남동쪽' : '동쪽';
+  const desc = stage.id === 'dlcneocity10' ? '동쪽 차원문에서 여정 마무리' : `${direction} 차원문으로 이동`;
 
   const data = {
     Width: room.width,
@@ -499,6 +529,8 @@ for (const stage of worldData.stages) {
     Entry: room.entry,
     Focus: room.focus,
     Exit: room.exit,
+    ...(room.flower != null && { Flower: room.flower }),
+    ...(band != null && { Trail: band }),
     Open: room.open,
     Description: desc,
     Background: stage.bgColor || "#292638",

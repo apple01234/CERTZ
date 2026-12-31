@@ -10,7 +10,8 @@ import "../../tests/ts-resolve-hook.mjs";
 const { STAGES, STAGE_THEME } = await import("../../src/game/stages.ts");
 const { authoredRoomLayout } = await import("../../src/game/authoredLayouts.ts");
 const { nextStepToward } = await import("../../src/game/navigation.ts");
-import { createHash } from "node:crypto";
+import { verifySheets } from "./story-sheets.mjs";
+import { createHash } from 'node:crypto';
 import { countryside } from "./lilac-paths.mjs";
 import { stoneRoom } from "./stone-rooms.mjs";
 const source = fileURLToPath(new URL("../../public/assets/", import.meta.url));
@@ -254,18 +255,18 @@ function fallbackVillageRoom(key, stage) {
   };
 }
 
-// Original CC0 sheets from ArMM1998's gfx_3.zip. No download at build time.
-for (const [file,digest] of [
-  ["Overworld.png","2172a3629161c3c4a8c319efa5584f77d2ec28d6bf498b1d04e3e548e7717697"],
-  ["objects.png","fe55d5fda9f5d2a6d1052e51e9c64657e09b2f8b8486dbc708b53091c8422a44"],
-]) assert.equal(createHash("sha256").update(readFileSync(join(target,file))).digest("hex"),digest);
-for (const file of ["fx_ground_shadow.png","glow.png","cv_torch.png"]) copy(file);
+verifySheets(target);
+// These are now Godot-native pixel art, not copies of the web effects.
+const effects = createHash('sha256');
+for (const file of ['fx_ground_shadow.png', 'glow.png', ...Array.from({length:8}, (_, i) => `portal${i}.webp`)])
+  effects.update(readFileSync(join(target, file)));
+assert.equal(effects.digest('hex'), '38102314fb31ba3a21f6abb3d4111b64dccc1f2b70618c1cfc8e32d3a013c930');
+copy('cv_torch.png');
 for (const effect of ["sword-slash", "double-slash", "hit-spark", "crit-hit"]) copy("fx/" + effect + ".png");
 copy("campaign/pixelfx-LICENSE.txt");
 for (const frame of ["idle0","idle1","run0","run1","run2","run3","atk0"]) copy("lil_rat_" + frame + ".png");
 for (const actor of ["lilac", "register", "riel", "storyteller", "union_guide"]) copy("cutscene-cast/" + actor + ".png");
 for (const icon of ["item_wpn_greatsword", "quest_mark"]) copy(icon + ".webp");
-for (let i = 0; i < 8; i++) copy("portal" + i + ".webp");
 for (const [key, description, rows] of rooms) {
   const stage = STAGES[key];
   const meta = roomMeta[key];

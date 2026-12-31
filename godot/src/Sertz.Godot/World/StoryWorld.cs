@@ -20,7 +20,8 @@ public partial class StoryWorld : Node2D
         int VillageNpcIndex, string Anchor, float OffsetX, float OffsetY);
     private sealed record Room(int Width, int Height, int Cols, int Rows, int Entry, int Focus, int Exit,
         bool[] Open, string Description, string Background, string? Theme, string? AmbientLight,
-        bool WaterAnim, NpcSpec[]? Npcs, int[] Ground, int[] Border, int[] Detail, Prop[] Props);
+        bool WaterAnim, NpcSpec[]? Npcs, int[] Ground, int[] Border, int[] Detail, Prop[] Props,
+        int? Trail, int? Flower);
 
     public sealed record StoryNpc(string Id, string Name, string Kind, string QuestId, int VillageNpcIndex, Vector2 Position);
 
@@ -95,7 +96,8 @@ public partial class StoryWorld : Node2D
         _npcs.Clear();
 
         var light = new Color(string.IsNullOrEmpty(data.AmbientLight) ? "fff9ee" : data.AmbientLight);
-        var stone = string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
+        var stone = data.Trail.HasValue || string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
+        if (data.Trail.HasValue) light = Colors.White;
         // Android GLES can lose all three lit receivers together. Keep the atlas and tint,
         // but let native canvas tiles draw independently of the light buffers on mobile.
         bool plainTiles = VirtualTouchControls.MobileRendering;
@@ -104,7 +106,7 @@ public partial class StoryWorld : Node2D
 
         var atlas = new TileSetAtlasSource
         {
-            Texture = GD.Load<Texture2D>(Art + "Overworld.png"), TextureRegionSize = new(16, 16)
+            Texture = GD.Load<Texture2D>(Art + (data.Trail.HasValue ? "Trailwork.png" : "Overworld.png")), TextureRegionSize = new(16, 16)
         };
         int columns = atlas.Texture.GetWidth() / 16;
         var tiles = new TileSet { TileSize = new(16, 16) };
@@ -170,7 +172,7 @@ public partial class StoryWorld : Node2D
         var solids = new StaticBody2D { Name = "Walls", CollisionLayer = 1, CollisionMask = 0 };
         AddChild(solids);
         BuildPaths(data, solids);
-        foreach (var prop in data.Props) Place(prop, light);
+        foreach (var prop in data.Props) Place(prop, light, data.Trail);
         Vector2 Center(int cell) => new Vector2(cell % data.Cols + .5f, cell / data.Cols + .5f) * _cell;
         Entrance = Center(data.Entry);
         Start = SafePoint(Entrance + Vector2.Right * 115);
@@ -222,14 +224,14 @@ public partial class StoryWorld : Node2D
         }
         SaveStarPos = null;
         MemoryFlowerPos = null;
-        PlaceStoryLandmarks(id, data);
+        PlaceStoryLandmarks(id, data, data.Flower is int cell ? Center(cell) : null);
 
         Marker = Icon("quest_mark", 30);
         Marker.ZIndex = 5;
         Marker.Hide();
     }
 
-    private void PlaceStoryLandmarks(string id, Room data)
+    private void PlaceStoryLandmarks(string id, Room data, Vector2? trailFlower)
     {
         bool isSanctuary = id.EndsWith("v", StringComparison.Ordinal) || id == "village"
             || id.EndsWith("x1", StringComparison.Ordinal) || id.EndsWith("x4", StringComparison.Ordinal)
@@ -245,7 +247,7 @@ public partial class StoryWorld : Node2D
             }
         }
 
-        var flowerPos = FlowerSpot(id);
+        var flowerPos = trailFlower ?? FlowerSpot(id);
         bool farFromStar = SaveStarPos is null || flowerPos.DistanceTo(SaveStarPos.Value) > 84;
         if (farFromStar && flowerPos.DistanceTo(Entrance) > 76 && flowerPos.DistanceTo(Exit) > 76 && flowerPos.DistanceTo(Focus) > 68)
         {
@@ -343,7 +345,7 @@ public partial class StoryWorld : Node2D
         ["banner"] = new(80, 432, 16, 32), ["rocks"] = new(144, 181, 32, 26)
     };
 
-    private void Place(Prop prop, Color tint)
+    private void Place(Prop prop, Color tint, int? trail)
     {
         var point = new Vector2(prop.X, prop.Y);
         if (prop.Key == "torch")
@@ -391,11 +393,12 @@ public partial class StoryWorld : Node2D
         }
         else
         {
-            var region = Regions[prop.Key];
+            bool beacon = prop.Key == "beacon" && trail.HasValue;
+            var region = beacon ? new Rect2(352, trail.GetValueOrDefault() * 160, 32, 48) : Regions[prop.Key];
             texSize = region.Size;
             sprite = new Sprite2D
             {
-                Texture = GD.Load<Texture2D>(Art + (prop.Key == "oak" ? "objects.png" : "Overworld.png")),
+                Texture = GD.Load<Texture2D>(Art + (beacon ? "Trailwork.png" : prop.Key == "oak" ? "objects.png" : "Overworld.png")),
                 TextureFilter = TextureFilterEnum.Nearest,
                 RegionEnabled = true, RegionRect = region, SelfModulate = tint,
                 Offset = Vector2.Up * region.Size.Y / 2, Position = point, Scale = Vector2.One * prop.Width / region.Size.X
