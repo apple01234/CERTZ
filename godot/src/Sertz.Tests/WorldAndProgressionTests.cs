@@ -484,8 +484,16 @@ public sealed class WorldAndProgressionTests
     }
 
     [Theory]
-    [InlineData("scarlet_seal", StoryBossPattern.Ring, 210)]
-    [InlineData("reversecore", StoryBossPattern.Nova, 165)]
+    [InlineData("harold", StoryBossPattern.TidalRush, 156)]
+    [InlineData("rasion", StoryBossPattern.Charge, 48)]
+    [InlineData("feron", StoryBossPattern.ShadowLunge, 42)]
+    [InlineData("scarlet_blood", StoryBossPattern.Crosscut, 40)]
+    [InlineData("scarlet_dark", StoryBossPattern.Corruption, 185)]
+    [InlineData("scarlet_seal", StoryBossPattern.GuardRing, 210)]
+    [InlineData("desknis", StoryBossPattern.Nova, 165)]
+    [InlineData("littlestar", StoryBossPattern.RoseCore, 60)]
+    [InlineData("reversecore", StoryBossPattern.TargetCross, 32)]
+    [InlineData("fabian", StoryBossPattern.SparringJab, 32)]
     [InlineData("snorikaking", StoryBossPattern.ProjectileBarrage, 115)]
     [InlineData("jade", StoryBossPattern.Refraction, 32)]
     [InlineData("dio", StoryBossPattern.Charge, 48)]
@@ -509,7 +517,11 @@ public sealed class WorldAndProgressionTests
 
     [Theory]
     [InlineData("dio", StoryBossAi.ChargeLength)]
-    [InlineData("reversecore", 165)]
+    [InlineData("reversecore", 320)]
+    [InlineData("scarlet_blood", 320)]
+    [InlineData("desknis", 165)]
+    [InlineData("littlestar", 210)]
+    [InlineData("harold", StoryBossAi.ChargeLength)]
     [InlineData("scarlet_seal", 210)]
     [InlineData("jade", StoryBossAi.BeamLength)]
     public void BossClosesDistanceAndStrikesOnceOnTheAdvertisedBeat(string key, double reach)
@@ -536,6 +548,13 @@ public sealed class WorldAndProgressionTests
     [Theory]
     [InlineData("jade", StoryBossPattern.Refraction, StoryBossPattern.Refraction)]
     [InlineData("snorikaking", StoryBossPattern.FrostRing, StoryBossPattern.Nova)]
+    [InlineData("feron", StoryBossPattern.ShadowLunge, StoryBossPattern.TwinBlades)]
+    [InlineData("scarlet_dark", StoryBossPattern.Corruption, StoryBossPattern.OuterRing)]
+    [InlineData("littlestar", StoryBossPattern.RoseCore, StoryBossPattern.RoseCore)]
+    [InlineData("desknis", StoryBossPattern.Nova, StoryBossPattern.TargetCross)]
+    [InlineData("reversecore", StoryBossPattern.TargetCross, StoryBossPattern.BloodSeal)]
+    [InlineData("fabian", StoryBossPattern.SparringJab, StoryBossPattern.Nova)]
+    [InlineData("rasion", StoryBossPattern.Charge, StoryBossPattern.Nova)]
     public void PhaseTwoFollowup_WarnsSeparatelyAndCanBeBrokenByPerfectDodge(
         string key, StoryBossPattern first, StoryBossPattern second)
     {
@@ -550,7 +569,7 @@ public sealed class WorldAndProgressionTests
             Assert.True(ai.HasSecondBeat);
             Assert.True(Tick(ai.PatternDuration).TriggerAttackHitbox);
             if (dodge) ai.OnPlayerPerfectDodged();
-            var warning = ai.Tick(.26, .5, -60, 170, false);
+            var warning = ai.Tick(.37, .5, -60, 170, false);
             if (dodge)
             {
                 Assert.Equal(StoryBossState.Recover, warning.State);
@@ -566,10 +585,76 @@ public sealed class WorldAndProgressionTests
                 Assert.Equal(Math.Sqrt(.5), ai.LockedDirX, 6);
                 Assert.Equal(Math.Sqrt(.5), ai.LockedDirY, 6);
             }
-            Assert.False(Tick(.8).TriggerAttackHitbox);
-            Assert.True(Tick(.26).TriggerAttackHitbox);
+            else if (key == "littlestar")
+            {
+                Assert.Equal(Math.Sqrt(.75), ai.LockedDirX, 6);
+                Assert.Equal(.5, ai.LockedDirY, 6);
+            }
+            else Assert.Equal((1.0, 0.0), (ai.LockedDirX, ai.LockedDirY));
+            Assert.InRange(ai.PatternDuration, .75, 1.05);
+            Assert.False(Tick(ai.PatternDuration - .025).TriggerAttackHitbox);
+            Assert.True(Tick(.03).TriggerAttackHitbox);
             Assert.Equal(StoryBossState.Recover, Tick(.26).State);
         }
+    }
+
+    [Fact]
+    public void GuardAttacksOnlyAddASecondBeatForDirectHitsDuringTheTell()
+    {
+        var def = LoadWorldCatalog().FindBoss("scarlet_seal")!;
+        foreach (string input in new[] { "wait", "strike", "break", "stun", "phase" })
+        {
+            var ai = new StoryBossAi(def);
+            StoryBossDecision Tick(double dt) => ai.Tick(dt, 1, 110, 0, false);
+            ai.OnStruck();
+            Assert.Equal(StoryBossPattern.GuardRing, Tick(.01).Pattern);
+            Assert.False(ai.HasSecondBeat);
+            if (input != "wait") ai.OnStruck();
+            if (input is "stun" or "phase")
+            {
+                Assert.False(ai.Tick(.2, input == "phase" ? .45 : 1, 110, 0, input == "stun").TriggerAttackHitbox);
+                Assert.False(ai.HasSecondBeat);
+                continue;
+            }
+            Assert.True(Tick(ai.PatternDuration).TriggerAttackHitbox);
+            ai.OnStruck();
+            if (input == "break") ai.OnPlayerPerfectDodged();
+            var next = Tick(.26);
+            if (input == "strike")
+            {
+                Assert.Equal(StoryBossPattern.Nova, next.Pattern);
+                Assert.Equal(StoryBossState.Telegraph, next.State);
+                Assert.False(Tick(.95).TriggerAttackHitbox);
+                Assert.True(Tick(.11).TriggerAttackHitbox);
+            }
+            else
+            {
+                Assert.Equal(StoryBossState.Recover, next.State);
+                Assert.False(ai.HasSecondBeat);
+                Assert.Equal(input == "break" ? 2.25 : 1.55, ai.PatternDuration, 6);
+            }
+        }
+    }
+
+    [Fact]
+    public void OneSideStepCannotSolveEveryOpening()
+    {
+        bool Tide(int x, int y) => AttackZone.Contains(TelegraphShape.TidalWedge, x, y, 156, 270);
+        Assert.True(Tide(154, 65) && Tide(270, -156));
+        Assert.False(Tide(64, 65) || Tide(154, 139) || Tide(271, 0) || Tide(-5, 0));
+        bool Sides(int x, int y) => AttackZone.Contains(TelegraphShape.TwinLanes, x, y, 36, 270);
+        Assert.True(Sides(154, 65) && Sides(154, -65));
+        Assert.False(Sides(154, 0) || Sides(154, 117) || Sides(271, -80));
+        Assert.True(AttackZone.Contains(TelegraphShape.Crosscut, 0, 65, 40, 230));
+        Assert.False(AttackZone.Contains(TelegraphShape.Crosscut, 65, 0, 40, 230));
+        Assert.False(AttackZone.Contains(TelegraphShape.Crosscut, 0, 231, 40, 230));
+        for (int i = 0; i < 12; i++)
+        {
+            var (sin, cos) = Math.SinCos(i * Math.PI / 6);
+            Assert.Equal(i % 2 == 0, AttackZone.Contains(TelegraphShape.Petals, 150 * cos, 150 * sin, 60, 150));
+        }
+        Assert.False(AttackZone.Contains(TelegraphShape.Petals, 89, 0, 60, 150));
+        Assert.False(AttackZone.Contains(TelegraphShape.Petals, 211, 0, 60, 150));
     }
 
     [Fact]

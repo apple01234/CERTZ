@@ -14,7 +14,13 @@ public sealed class CanonNameAuditTests
         var texts = new List<string>();
         texts.AddRange(CanonLore.AllScriptTexts());
         texts.AddRange(RelicCatalog.All.SelectMany(r => new[] { r.Name, r.RuleSummary, r.TradeoffSummary }));
-        texts.AddRange(HaruSwordsmanship.Skills.Values.SelectMany(s => new[] { s.Name, s.RoleTag }));
+        foreach (var family in Sertz.Core.Progression.CharacterProgression.BaseFamilies)
+        {
+            var style = FamilyStyle.For(family);
+            texts.AddRange([style.Hint, style.Route]);
+            foreach (var skill in Enum.GetValues<HaruSkillId>().Select(style.Skill))
+                texts.AddRange([skill.Name, skill.Label, skill.RoleTag]);
+        }
         texts.AddRange(EnemyAiMachine.Specs.Values.SelectMany(e => new[] { e.DisplayName, e.RoleLabel }));
         texts.AddRange(BossDioAi.Patterns.Values.Select(p => p.Name));
 

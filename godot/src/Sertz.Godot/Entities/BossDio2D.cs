@@ -14,7 +14,8 @@ namespace Sertz.Godot.Entities;
 /// </summary>
 public partial class BossDio2D : CharacterBody2D, IDamageableActor
 {
-    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen);
+    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase,
+        string patternName, bool counterOpen, int remainingMs, int durationMs, bool contact);
     [Signal] public delegate void Phase2EnteredEventHandler();
     [Signal] public delegate void BossDefeatedEventHandler();
 
@@ -26,6 +27,8 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private Projectile2D.Volley? _volley;
+    private bool VolleyInFlight => _volley is { Resolved: false };
     private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
@@ -50,7 +53,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             GetNode<CollisionShape2D>("CollisionShape2D").Shape = new CircleShape2D { Radius = 30 };
         _telegraph = GetNode<TelegraphRing2D>("TelegraphRing2D");
         _stateChart = BossStateChartBridge.Attach(this);
-        EmitBossStats("");
+        EmitBossStats();
     }
 
     public override void _PhysicsProcess(double delta)
@@ -73,10 +76,11 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         if (player is null || player.CurrentHp <= 0) return;
 
         Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
-        var tick = Ai.Tick(deltaMs, CurrentHp, MaxHp, toPlayer.X, toPlayer.Y);
+        var tick = Ai.Tick(deltaMs, CurrentHp, MaxHp, toPlayer.X, toPlayer.Y, VolleyInFlight);
 
         if (tick.EnteredPhase2ThisTick)
         {
+            if (_volley != null) _volley.Resolved = true;
             AudioManager.Instance?.PlaySfx("res://assets/audio/sfx_roar.ogg", -1f);
             if (GetParent() is Node p2Parent)
             {
@@ -102,6 +106,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
             lockDir,
             tick.IsCounterWindowOpen, (float)(tick.ActivePattern?.RangePx ?? 0), fanHalf: 2
         );
+        if (tick.State == DioActionState.Telegraph) _telegraph.MarkContact(this, player, Ai.StateTimerMs);
 
         if (tick.ExecutedAttack && tick.ActivePattern is not null && CombatPath.Clear(this, player.GlobalPosition))
         {
@@ -120,7 +125,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         _cast.TickEnemy(delta, toPlayer, tick.State == DioActionState.Reposition, pose, lockDir,
             tick.State == DioActionState.Telegraph, tick.TelegraphProgress01, tick.ExecutedAttack, _flashTimer > 0);
         UpdateVisuals((float)delta);
-        EmitBossStats(tick.ActivePattern?.Name ?? "");
+        EmitBossStats();
     }
 
     public void ApplyCombatHit(
@@ -155,7 +160,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         {
             CombatSlashTrail2D.SpawnShockwave(counterParent, GlobalPosition, new Color(0.95f, 0.80f, 0.36f, 0.90f), 26f, 3.0f, 0.28f);
         }
-        EmitBossStats(Ai.ActivePattern?.Name ?? "반격 기회!");
+        EmitBossStats();
     }
 
     private void ExecuteBossPattern(HaruPlayer2D player, DioPatternSpec pattern, Vector2 lockDir)
@@ -165,7 +170,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
 
         if (pattern.Id == DioPatternId.ThoughtWave)
         {
-            Projectile2D.FireFan(this, lockDir, 2, 320, dmg, new Color(0.85f, 0.22f, 0.45f), (float)pattern.RangePx);
+            _volley = Projectile2D.FireFan(this, lockDir, 2, 320, dmg, new Color(0.85f, 0.22f, 0.45f), (float)pattern.RangePx);
             return;
         }
 
@@ -179,7 +184,7 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
     private void ApplyRawDamage(int amount)
     {
         CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
-        EmitBossStats(Ai.ActivePattern?.Name ?? "");
+        EmitBossStats();
         if (CurrentHp <= 0)
         {
             _stateChart?.NotifyDefeated();
@@ -215,16 +220,19 @@ public partial class BossDio2D : CharacterBody2D, IDamageableActor
         _ => "Chase",
     };
 
-    private void EmitBossStats(string patternName)
+    private void EmitBossStats()
     {
+        var tell = Ai.State == DioActionState.Telegraph ? Ai.ActivePattern : null;
         EmitSignal(
             SignalName.BossStatsChanged,
             "디오 — 다크니스 크리스탈의 계약자",
             CurrentHp,
             MaxHp,
             (int)Ai.Phase,
-            Ai.State == DioActionState.Telegraph ? patternName : "",
-            Ai.State == DioActionState.CounterWindow
+            tell?.Warning ?? (VolleyInFlight ? "탄막 접근 · 닿기 직전에 회피" : ""),
+            IsInCounterWindow, Ai.StateTimerMs,
+            IsInCounterWindow ? Ai.CounterDurationMs : tell?.TelegraphMs ?? 0,
+            tell?.Shape != TelegraphShape.ProjectileFan
         );
     }
 }

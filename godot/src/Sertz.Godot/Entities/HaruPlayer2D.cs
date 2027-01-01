@@ -337,10 +337,10 @@ public partial class HaruPlayer2D : CharacterBody2D
         if (swing || Input.IsActionPressed("attack")) Combat.QueueInput(CombatActionType.Attack);
         if (_mouseDodge || Input.IsActionJustPressed("dash")) Combat.QueueInput(CombatActionType.Dash);
         _mouseAttack = _mouseDodge = false;
-        if (Input.IsActionJustPressed("skill_1")) Combat.QueueInput(CombatActionType.Skill1);
-        if (Input.IsActionJustPressed("skill_2")) Combat.QueueInput(CombatActionType.Skill2);
-        if (Input.IsActionJustPressed("skill_3")) Combat.QueueInput(CombatActionType.Skill3);
-        if (Input.IsActionJustPressed("skill_4")) Combat.QueueInput(CombatActionType.Skill4);
+        if (Input.IsActionJustPressed("skill_1")) QueueSkill(CombatActionType.Skill1);
+        if (Input.IsActionJustPressed("skill_2")) QueueSkill(CombatActionType.Skill2);
+        if (Input.IsActionJustPressed("skill_3")) QueueSkill(CombatActionType.Skill3);
+        if (Input.IsActionJustPressed("skill_4")) QueueSkill(CombatActionType.Skill4);
 
         if (Input.IsActionJustPressed("awaken") && Swordsmanship.TryAwakenBerserker())
         {
@@ -406,18 +406,22 @@ public partial class HaruPlayer2D : CharacterBody2D
         EmitImpact(spec.HitstopMs, spec.CameraTrauma, 0.20, spec.KnockbackForce);
     }
 
+    private static HaruSkillId SkillId(CombatActionType action) => action switch
+    {
+        CombatActionType.Skill1 => HaruSkillId.CrimsonSlash,
+        CombatActionType.Skill2 => HaruSkillId.StarlightBrand,
+        CombatActionType.Skill3 => HaruSkillId.ResonanceDetonate,
+        _ => HaruSkillId.Issen,
+    };
+
+    private void QueueSkill(CombatActionType action) =>
+        Combat.QueueInput(action, Swordsmanship.GetCooldownMs(SkillId(action)));
+
     private void ExecuteSkill(CombatActionType action)
     {
-        var skillId = action switch
-        {
-            CombatActionType.Skill1 => HaruSkillId.CrimsonSlash,
-            CombatActionType.Skill2 => HaruSkillId.StarlightBrand,
-            CombatActionType.Skill3 => HaruSkillId.ResonanceDetonate,
-            _ => HaruSkillId.Issen,
-        };
-
-        float reach = Swordsmanship.Style.Reach(skillId);
-        var targets = GetOverlappingTargets(reach);
+        var skillId = SkillId(action);
+        var spec = Swordsmanship.Style.Skill(skillId);
+        var targets = SkillTargets(spec);
         var profile = GameState.Instance?.BuildProfile;
 
         if (targets.Count == 0)
@@ -444,10 +448,13 @@ public partial class HaruPlayer2D : CharacterBody2D
             profile?.SynergyPowerMultiplier ?? 1, profile?.PreserveOneBleedOnDetonate ?? false,
             profile?.ExtraChainTargets ?? 0, stats?.SkillMultiplier ?? 1, stats?.CooldownMultiplier ?? 1);
         if (!hits[0].Succeeded) return;
+        Vector2 origin = GlobalPosition, aim = targets[0].ActorPosition;
+        if ((spec.Aim != SkillAim.Around || spec.Step != 0) && !origin.IsEqualApprox(aim))
+            Facing = origin.DirectionTo(aim);
         _cast.Strike(skillId is HaruSkillId.CrimsonSlash or HaruSkillId.Issen ? CastPose.Skill1 : CastPose.Skill2, Facing);
         Combat.StartSkillRecovery();
 
-        if (skillId == HaruSkillId.Issen) MoveAndCollide(Facing * 120f);
+        if (spec.Step != 0) MoveAndCollide(Facing * spec.Step);
         string cue = skillId switch
         {
             HaruSkillId.CrimsonSlash => "skl_sword3",
@@ -456,7 +463,11 @@ public partial class HaruPlayer2D : CharacterBody2D
             _ => "skl_iainuki1"
         };
         AudioManager.Instance?.PlaySfx($"res://assets/audio/{cue}.ogg", -3f);
-        if (skillId == HaruSkillId.CrimsonSlash)
+        if (Swordsmanship.LinkNotice is { } notice)
+            World.FloatingPopup2D.Spawn(GetParent(), GlobalPosition + Vector2.Up * 65, notice, new Color("86ebff"));
+        if (spec.Aim != SkillAim.Around || Swordsmanship.Style.Family == "pirate")
+            World.SkillTrace2D.ShowCast(GetParent(), origin, aim, Swordsmanship.Style.Family, spec);
+        else if (skillId == HaruSkillId.CrimsonSlash)
             StrikeEffect("sword-slash", GlobalPosition + Facing * 49 + Vector2.Up * 20, 136, 104, 24, 140, .18, false);
         else if (skillId == HaruSkillId.Issen)
             StrikeEffect("double-slash", GlobalPosition + Facing * 56 + Vector2.Up * 22, 164, 108, 25, 175, .28);
@@ -498,6 +509,37 @@ public partial class HaruPlayer2D : CharacterBody2D
             EmitImpact(best.HitstopMs, best.CameraTrauma, 0.32, 260);
         }
         else EmitImpact(45, 0.28, 0.20, 220);
+    }
+
+    private List<IDamageableActor> SkillTargets(HaruSkillSpec spec)
+    {
+        // Choose the same anchor for the effect, movement and hit check on both input layouts.
+        // Reach limits the center, not the far edge of a splash.
+        bool splash = spec.Aim == SkillAim.Burst;
+        var targets = GetOverlappingTargets(spec.Reach + (splash ? HaruSkillSpec.BurstRadius : 0));
+        if (targets.Count == 0 || spec is { Aim: SkillAim.Around, Step: 0 }) return targets;
+        bool followMark = Swordsmanship.Style.Family == "ranger" && spec.Id != HaruSkillId.StarlightBrand;
+        var anchor = targets.Where(t => !splash || GlobalPosition.DistanceTo(t.ActorPosition) <= spec.Reach)
+            .OrderByDescending(t => followMark && t.CurrentStatuses.Any(s => s.Key == StatusKey.Mark))
+            .ThenBy(t => GlobalPosition.DistanceSquaredTo(t.ActorPosition)).FirstOrDefault();
+        if (anchor == null) return [];
+        if (spec.Aim == SkillAim.Single) return [anchor];
+
+        targets.Remove(anchor);
+        if (splash)
+            targets.RemoveAll(t => t.ActorPosition.DistanceTo(anchor.ActorPosition) > HaruSkillSpec.BurstRadius ||
+                !CombatPath.Clear((Node2D)anchor, t.ActorPosition));
+        if (spec.Aim == SkillAim.Pierce)
+        {
+            var axis = GlobalPosition.DirectionTo(anchor.ActorPosition);
+            targets.RemoveAll(t =>
+            {
+                var offset = t.ActorPosition - GlobalPosition;
+                return axis.Dot(offset) < 0 || Math.Abs(axis.Cross(offset)) > 36;
+            });
+        }
+        targets.Insert(0, anchor);
+        return targets;
     }
 
     private Dictionary<IDamageableActor, int> ChainHits(List<IDamageableActor> direct, SkillCastOutcome[] hits)

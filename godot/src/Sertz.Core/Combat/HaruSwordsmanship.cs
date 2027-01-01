@@ -19,9 +19,12 @@ public enum HaruSkillId
     Issen,              // 4: 일섬 — 검기·공명 연계 고속 발도, 낙인/출혈 시 확정 치명타
 }
 
+public enum SkillAim { Around, Single, Pierce, Burst }
+
 public sealed record HaruSkillSpec(
     HaruSkillId Id,
     string Name,
+    string Label,
     string RoleTag,
     double BaseMultiplier,
     double SwordAuraCost,
@@ -31,8 +34,14 @@ public sealed record HaruSkillSpec(
     StatusKey? InflictedStatus,
     int InflictedStacks,
     bool ForcesSynergyDetonation,
-    bool GuaranteedCritOnMarkedOrBleeding
-);
+    bool GuaranteedCritOnMarkedOrBleeding,
+    float Reach = 145,
+    SkillAim Aim = SkillAim.Around,
+    float Step = 0
+)
+{
+    public const float BurstRadius = 96;
+}
 
 public sealed record SkillCastOutcome(
     bool Succeeded,
@@ -51,26 +60,6 @@ public readonly record struct SkillTarget(
     double DamageMultiplier = 1.0
 );
 
-public sealed record FamilyStyle(string Hint, int ExtraReach = 0, int FinisherAura = 0,
-    bool FrostSlash = false, bool DashShock = false, bool FinisherMark = false)
-{
-    public static FamilyStyle For(string family) => family switch
-    {
-        "ranger" => new("열상과 낙인의 사거리가 70 늘어납니다.", ExtraReach: 70),
-        "mage" => new("열상에 냉기가 더해져 기폭으로 과부하를 일으킵니다.", FrostSlash: true),
-        "thief" => new("회피로 스친 적을 감전시킵니다.", DashShock: true),
-        "pirate" => new("연격 막타로 검기를 24 더 얻습니다.", FinisherAura: 24),
-        _ => new("연격 막타에 낙인이 붙습니다. 기폭으로 연쇄를 노리세요.", FinisherMark: true)
-    };
-
-    public float Reach(HaruSkillId id) => id switch
-    {
-        HaruSkillId.Issen => 220,
-        HaruSkillId.CrimsonSlash or HaruSkillId.StarlightBrand => 145 + ExtraReach,
-        _ => 145
-    };
-}
-
 public sealed class HaruSwordsmanship
 {
     public const double MaxSwordAura = 100.0;
@@ -81,32 +70,33 @@ public sealed class HaruSwordsmanship
         new Dictionary<HaruSkillId, HaruSkillSpec>
         {
             [HaruSkillId.CrimsonSlash] = new(
-                HaruSkillId.CrimsonSlash, "열상 베기", "출혈",
+                HaruSkillId.CrimsonSlash, "열상 베기", "열상", "출혈 +2",
                 BaseMultiplier: 1.25, SwordAuraCost: 0, SwordAuraGain: 18, ResonanceGain: 10,
                 CooldownMs: 2200, InflictedStatus: StatusKey.Bleed, InflictedStacks: 2,
                 ForcesSynergyDetonation: false, GuaranteedCritOnMarkedOrBleeding: false
             ),
             [HaruSkillId.StarlightBrand] = new(
-                HaruSkillId.StarlightBrand, "별빛 낙인", "낙인",
+                HaruSkillId.StarlightBrand, "별빛 낙인", "낙인", "출혈 연계",
                 BaseMultiplier: 1.35, SwordAuraCost: 15, SwordAuraGain: 0, ResonanceGain: 16,
                 CooldownMs: 3200, InflictedStatus: StatusKey.Mark, InflictedStacks: 2,
                 ForcesSynergyDetonation: false, GuaranteedCritOnMarkedOrBleeding: false
             ),
             [HaruSkillId.ResonanceDetonate] = new(
-                HaruSkillId.ResonanceDetonate, "공명 기폭", "기폭",
+                HaruSkillId.ResonanceDetonate, "공명 기폭", "기폭", "반격 연계",
                 BaseMultiplier: 1.60, SwordAuraCost: 25, SwordAuraGain: 0, ResonanceGain: 12,
                 CooldownMs: 4500, InflictedStatus: StatusKey.Shock, InflictedStacks: 1,
                 ForcesSynergyDetonation: true, GuaranteedCritOnMarkedOrBleeding: false
             ),
             [HaruSkillId.Issen] = new(
-                HaruSkillId.Issen, "일섬", "일섬",
+                HaruSkillId.Issen, "일섬", "일섬", "출혈·낙인",
                 BaseMultiplier: 2.65, SwordAuraCost: 40, SwordAuraGain: 0, ResonanceGain: 0,
                 CooldownMs: 7000, InflictedStatus: StatusKey.Bleed, InflictedStacks: 1,
-                ForcesSynergyDetonation: true, GuaranteedCritOnMarkedOrBleeding: true
+                ForcesSynergyDetonation: true, GuaranteedCritOnMarkedOrBleeding: true, Reach: 220, Step: 120
             ),
         };
 
     public FamilyStyle Style { get; set; } = FamilyStyle.For("warrior");
+    public string? LinkNotice { get; private set; }
 
     public void RewardDodge(PerfectDodgeResult dodge, bool hasSword)
     {
@@ -173,7 +163,7 @@ public sealed class HaruSwordsmanship
     }
 
     public int AuraCost(HaruSkillId id) =>
-        (int)Math.Floor(Skills[id].SwordAuraCost * (IsBerserkerActive ? 0.75 : 1));
+        (int)Math.Floor(Style.Skill(id).SwordAuraCost * (IsBerserkerActive ? 0.75 : 1));
 
     public SkillCastOutcome TryCastSkill(
         HaruSkillId id, double attackerAtk, double baseCritChance, double critDamageMult,
@@ -193,8 +183,9 @@ public sealed class HaruSwordsmanship
         double synergyPowerMultiplier = 1, bool preserveOneBleed = false,
         int extraChainTargets = 0, double classSkillMultiplier = 1, double cooldownMultiplier = 1)
     {
+        LinkNotice = null;
         if (targets.Count == 0) return [];
-        var spec = Skills[id];
+        var spec = Style.Skill(id);
         int cost = AuraCost(id);
         string? failure = _cooldowns[id] > 0 ? "재사용 대기 중" : SwordAura < cost ? "검기 부족" : null;
         if (failure != null) return [new(false, failure, spec, null, null, targets[0].Statuses)];
@@ -203,18 +194,45 @@ public sealed class HaruSwordsmanship
         var hits = new SkillCastOutcome[targets.Count];
         double bestReaction = 0;
         bool brandOnBleed = false;
+        int refund = 0;
+        bool refreshFrost = false;
         for (int i = 0; i < targets.Count; i++)
         {
             var target = targets[i];
             var before = StatusEffects.Aggregate(target.Statuses);
             bool bleeding = before.ContainsKey(StatusKey.Bleed);
             brandOnBleed |= id == HaruSkillId.StarlightBrand && bleeding;
-            hits[i] = ResolveHit(spec, target, bleeding || before.ContainsKey(StatusKey.Mark),
+            bool marked = before.ContainsKey(StatusKey.Mark);
+            bool ambush = Style.DashShock && id == HaruSkillId.CrimsonSlash && before.ContainsKey(StatusKey.Shock);
+            if (ambush) target = target with { Statuses = StatusEffects.ApplyStatus(target.Statuses, StatusKey.Mark) };
+            hits[i] = ResolveHit(spec, target, bleeding || marked,
                 attackerAtk, baseCritChance, critDamageMult, relicAdditiveBonus, synergyPowerMultiplier,
                 preserveOneBleed, extraChainTargets, classSkillMultiplier);
             bestReaction = Math.Max(bestReaction, hits[i].Synergy?.ResonanceGain ?? 0);
+            var reaction = hits[i].Synergy?.Type;
+            // A setup and its payoff must belong to the same enemy; pay only once per cast.
+            refund = Math.Max(refund, (Style.Family, id) switch
+            {
+                ("warrior", HaruSkillId.ResonanceDetonate) when target.CounterWindow && reaction == SynergyReactionType.OathSupernova => 22,
+                ("ranger", HaruSkillId.CrimsonSlash) when marked => 20,
+                ("thief", HaruSkillId.CrimsonSlash) when ambush => 22,
+                ("pirate", HaruSkillId.Issen) when reaction == SynergyReactionType.BloodBurst => 25,
+                _ => 0
+            });
+            refreshFrost |= Style.FrostSlash && id == HaruSkillId.ResonanceDetonate && reaction == SynergyReactionType.Overload;
         }
         AddResources(spec.SwordAuraGain - cost, spec.ResonanceGain + bestReaction + (brandOnBleed ? 14 : 0));
+        if (refreshFrost)
+        {
+            _cooldowns[HaruSkillId.CrimsonSlash] = 0;
+            LinkNotice = "빙탄 준비";
+        }
+        if (refund > 0 && SwordAura < MaxSwordAura)
+        {
+            double before = SwordAura;
+            AddResources(refund, 0);
+            LinkNotice = $"검기 +{SwordAura - before:0}";
+        }
         return hits;
     }
 
@@ -234,6 +252,8 @@ public sealed class HaruSwordsmanship
 
         if (id == HaruSkillId.CrimsonSlash && Style.FrostSlash)
             updatedStatuses = StatusEffects.ApplyStatus(updatedStatuses, StatusKey.Chill, 1);
+        if (id == HaruSkillId.ResonanceDetonate && Style.Family == "pirate")
+            updatedStatuses = StatusEffects.ApplyStatus(updatedStatuses, StatusKey.Weaken, 2);
 
         double effectiveCritChance = Math.Clamp(baseCritChance + StatusEffects.CritChanceBonus(updatedStatuses), 0.0, 1.0);
         bool isCrit = (spec.GuaranteedCritOnMarkedOrBleeding && markedOrBleeding) || target.CritRoll < effectiveCritChance;

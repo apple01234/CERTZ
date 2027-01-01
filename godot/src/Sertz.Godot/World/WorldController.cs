@@ -1,5 +1,6 @@
 using Godot;
 using Sertz.Core.Ai;
+using Sertz.Core.Combat;
 using Sertz.Core.Narrative;
 using Sertz.Core.Relics;
 using Sertz.Core.Progression;
@@ -144,7 +145,7 @@ public partial class WorldController : Node2D
             }
         };
         _player.PerfectDodged += () => _hud.ShowSynergyBanner("저스트 회피!", GameState.Instance?.Progression.HasSword == true
-            ? "일섬 준비 · 검기 +40 · 공명 +20 · 반격 2.4초" : "검기 +25 · 공명 +20 · 반격 2.4초");
+            ? $"{FinisherName} 준비 · 검기 +40 · 공명 +20 · 강화 2.4초" : "검기 +25 · 공명 +20 · 강화 2.4초");
         _player.ImpactRequested += OnImpactRequested;
         _player.PlayerDefeated += OnPlayerDefeated;
         _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
@@ -198,6 +199,8 @@ public partial class WorldController : Node2D
             StartTrainingArenaMode();
         }
     }
+
+    private string FinisherName => _player.Swordsmanship.Style.Skill(HaruSkillId.Issen).Label;
 
     public override void _Notification(int what)
     {
@@ -620,7 +623,8 @@ public partial class WorldController : Node2D
         actor.BossPhaseChanged += phase =>
         {
             _camera.AddTrauma(0.55);
-            _hud.ShowSynergyBanner(boss.Name, $"{phase}단계 · 공격 패턴 전환!");
+            // Clear the banner before the next tell, especially over the upper petals.
+            _hud.ShowSynergyBanner(boss.Name, $"{phase}단계 · 공격 패턴 전환!", 1.2f);
         };
         actor.BossSummonRequested += pos => SpawnEnemy(EnemyArchetype.Thought, pos - _player.GlobalPosition, level, true);
         actor.BossDefeated += OnCanonicalBossDefeated;
@@ -1169,10 +1173,14 @@ public partial class WorldController : Node2D
             string hint = _player.DefeatedBy switch
             {
                 TelegraphShape.DashLine => "돌진이야. 길게 뻗은 선 옆으로 빠져나가자.",
+                TelegraphShape.TidalWedge => "해일은 멀어질수록 넓어져. 해롤드 쪽으로 파고들면서 옆으로 빠져 봐.",
+                TelegraphShape.TwinLanes => "첫 칼날을 피한 자리에 두 번째 검이 떨어져. 처음 빛났던 중앙으로 돌아가자.",
+                TelegraphShape.Crosscut => "발밑을 가로지르는 선이 보이면 앞이나 뒤로 피하자. 옆으로는 벗어나기 어려워.",
+                TelegraphShape.Petals => "꽃잎 사이로 들어가자. 꽃이 회전할 땐 처음 꽃잎이 피었던 자리로 옮겨 봐.",
                 TelegraphShape.AreaRing => "충격파가 닿았어. 빛이 테두리에 닿기 전에 원 밖으로 나가자.",
                 TelegraphShape.Annulus => "고리 한가운데는 안전해. 안쪽으로 파고들자.",
                 TelegraphShape.ProjectileFan => "탄막은 멀어질수록 벌어져. 한 걸음 물러나서 틈으로 피하자.",
-                TelegraphShape.CrossBeam => "빛줄기 사이로 비켜서자. 십자가 돌아가면 처음 빛났던 자리가 안전해.",
+                TelegraphShape.CrossBeam => "십자의 두 선을 모두 벗어나야 해. 대각선으로 빠진 뒤 다음 전조를 보자.",
                 TelegraphShape.GroundSeal => "발밑에 각인이 새겨진 순간, 그 자리를 벗어나. 원은 널 따라오지 않아.",
                 _ => "금빛 고리가 줄어드는 동안이 반격할 기회야."
             };

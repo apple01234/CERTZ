@@ -104,6 +104,7 @@ public sealed class ActionCombatController
 
     private CombatActionType _bufferedAction = CombatActionType.None;
     private int _bufferRemainingMs;
+    private int _skillWaitMs;
     private bool _perfectDodgeConsumedThisDash;
 
     public bool IsInvulnerable => InvulnTimerMs > 0;
@@ -111,15 +112,16 @@ public sealed class ActionCombatController
     public bool IsInHitstop => HitstopTimerMs > 0;
     public CombatActionType BufferedAction => _bufferRemainingMs > 0 ? _bufferedAction : CombatActionType.None;
 
-    public void QueueInput(CombatActionType action)
+    public void QueueInput(CombatActionType action, int skillCooldownMs = 0)
     {
-        if (action == CombatActionType.None) return;
+        if (action == CombatActionType.None || skillCooldownMs >= InputBufferWindowMs) return;
         // A held attack must not replace the player's dodge or queued skill.
         if (BufferedAction == CombatActionType.Dash && DashCooldownTimerMs < _bufferRemainingMs) return;
         if (action == CombatActionType.Attack && BufferedAction is >= CombatActionType.Skill1) return;
         if (action == CombatActionType.Dash && DashCooldownTimerMs >= InputBufferWindowMs) return;
         _bufferedAction = action;
         _bufferRemainingMs = InputBufferWindowMs;
+        _skillWaitMs = skillCooldownMs;
     }
 
     public CombatStepEvent Tick(int deltaMs, double attackSpeedMultiplier = 1.0)
@@ -129,6 +131,9 @@ public sealed class ActionCombatController
             return new CombatStepEvent(false, null, false, false, CombatActionType.None);
         }
 
+        // Skill timers, unlike the input window, also advance during hitstop.
+        bool becomesReady = _skillWaitMs > 0 && _skillWaitMs <= deltaMs;
+        _skillWaitMs = Math.Max(0, _skillWaitMs - deltaMs);
         // 히트스톱 중에도 입력 버퍼는 유지하되 만료시키지 않는다 (손맛 보장)
         if (HitstopTimerMs > 0)
         {
@@ -146,7 +151,8 @@ public sealed class ActionCombatController
 
         if (_bufferRemainingMs > 0)
         {
-            _bufferRemainingMs = Math.Max(0, _bufferRemainingMs - deltaMs);
+            // Preserve the first usable tick when cooldown and buffer end in the same frame.
+            _bufferRemainingMs = Math.Max(becomesReady ? 1 : 0, _bufferRemainingMs - deltaMs);
             if (_bufferRemainingMs == 0)
             {
                 _bufferedAction = CombatActionType.None;
@@ -191,7 +197,7 @@ public sealed class ActionCombatController
         }
 
         // 콤보 연결 및 Idle 상태 입력 소비
-        if (_bufferRemainingMs > 0 && CanConsumeOffenseAction())
+        if (_bufferRemainingMs > 0 && _skillWaitMs == 0 && CanConsumeOffenseAction())
         {
             var action = _bufferedAction;
             if (action == CombatActionType.Attack)

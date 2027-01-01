@@ -174,7 +174,7 @@ public partial class MemoryJournalOverlay : Control
         var controls = new Label
         {
             Text = VirtualTouchControls.Enabled
-                ? "열상으로 검기를 모으세요. 낙인 후 기폭을 쓰면 연쇄가 일어나고 일섬으로 마무리할 수 있어요."
+                ? "기술 위의 +는 얻는 검기, −는 쓰는 검기예요. 전직 메뉴에서 직업별 연계를 확인하세요."
                 : "WASD 이동 · J 공격 · Space 회피 · T 교감 · G 상호작용\nTab 미니맵 · M 지도 · K 전직 · B 가방 · C 물약 · H 마을",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };

@@ -42,13 +42,16 @@ public partial class CombatHudController : Control
     private Label _skill2Label = null!;
     private Label _skill3Label = null!;
     private Label _skill4Label = null!;
-    private readonly List<(TextureRect IconRect, PanelContainer Card, string ActionPath, Color Accent)> _skillSlots = [];
+    private readonly List<(TextureRect IconRect, PanelContainer Card, string ActionPath, TextureRect Art)> _skillSlots = [];
+    private FamilyStyle? _shownStyle;
     private VirtualTouchControls? _pad;
 
     private PanelContainer _bossPanel = null!;
     private Label _bossNameLabel = null!;
     private ProgressBar _bossHpBar = null!;
     private Label _bossPatternLabel = null!;
+    private Control _beat = null!;
+    private float _beatFill, _dodgeZone;
 
     private PanelContainer _synergyBanner = null!;
     private Label _synergyTitleLabel = null!;
@@ -259,6 +262,9 @@ public partial class CombatHudController : Control
         _bossHpBar.CustomMinimumSize = new Vector2(0, 12);
         _bossPatternLabel.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 23 : 21);
         _bossPatternLabel.AddThemeColorOverride("font_color", new Color("ffc4d0"));
+        _beat = new Control { Name = "Timing", CustomMinimumSize = new(0, 9), MouseFilter = MouseFilterEnum.Ignore };
+        _beat.Draw += DrawBossTiming;
+        _bossPatternLabel.GetParent().AddChild(_beat);
 
         // PC hotbar, with an input-device badge on each skill.
         var bottomCenter = GetNode<PanelContainer>("BottomCenter");
@@ -272,15 +278,15 @@ public partial class CombatHudController : Control
         var skillsRow = GetNode<HBoxContainer>("BottomCenter/Skills");
         skillsRow.AddThemeConstantOverride("separation", 8);
 
-        (Label Label, string Action, Color Accent, string ArtPath)[] defs =
+        (Label Label, string Action, Color Accent)[] defs =
         [
-            (_skill1Label, "skill_1", new Color("ff6b4a"), "res://assets/ui/phaser_skill_crimson.webp"),
-            (_skill2Label, "skill_2", new Color("5ad2ff"), "res://assets/ui/phaser_skill_starlight.webp"),
-            (_skill3Label, "skill_3", new Color("c77dff"), "res://assets/ui/phaser_skill_resonance.webp"),
-            (_skill4Label, "skill_4", new Color("ffd166"), "res://assets/ui/phaser_skill_issen.webp"),
+            (_skill1Label, "skill_1", new Color("ff6b4a")),
+            (_skill2Label, "skill_2", new Color("5ad2ff")),
+            (_skill3Label, "skill_3", new Color("c77dff")),
+            (_skill4Label, "skill_4", new Color("ffd166")),
         ];
 
-        foreach (var (lbl, action, accent, artPath) in defs)
+        foreach (var (lbl, action, accent) in defs)
         {
             skillsRow.RemoveChild(lbl);
             var card = new PanelContainer
@@ -307,8 +313,6 @@ public partial class CombatHudController : Control
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             artRect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            if (ResourceLoader.Exists(artPath))
-                artRect.Texture = ResourceLoader.Load<Texture2D>(artPath);
             artSlot.AddChild(artRect);
 
             var iconRect = new TextureRect
@@ -333,7 +337,7 @@ public partial class CombatHudController : Control
             hbox.AddChild(lbl);
 
             skillsRow.AddChild(card);
-            _skillSlots.Add((iconRect, card, action, accent));
+            _skillSlots.Add((iconRect, card, action, artRect));
         }
     }
 
@@ -579,7 +583,7 @@ public partial class CombatHudController : Control
             ? $"{actor}   ·   {(OathUi.Touch ? "" : "[V] ")}각성 가능" : $"{actor} [{clsName}] · {gold:N0}G";
     }
 
-    private readonly (int Tenths, int Cost, bool Ready, string Hint)?[] _skillDisplay = new (int, int, bool, string)?[4];
+    private readonly (int Tenths, int Cost, bool Ready, string Hint, string Title)?[] _skillDisplay = new (int, int, bool, string, string)?[4];
     private HaruSkillId _missedSkill;
     private double _missTimer;
     private int _dashTenths;
@@ -592,35 +596,47 @@ public partial class CombatHudController : Control
 
     public void UpdateSkillCooldowns(HaruSwordsmanship sword, int dashCooldownMs)
     {
+        if (_shownStyle != sword.Style)
+        {
+            _shownStyle = sword.Style;
+            _missTimer = 0;
+            for (int slot = 0; slot < _skillSlots.Count; slot++)
+            {
+                var art = ItemArt.Skill(_shownStyle.Family, slot);
+                _skillSlots[slot].Art.Texture = art;
+                _pad?.SetSkillArt(slot, art);
+            }
+        }
         int dash = (dashCooldownMs + 99) / 100;
         if (_pad is not null && _dashTenths != dash)
         {
             _dashTenths = dash;
             _pad.SetActionHint("dash", dash > 0 ? $"{dash / 10.0:0.0}초" : "", dash == 0);
         }
-        UpdateSlot(0, _skill1Label, HaruSkillId.CrimsonSlash, "열상", sword.Style.FrostSlash ? "출혈·냉기" : "출혈 +2");
-        UpdateSlot(1, _skill2Label, HaruSkillId.StarlightBrand, "낙인", "출혈 연계");
-        UpdateSlot(2, _skill3Label, HaruSkillId.ResonanceDetonate, "기폭", "감전 폭발");
-        UpdateSlot(3, _skill4Label, HaruSkillId.Issen, "일섬", "출혈·낙인");
+        UpdateSlot(0, _skill1Label, HaruSkillId.CrimsonSlash);
+        UpdateSlot(1, _skill2Label, HaruSkillId.StarlightBrand);
+        UpdateSlot(2, _skill3Label, HaruSkillId.ResonanceDetonate);
+        UpdateSlot(3, _skill4Label, HaruSkillId.Issen);
 
-        void UpdateSlot(int index, Label label, HaruSkillId id, string title, string effect)
+        void UpdateSlot(int index, Label label, HaruSkillId id)
         {
+            var skill = sword.Style.Skill(id);
             int tenths = (sword.GetCooldownMs(id) + 99) / 100;
             int cost = sword.AuraCost(id);
             bool ready = tenths == 0 && sword.SwordAura >= cost;
             bool missed = ready && _missTimer > 0 && _missedSkill == id;
-            string info = missed ? "대상 없음" : effect;
-            if (_skillDisplay[index] == (tenths, cost, ready, info)) return;
-            _skillDisplay[index] = (tenths, cost, ready, info);
-            string resource = cost == 0 ? "+18" : $"−{cost}";
+            string info = missed ? "대상 없음" : skill.RoleTag;
+            if (_skillDisplay[index] == (tenths, cost, ready, info, skill.Label)) return;
+            _skillDisplay[index] = (tenths, cost, ready, info, skill.Label);
+            string resource = cost == 0 ? $"+{skill.SwordAuraGain}" : $"−{cost}";
             string hint = tenths > 0 ? $"{tenths / 10.0:0.0}초" : ready ? info : "검기 부족";
             if (_pad is not null)
             {
                 _pad.SetActionHint(_skillSlots[index].ActionPath,
-                    tenths > 0 || missed ? hint : ready ? resource : $"{cost} 필요", ready && !missed);
+                    tenths > 0 || missed ? hint : ready ? resource : $"{cost} 필요", ready && !missed, skill.Label);
                 return;
             }
-            label.Text = $"{title} {resource}\n{hint}";
+            label.Text = $"{skill.Label} {resource}\n{hint}";
             _skillSlots[index].Card.Modulate = tenths > 0 ? new Color("9299af") :
                 ready ? Colors.White : new Color("ffb79a");
         }
@@ -658,11 +674,41 @@ public partial class CombatHudController : Control
         _portalButton.Text = $" {label}";
     }
 
-    private (string Name, int Hp, int MaxHp, int Phase, string Pattern, bool Counter)? _lastBoss;
+    private (string Name, int Hp, int MaxHp, int Phase, string Pattern, bool Counter, int Tenths)? _lastBoss;
 
-    public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen)
+    // Projectiles still have to travel: show launch progress, never promise a dodge at launch.
+    private void DrawBossTiming()
     {
-        var next = (bossName, hp, maxHp, phase, patternName, counterOpen);
+        if (_beatFill < 0 || _lastBoss is not { } boss) return;
+        float width = _beat.Size.X;
+        float cursor = Mathf.Round(width * _beatFill);
+        var gold = new Color("ffda75");
+        _beat.DrawRect(new Rect2(0, 2, width, 5), new Color("1b1027"));
+        _beat.DrawRect(new Rect2(0, 2, cursor, 5), boss.Counter ? gold : new Color("ff7a69"));
+        if (_dodgeZone > 0)
+        {
+            float zone = Mathf.Round(width * _dodgeZone);
+            var target = new Rect2(width - zone, 0, zone, 9);
+            if (cursor >= width - zone) _beat.DrawRect(target, gold);
+            else _beat.DrawRect(target, gold, false, 2);
+        }
+        _beat.DrawRect(new Rect2(Mathf.Clamp(cursor - 2, 0, width - 4), 0, 4, 9), new Color("fff5dc"));
+    }
+
+    public void UpdateBossStats(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen,
+        int remainingMs, int durationMs, bool contact)
+    {
+        int tenths = counterOpen ? (remainingMs + 99) / 100 : 0;
+        var next = (bossName, hp, maxHp, phase, patternName, counterOpen, tenths);
+        if (durationMs > 0 || _lastBoss != next)
+        {
+            float duration = Math.Max(1, durationMs);
+            float left = Math.Clamp(remainingMs / duration, 0, 1);
+            _beatFill = durationMs <= 0 ? -1 : counterOpen ? left : 1 - left;
+            _dodgeZone = !counterOpen && contact
+                ? Math.Min(1, World.TelegraphRing2D.DodgeWindowMs / duration) : 0;
+            _beat.QueueRedraw();
+        }
         if (_lastBoss == next) return;
         if (_lastBoss?.Counter != counterOpen)
             _bossPatternLabel.AddThemeColorOverride("font_color", new Color(counterOpen ? "ffda75" : "ffc4d0"));
@@ -675,9 +721,9 @@ public partial class CombatHudController : Control
         _bossNameLabel.Text = $"{bossName}  ·  {phase}단계  ·  {hp:N0}/{maxHp:N0}";
         _bossHpBar.MaxValue = maxHp;
         _bossHpBar.Value = hp;
-        _bossPatternLabel.Text = counterOpen
-            ? "◆ 반격 기회 · 지금 공격하세요"
-            : (string.IsNullOrEmpty(patternName) ? "다음 공격을 주시하세요" : $"!  {patternName}");
+        _bossPatternLabel.Text = counterOpen ? $"◆ 반격 기회 · {tenths / 10.0:0.0}초" :
+            durationMs > 0 ? $"!  {patternName}" :
+            patternName.Length > 0 ? patternName : "발밑 화살표가 금빛으로 좁혀질 때 회피";
     }
 
     public void HideBossBar()
@@ -703,12 +749,12 @@ public partial class CombatHudController : Control
         _synergyBanner.Visible = false;
     }
 
-    public void ShowSynergyBanner(string title, string subtitle)
+    public void ShowSynergyBanner(string title, string subtitle, float seconds = 2.4f)
     {
         _synergyTitleLabel.Text = title;
         _synergySubLabel.Text = subtitle;
         _synergyBanner.Visible = true;
-        _bannerTimer = 2.4f;
+        _bannerTimer = seconds;
     }
 
     private void OnSynergyTriggered(string displayName, string subtitle, int bonusDamage)

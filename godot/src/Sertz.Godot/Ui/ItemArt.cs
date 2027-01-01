@@ -5,6 +5,19 @@ namespace Sertz.Godot.Ui;
 /// <summary>Artwork from the project's existing pixel icon set. The same key is used in every menu.</summary>
 internal static class ItemArt
 {
+    private static readonly string[] WarriorArt = ["crimson", "starlight", "resonance", "issen"];
+
+    internal static Texture2D Skill(string family, int slot)
+    {
+        int row = family switch { "ranger" => 0, "mage" => 1, "thief" => 2, "pirate" => 3, _ => -1 };
+        if (row < 0) return GD.Load<Texture2D>($"res://assets/ui/phaser_skill_{WarriorArt[slot]}.webp");
+        return new AtlasTexture
+        {
+            Atlas = GD.Load<Texture2D>("res://assets/ui/family_skills.png"),
+            Region = new Rect2(slot * 24, row * 24, 24, 24),
+        };
+    }
+
     internal static Texture2D Icon(string key)
     {
         string path = key switch

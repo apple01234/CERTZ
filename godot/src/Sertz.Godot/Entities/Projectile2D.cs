@@ -15,18 +15,24 @@ public partial class Projectile2D : CharacterBody2D
 
     // One wind-up, one threat. A wall only blocks the ray that struck it. Distinct
     // casts (including simultaneous shots from two enemies) never share this latch.
-    private sealed class Volley(Node2D source)
+    internal sealed class Volley(Node2D source, int rays)
     {
         public Node2D Source { get; } = source;
         public bool Resolved { get; set; }
+
+        // A miss is final only once the last independent lane hits cover or runs out of range.
+        public void RetireRay()
+        {
+            if (--rays == 0) Resolved = true;
+        }
     }
 
     private Volley? _volley;
     private float _remainingRange = float.PositiveInfinity;
 
-    internal static void FireFan(Node2D source, Vector2 direction, int half, float speed, int damage, Color color, float range)
+    internal static Volley FireFan(Node2D source, Vector2 direction, int half, float speed, int damage, Color color, float range)
     {
-        var volley = new Volley(source);
+        var volley = new Volley(source, half * 2 + 1);
         for (int i = -half; i <= half; i++)
         {
             source.GetParent().AddChild(new Projectile2D
@@ -39,7 +45,10 @@ public partial class Projectile2D : CharacterBody2D
                 _remainingRange = range,
             });
         }
+        return volley;
     }
+
+    public override void _ExitTree() => _volley?.RetireRay();
 
     public override void _Ready()
     {

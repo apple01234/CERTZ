@@ -26,3 +26,9 @@ run SaveRoute SERTZ_SAVE_OK --fixed-fps 60 res://tests/SaveRoute.tscn
 run QuitRoute SERTZ_QUIT_OK --fixed-fps 60 res://tests/QuitRoute.tscn
 run StoryRoute 'Story route PASS' --fixed-fps 60 res://tests/StoryRoute.tscn
 run Campaign SERTZ_ROUTE_OK --scene res://scenes/TitleScreen.tscn --script "$root/tools/godot/play-smoke.gd" -- --campaign-route
+run KeyboardDuels 'SERTZ_DUELS_OK trials=54 touch=false' --fixed-fps 60 --script "$root/tools/godot/play-duels.gd"
+run TouchDuels 'SERTZ_DUELS_OK trials=54 touch=true' --fixed-fps 60 --script "$root/tools/godot/play-duels.gd" -- --simulate-mobile
+
+# Compare encounter, mode, HP loss, perfect dodges and counter damage. Input delivery can differ by a tick.
+outcomes() { awk '/^DUEL / { print $2, $3, $4, $5, $6 }' "$profiles/$1.log"; }
+diff -u <(outcomes KeyboardDuels) <(outcomes TouchDuels)

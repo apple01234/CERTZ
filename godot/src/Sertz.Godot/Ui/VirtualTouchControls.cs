@@ -38,20 +38,25 @@ public partial class VirtualTouchControls : Control
     private Vector2 _stickCurrent = new(135f, 585f);
     private const float StickMaxRadius = 82f;
     private Vector2 _bottomRight;
-    private readonly Texture2D[] _art = [ItemArt.Icon("weapon"), ItemArt.Icon("resonant_mirror_step"),
-        ..new[] { "crimson", "starlight", "resonance", "issen" }.Select(name => GD.Load<Texture2D>($"res://assets/ui/phaser_skill_{name}.webp")),
-        ItemArt.Icon("resonant_berserker_heart")];
+    private readonly Texture2D?[] _art = [ItemArt.Icon("weapon"), ItemArt.Icon("resonant_mirror_step"),
+        null, null, null, null, ItemArt.Icon("resonant_berserker_heart")];
     private const float StickDeadzone = 14f;
 
     private readonly Dictionary<int, string> _activeButtonTouches = new();
-    private readonly Dictionary<string, (string Hint, bool Ready)> _states = new();
+    private readonly Dictionary<string, (string Hint, bool Ready, string? Label)> _states = new();
+
+    public void SetSkillArt(int slot, Texture2D art)
+    {
+        _art[slot + 2] = art;
+        QueueRedraw();
+    }
 
     // The pad displays the same resource checks as the desktop hotbar. Don't
     // disable the touch target: a cooldown can end inside the input buffer.
-    public void SetActionHint(string action, string hint, bool ready)
+    public void SetActionHint(string action, string hint, bool ready, string? label = null)
     {
-        if (_states.TryGetValue(action, out var old) && old == (hint, ready)) return;
-        _states[action] = (hint, ready);
+        if (_states.TryGetValue(action, out var old) && old == (hint, ready, label)) return;
+        _states[action] = (hint, ready, label);
         QueueRedraw();
     }
 
@@ -139,11 +144,11 @@ public partial class VirtualTouchControls : Control
             World.PixelDraw.Ring(this, center, btn.Radius, 3, pressed ? Colors.White : accent);
 
             float side = i < 2 ? 48 : 32;
-            DrawTextureRect(_art[i], new Rect2(center - new Vector2(side / 2, side / 2 + 11), Vector2.One * side), false,
+            if (_art[i] is { } art) DrawTextureRect(art, new Rect2(center - new Vector2(side / 2, side / 2 + 11), Vector2.One * side), false,
                 ready ? Colors.White : new Color("aaaabe"));
             if (font is not null)
             {
-                DrawString(font, center + new Vector2(-btn.Radius, i < 2 ? 33 : 25), btn.Label,
+                DrawString(font, center + new Vector2(-btn.Radius, i < 2 ? 33 : 25), state.Label ?? btn.Label,
                     HorizontalAlignment.Center, btn.Radius * 2, i < 2 ? 23 : 19, Colors.White);
                 if (hasHint)
                 {

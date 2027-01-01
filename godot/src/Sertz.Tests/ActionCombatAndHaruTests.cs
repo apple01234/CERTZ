@@ -33,6 +33,26 @@ public sealed class ActionCombatAndHaruTests
     }
 
     [Fact]
+    public void LastFrameSkillBufferFiresOnceAndCanStillBeCancelledByDash()
+    {
+        var ctrl = new ActionCombatController();
+        ctrl.QueueInput(CombatActionType.Skill2, 150);
+        Assert.Equal(CombatActionType.None, ctrl.BufferedAction);
+        ctrl.QueueInput(CombatActionType.Skill2, 149);
+        for (int i = 0; i < 8; i++)
+        {
+            ctrl.QueueInput(CombatActionType.Attack);
+            Assert.Equal(CombatActionType.None, ctrl.Tick(17).TriggeredSkill);
+        }
+        Assert.Equal(CombatActionType.Skill2, ctrl.Tick(17).TriggeredSkill);
+        Assert.Equal(CombatActionType.None, ctrl.Tick(17).TriggeredSkill);
+        ctrl.QueueInput(CombatActionType.Skill3, 100);
+        ctrl.QueueInput(CombatActionType.Dash);
+        Assert.True(ctrl.Tick(17).DashStarted);
+        Assert.Equal(CombatActionType.None, ctrl.BufferedAction);
+    }
+
+    [Fact]
     public void PerfectDodge_GrantsResourcesAndCounterEmpower_AndAccessibilityScalesFeedback()
     {
         var ctrl = new ActionCombatController();
@@ -208,6 +228,74 @@ public sealed class ActionCombatAndHaruTests
         var slash = sword.TryCastSkill(HaruSkillId.CrimsonSlash, 45, 0, 2, [], default);
         var burst = sword.TryCastSkill(HaruSkillId.ResonanceDetonate, 45, 0, 2, slash.UpdatedTargetStatuses, default);
         Assert.Equal(SynergyReactionType.Overload, burst.Synergy!.Type);
+    }
+
+    [Fact]
+    public void WarriorMustDetonateDuringTheSameEnemysOpening()
+    {
+        var primed = StatusEffects.ApplyStatus(StatusEffects.ApplyStatus([], StatusKey.Bleed), StatusKey.Mark);
+        var exposed = new SkillTarget([], default, CounterWindow: true);
+        var sword = new HaruSwordsmanship();
+        sword.AddResources(25, 0);
+        sword.TryCastGroup(HaruSkillId.ResonanceDetonate, 40, 0, 2, [new(primed, default), exposed]);
+        Assert.Equal(0, sword.SwordAura);
+        sword.Tick(4500);
+        sword.AddResources(25, 0);
+        var ready = exposed with { Statuses = primed };
+        sword.TryCastGroup(HaruSkillId.ResonanceDetonate, 40, 0, 2, [ready, ready]);
+        Assert.Equal(22, sword.SwordAura);
+    }
+
+    [Theory]
+    [InlineData("ranger", StatusKey.Mark, 8, 28)]
+    [InlineData("thief", StatusKey.Shock, 18, 40)]
+    public void SetupOnlyRewardsOnceAndCannotBeReplayedBySwitchingFamily(string family, StatusKey key, int plain, int reward)
+    {
+        var sword = new HaruSwordsmanship { Style = FamilyStyle.For(family) };
+        var fresh = new SkillTarget([], default);
+        var primed = fresh with { Statuses = StatusEffects.ApplyStatus([], key) };
+        sword.TryCastGroup(HaruSkillId.CrimsonSlash, 40, 0, 2, [fresh]);
+        Assert.Equal(plain, sword.SwordAura);
+        sword.Tick(2200);
+        var hits = sword.TryCastGroup(HaruSkillId.CrimsonSlash, 40, 0, 2, [fresh, primed, primed]);
+        Assert.Equal(plain + reward, sword.SwordAura);
+        Assert.DoesNotContain(hits[0].UpdatedTargetStatuses, s => s.Key == StatusKey.Mark);
+        Assert.Contains(hits[1].UpdatedTargetStatuses, s => s.Key == StatusKey.Mark);
+        sword.Style = FamilyStyle.For("mage");
+        Assert.False(sword.TryCastGroup(HaruSkillId.CrimsonSlash, 40, 0, 2, [primed])[0].Succeeded);
+        Assert.Equal(plain + reward, sword.SwordAura);
+        Assert.Null(sword.LinkNotice);
+    }
+
+    [Fact]
+    public void MageChoosesBetweenRepeatingFrostAndDetonatingTheBrand()
+    {
+        foreach (bool mark in new[] { false, true })
+        {
+            var sword = new HaruSwordsmanship { Style = FamilyStyle.For("mage") };
+            sword.AddResources(mark ? 15 : 0, 0);
+            var target = sword.TryCastSkill(HaruSkillId.CrimsonSlash, 45, 0, 2, [], default).UpdatedTargetStatuses;
+            if (mark) target = sword.TryCastSkill(HaruSkillId.StarlightBrand, 45, 0, 2, target, default).UpdatedTargetStatuses;
+            var hit = sword.TryCastSkill(HaruSkillId.ResonanceDetonate, 45, 0, 2, target, default);
+            Assert.Equal(mark ? SynergyReactionType.OathSupernova : SynergyReactionType.Overload, hit.Synergy?.Type);
+            Assert.Equal(0, sword.SwordAura);
+            Assert.Equal(!mark, sword.TryCastSkill(HaruSkillId.CrimsonSlash, 45, 0, 2, hit.UpdatedTargetStatuses, default).Succeeded);
+        }
+    }
+
+    [Fact]
+    public void PirateNeedsBloodBurstNotJustAnyFinisherHit()
+    {
+        var sword = new HaruSwordsmanship { Style = FamilyStyle.For("pirate") };
+        sword.AddResources(40, 0);
+        sword.TryCastSkill(HaruSkillId.Issen, 40, 0, 2, [], default);
+        Assert.Equal(0, sword.SwordAura);
+        sword.Tick(7000);
+        sword.AddResources(40, 0);
+        var mark = new SkillTarget(StatusEffects.ApplyStatus([], StatusKey.Mark), default);
+        var hits = sword.TryCastGroup(HaruSkillId.Issen, 40, 0, 2, [mark, mark]);
+        Assert.All(hits, hit => Assert.Equal(SynergyReactionType.BloodBurst, hit.Synergy?.Type));
+        Assert.Equal(25, sword.SwordAura);
     }
 
     [Fact]

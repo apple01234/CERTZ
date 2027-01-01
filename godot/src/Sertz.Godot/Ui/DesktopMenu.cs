@@ -375,7 +375,7 @@ public partial class DesktopMenu : Control
             Bind("W A S D  /  방향키", "이동");
             Bind("J  /  왼쪽 클릭", "연속 공격");
             Bind("Space  /  오른쪽 클릭", "회피");
-            Bind("Q E R F  /  1 2 3 4", "열상 · 낙인 · 기폭 · 일섬");
+            Bind("Q E R F  /  1 2 3 4", "직업 기술 · K에서 연계 확인");
             Bind("V     C     T", "각성 · HP 물약 · 교감");
             Bind("G", "대화 · 조사 · 이동");
             keys.AddChild(new HSeparator());
@@ -390,7 +390,7 @@ public partial class DesktopMenu : Control
         {
             Bind("좌측 가상 스틱", "이동 및 방향 전환");
             Bind("우측 공격 · 회피", "연속 공격 · 저스트 회피");
-            Bind("우측 스킬 4종", "열상 · 낙인 · 기폭 · 일섬");
+            Bind("우측 기술 4종", "전직 메뉴에서 연계 확인");
             Bind("각성 · 물약", "각성 폭주 · HP 회복");
             keys.AddChild(new HSeparator());
             Bind("오른쪽 위 메뉴", "가방 · 전직 · 지도 · 교감");

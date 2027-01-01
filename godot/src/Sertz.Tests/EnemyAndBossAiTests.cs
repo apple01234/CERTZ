@@ -59,6 +59,24 @@ public sealed class EnemyAndBossAiTests
     }
 
     [Fact]
+    public void Dio_ThoughtWaveWaitsForArrivalAndKeepsItsFullCounterWindow()
+    {
+        var dio = new BossDioAi();
+        for (int frame = 0; frame < 600; frame++)
+        {
+            var tick = dio.Tick(17, 1800, 1800, 90, 0);
+            if (tick.ExecutedAttack && tick.ActivePattern?.Id == DioPatternId.ThoughtWave) break;
+        }
+        Assert.Equal(DioPatternId.ThoughtWave, dio.ActivePattern!.Id);
+        Assert.Equal(DioActionState.Executing, dio.State);
+        var waiting = dio.Tick(700, 1800, 1800, 320, 0, volleyInFlight: true);
+        Assert.False(waiting.ExecutedAttack);
+        Assert.False(waiting.IsCounterWindowOpen);
+        Assert.True(dio.Tick(17, 1800, 1800, 320, 0).IsCounterWindowOpen);
+        Assert.Equal(dio.ActivePattern.CounterWindowMs, dio.StateTimerMs);
+    }
+
+    [Fact]
     public void TelegraphEdges_RespectFacingAndSafeCenter()
     {
         Assert.True(AttackZone.Contains(TelegraphShape.DashLine, 210, -42, 42, 210));

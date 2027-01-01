@@ -303,7 +303,7 @@ public partial class WorldController
                 if (!gs.Progression.DrawSword(gs.Catalog!)) return;
                 map.Sword.Hide();
                 AudioManager.Instance?.PlaySaveStarChime();
-                _hud.ShowSynergyBanner("고대검의 반격을 배웠습니다", "저스트 회피로 일섬 대기시간 초기화 · 검기 +40");
+                _hud.ShowSynergyBanner("고대검의 반격을 배웠습니다", $"저스트 회피로 {FinisherName} 대기시간 초기화 · 검기 +40");
                 SaveRoom();
             });
             return false;

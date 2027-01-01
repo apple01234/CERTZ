@@ -646,9 +646,10 @@ public partial class WorldMenuOverlay : Control
         var cur = catalog.FindClass(prog.ClassKey);
         if (cur is not null)
         {
+            var style = FamilyStyle.For(cur.Family);
             var info = new Label
             {
-                Text = $"{cur.Name} [{cur.Title}] ({cur.Tier}차) · {FamilyStyle.For(cur.Family).Hint}\n열상 → 낙인 → 기폭으로 초신성 · 출혈 또는 낙인 적에게 일섬은 확정 치명타\n기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%",
+                Text = $"{cur.Name} [{cur.Title}] ({cur.Tier}차)   ·   {style.Route}\n{style.Hint}\n기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
             };
             OathUi.Text(info, OathUi.Touch ? 20 : 17, new Color("c9dafc"));
@@ -674,8 +675,8 @@ public partial class WorldMenuOverlay : Control
                 {
                     Text = def.Name + "\n" + (fam switch
                     {
-                        "ranger" => "사거리 +70",
-                        "mage" => "열상 냉기",
+                        "ranger" => "표식 관통",
+                        "mage" => "빙탄 재시전",
                         "thief" => "회피 감전",
                         "pirate" => "막타 검기 +24",
                         _ => "막타 낙인",
@@ -696,7 +697,8 @@ public partial class WorldMenuOverlay : Control
                 };
                 string key = def.Key;
                 OathUi.Button(btn, prog.ClassKey == key, OathUi.Touch ? 21 : 16);
-                Inspectable(btn, def.Name, $"{def.Tier}차 계열", $"{FamilyStyle.For(def.Family).Hint}\n\n기술 피해   ×{cur?.SkillMult:0.##} → ×{def.SkillMult:0.##}\n재사용 시간   ×{cur?.CdMult:0.##} → ×{def.CdMult:0.##}\n보스 피해   +{cur?.TotalBossDmgPct}% → +{def.TotalBossDmgPct}%",
+                var style = FamilyStyle.For(fam);
+                Inspectable(btn, def.Name, $"{def.Tier}차 계열", $"{style.Route}\n\n{style.Hint}\n\n기술 피해   ×{cur?.SkillMult:0.##} → ×{def.SkillMult:0.##}\n재사용 시간   ×{cur?.CdMult:0.##} → ×{def.CdMult:0.##}\n보스 피해   +{cur?.TotalBossDmgPct}% → +{def.TotalBossDmgPct}%",
                     key == prog.ClassKey ? "현재 직업" : "계열 전환", key == prog.ClassKey, () =>
                 {
                     if (prog.TrySwitchBaseFamily(catalog, key))

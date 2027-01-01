@@ -44,7 +44,16 @@ public sealed record DioPatternSpec(
     TelegraphShape Shape,
     double RangePx,
     double RadiusPx
-);
+)
+{
+    public string Warning { get; } = Name + (Shape switch
+    {
+        TelegraphShape.AreaRing => " · 원 밖으로",
+        TelegraphShape.DashLine => " · 옆으로 회피",
+        TelegraphShape.ProjectileFan => " · 탄이 닿기 직전에 회피",
+        _ => "",
+    });
+}
 
 public readonly record struct DioTickResult(
     DioPhase Phase,
@@ -117,7 +126,8 @@ public sealed class BossDioAi
 
     private int _rotationIndex;
 
-    public DioTickResult Tick(int deltaMs, int currentHp, int maxHp, double dxToPlayer, double dyToPlayer)
+    public DioTickResult Tick(int deltaMs, int currentHp, int maxHp, double dxToPlayer, double dyToPlayer,
+        bool volleyInFlight = false)
     {
         if (deltaMs <= 0)
         {
@@ -184,8 +194,8 @@ public sealed class BossDioAi
                 break;
 
             case DioActionState.Executing:
-                StateTimerMs -= deltaMs;
-                if (StateTimerMs <= 0 && ActivePattern is not null)
+                StateTimerMs = Math.Max(0, StateTimerMs - deltaMs);
+                if (StateTimerMs == 0 && !volleyInFlight && ActivePattern is not null)
                 {
                     State = DioActionState.CounterWindow;
                     StateTimerMs = CounterDurationMs = ActivePattern.CounterWindowMs;

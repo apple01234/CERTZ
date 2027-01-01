@@ -13,7 +13,8 @@ namespace Sertz.Godot.Entities;
 /// </summary>
 public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 {
-    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase, string patternName, bool counterOpen);
+    [Signal] public delegate void BossStatsChangedEventHandler(string bossName, int hp, int maxHp, int phase,
+        string patternName, bool counterOpen, int remainingMs, int durationMs, bool contact);
     [Signal] public delegate void BossPhaseChangedEventHandler(int newPhase);
     [Signal] public delegate void BossSummonRequestedEventHandler(Vector2 spawnPos);
     [Signal] public delegate void BossDefeatedEventHandler(string bossKey, bool repelOnly);
@@ -27,12 +28,14 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private IReadOnlyList<ActiveStatus> _statuses = [];
     private Sprite2D _sprite = null!;
     private TelegraphRing2D _telegraph = null!;
+    private Projectile2D.Volley? _volley;
+    private bool VolleyInFlight => _volley is { Resolved: false };
     private BossStateChartBridge? _stateChart;
     private float _bleedTickAccum;
     private float _flashTimer;
     private CastAnimation _cast = null!;
     private Vector2 _knockbackVel;
-    private Vector2 _sealCenter;
+    private Vector2 _lockedTarget;
     private bool _dying;
 
     public Vector2 ActorPosition => GlobalPosition;
@@ -75,7 +78,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         AddChild(col);
 
         _stateChart = BossStateChartBridge.Attach(this);
-        EmitBossStats("");
+        EmitBossStats();
     }
 
     public override void _PhysicsProcess(double delta)
@@ -99,7 +102,8 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         Vector2 toPlayer = CombatPath.Pursuit(this, player.GlobalPosition);
         bool stunned = _statuses.Any(s => s.Key == StatusKey.Stun);
-        var tick = Ai.Tick(delta, (double)CurrentHp / Math.Max(1, MaxHp), toPlayer.X, toPlayer.Y, stunned);
+        var tick = Ai.Tick(delta, (double)CurrentHp / Math.Max(1, MaxHp), toPlayer.X, toPlayer.Y, stunned, VolleyInFlight);
+        if ((stunned || tick.EnteredNewPhase) && _volley != null) _volley.Resolved = true;
 
         if (tick.EnteredNewPhase)
         {
@@ -120,12 +124,13 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         var lockDir = new Vector2((float)Ai.LockedDirX, (float)Ai.LockedDirY);
         var shape = casting ? StoryBossAi.Shape(tick.Pattern) : TelegraphShape.None;
-        // A seal stays where the player stood at the first warning, even if either actor moves.
-        if (shape == TelegraphShape.GroundSeal && tick.TelegraphRatio == 0) _sealCenter = player.GlobalPosition;
-        _telegraph.GlobalPosition = shape == TelegraphShape.GroundSeal ? _sealCenter : GlobalPosition;
+        // Both beats use the original lock, even if the player moves between them.
+        if (casting && !Ai.SecondBeat && tick.TelegraphRatio == 0) _lockedTarget = player.GlobalPosition;
+        _telegraph.GlobalPosition = casting ? Origin(tick.Pattern) : GlobalPosition;
         double progress = IsInCounterWindow ? Ai.StateTimer / Ai.PatternDuration : tick.TelegraphRatio;
         _telegraph.UpdateTelegraph(shape, progress, (float)tick.TelegraphRadius, lockDir,
             IsInCounterWindow, StoryBossAi.Length(tick.Pattern), tick.Pattern == StoryBossPattern.Wall ? 2 : 1);
+        if (casting) _telegraph.MarkContact(this, player, Ai.StateTimer * 1000);
 
         if (tick.TriggerAttackHitbox && CombatPath.Clear(this, player.GlobalPosition))
         {
@@ -146,15 +151,15 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         );
         var attack = tick.Pattern switch
         {
-            StoryBossPattern.Charge => CastPose.Attack,
-            StoryBossPattern.Ring or StoryBossPattern.Nova => CastPose.Skill1,
+            StoryBossPattern.Charge or StoryBossPattern.SparringJab or StoryBossPattern.Crosscut or StoryBossPattern.ShadowLunge => CastPose.Attack,
+            StoryBossPattern.Ring or StoryBossPattern.Nova or StoryBossPattern.GuardRing or StoryBossPattern.TidalRush => CastPose.Skill1,
             _ => CastPose.Skill2,
         };
         _cast.TickEnemy(delta, toPlayer, tick.State == StoryBossState.Chase, attack, lockDir,
             tick.State == StoryBossState.Telegraph, tick.TelegraphRatio,
             tick.TriggerAttackHitbox || tick.TriggerSummon, _flashTimer > 0);
         UpdateVisuals((float)delta);
-        EmitBossStats(FormatPatternName(tick.Pattern));
+        EmitBossStats();
     }
 
     public void NotifySummonDefeated()
@@ -172,6 +177,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (!IsAlive) return;
         _statuses = updatedStatuses;
         int totalDamage = damage + (synergy?.BonusDamage ?? 0);
+        if (totalDamage > 0) Ai.OnStruck();
         _knockbackVel = knockback * 0.25f;
         _flashTimer = 0.09f;
         if (GetParent() is Node parent)
@@ -194,8 +200,10 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
         if (!IsInCounterWindow) return;
         _telegraph.Position = Vector2.Zero;
         _telegraph.UpdateTelegraph(TelegraphShape.None, 1, 48, Vector2.Right, true);
-        EmitBossStats("");
+        EmitBossStats();
     }
+
+    private Vector2 Origin(StoryBossPattern pattern) => StoryBossAi.AtTarget(pattern) ? _lockedTarget : GlobalPosition;
 
     private void ExecutePattern(HaruPlayer2D player, StoryBossPattern pattern, Vector2 lockDir, float radius)
     {
@@ -204,12 +212,12 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
         if (pattern is StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall)
         {
-            Projectile2D.FireFan(this, lockDir, pattern == StoryBossPattern.Wall ? 2 : 1, 350, dmg, new Color(0.86f, 0.34f, 0.96f), StoryBossAi.Length(pattern));
+            _volley = Projectile2D.FireFan(this, lockDir, pattern == StoryBossPattern.Wall ? 2 : 1, 350, dmg, new Color(0.86f, 0.34f, 0.96f), StoryBossAi.Length(pattern));
             AudioManager.Instance?.PlaySfx("res://assets/audio/skl_dark1.ogg", -3f);
             return;
         }
 
-        var delta = player.GlobalPosition - (pattern == StoryBossPattern.BloodSeal ? _sealCenter : GlobalPosition);
+        var delta = player.GlobalPosition - Origin(pattern);
         if (AttackZone.Contains(StoryBossAi.Shape(pattern), lockDir.Dot(delta), lockDir.Cross(delta), radius, StoryBossAi.Length(pattern)))
         {
             player.ReceiveThreat(dmg, lockDir * 240f, this, StoryBossAi.Shape(pattern));
@@ -220,7 +228,7 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
     private void ApplyRawDamage(int amount)
     {
         CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, amount));
-        EmitBossStats(FormatPatternName(Ai.ActivePattern));
+        EmitBossStats();
 
         if (CurrentHp <= 0 && !_dying)
         {
@@ -277,16 +285,20 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
     }
 
-    private void EmitBossStats(string patternName)
+    private void EmitBossStats()
     {
+        bool casting = Ai.State == StoryBossState.Telegraph;
+        string warning = casting ? FormatPatternName(Ai.ActivePattern) : VolleyInFlight ? "탄막 접근 · 닿기 직전에 회피" :
+            Ai.State == StoryBossState.Execute && Ai.HasSecondBeat ? "2타 준비 · 다음 전조를 보세요" : "";
         EmitSignal(
             SignalName.BossStatsChanged,
             Definition.Name,
             CurrentHp,
             MaxHp,
-            Ai?.Phase ?? 1,
-            Ai?.State == StoryBossState.Telegraph ? patternName : "",
-            IsInCounterWindow
+            Ai.Phase,
+            warning, IsInCounterWindow, (int)Math.Round(Ai.StateTimer * 1000),
+            casting || IsInCounterWindow ? (int)Math.Round(Ai.PatternDuration * 1000) : 0,
+            StoryBossAi.Shape(Ai.ActivePattern) is not (TelegraphShape.None or TelegraphShape.ProjectileFan)
         );
     }
 
@@ -301,15 +313,33 @@ public partial class StoryBoss2D : CharacterBody2D, IDamageableActor
 
     private string FormatPatternName(StoryBossPattern p) => p switch
     {
+        StoryBossPattern.Charge when Ai.HasSecondBeat => "돌진 → 폭발 · 옆으로 멀리",
         StoryBossPattern.Charge => "돌진 강습 · 옆으로 회피",
+        StoryBossPattern.TidalRush => "해일 돌진 · 멀수록 옆으로 더 크게",
+        StoryBossPattern.ShadowLunge => "그림자 일격 · 옆으로 피한 뒤 중앙으로",
+        StoryBossPattern.TwinBlades => "쌍검 2타 · 두 칼날 사이로",
+        StoryBossPattern.Crosscut when Definition.Key == "harold" => "촉수 찍기 · 앞이나 뒤로",
+        StoryBossPattern.Crosscut => "그림자 횡참 · 앞이나 뒤로",
+        StoryBossPattern.SparringJab => "찌르기 → 발구르기 · 거리 벌리기",
+        StoryBossPattern.GuardRing when Ai.HasSecondBeat => "봉쇄 발동 · 고리 다음엔 폭발",
+        StoryBossPattern.GuardRing => "봉쇄 고리 · 안쪽으로, 공격하면 2타",
+        StoryBossPattern.Corruption => "잠식 → 고리 · 밖으로 나갔다 안으로",
+        StoryBossPattern.OuterRing => "잠식 2타 · 안쪽으로",
+        StoryBossPattern.RoseCore when Ai.SecondBeat => "꽃잎 2타 · 처음 핀 자리로",
+        StoryBossPattern.RoseCore when Ai.HasSecondBeat => "회전 장미 · 꽃잎 사이로 두 번",
+        StoryBossPattern.RoseCore => "장미의 핵 · 꽃잎 사이로",
+        StoryBossPattern.TargetCross when Ai.HasSecondBeat => "표적 십자 → 각인 · 대각선으로 멀리",
+        StoryBossPattern.TargetCross => "표적 십자 · 대각선으로",
         StoryBossPattern.Ring => "공명 고리 · 안쪽 안전",
         StoryBossPattern.Refraction when Ai.SecondBeat => "굴절 2타 · 처음 빛났던 선으로",
-        StoryBossPattern.Refraction when Ai.HasSecondBeat => "수정 십자 → 회전 · 저스트 회피로 2타 차단",
+        StoryBossPattern.Refraction when Ai.HasSecondBeat => "수정 십자 · 저스트 회피로 회전 차단",
         StoryBossPattern.Refraction => "수정 십자 · 빛줄기 사이로",
         StoryBossPattern.BloodSeal => "핏빛 각인 · 발밑의 원 밖으로",
-        StoryBossPattern.FrostRing when Ai.HasSecondBeat => "서리 고리 → 폭발 · 저스트 회피로 2타 차단",
+        StoryBossPattern.FrostRing when Ai.HasSecondBeat => "서리 고리 · 저스트 회피로 폭발 차단",
         StoryBossPattern.FrostRing => "서리 고리 · 안쪽 안전",
-        StoryBossPattern.Nova when Ai.SecondBeat => "빙결 폭발 · 원 밖으로",
+        StoryBossPattern.Nova when Ai.HasSecondBeat => "충격파 → 십자 · 대각선으로 멀리",
+        StoryBossPattern.Nova when Ai.SecondBeat && Definition.Key == "snorikaking" => "빙결 폭발 · 원 밖으로",
+        StoryBossPattern.Nova when Ai.SecondBeat => "폭발 2타 · 원 밖으로",
         StoryBossPattern.Summon => "사념체 소환",
         StoryBossPattern.Wall => "결계 탄막 · 다섯 갈래 사이로",
         StoryBossPattern.Nova => "충격파 · 원 밖으로",

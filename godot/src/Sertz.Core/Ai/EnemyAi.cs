@@ -32,6 +32,10 @@ public enum TelegraphShape
     Annulus,
     CrossBeam,
     GroundSeal,
+    TidalWedge,
+    TwinLanes,
+    Crosscut,
+    Petals,
 }
 
 // Distances are measured from the attack origin in the locked direction.
@@ -41,6 +45,9 @@ public static class AttackZone
     public const float RingSafeRadius = 78f;
     public const float ProjectileRadius = 10f;
     public const float ProjectileSpacing = 0.24f;
+    public const float TideBase = 24f;
+    public const float FlankOffset = 80f;
+    public const int PetalCount = 6;
 
     public static bool Contains(TelegraphShape shape, double forward, double lateral, double radius, double length = 0)
     {
@@ -48,12 +55,28 @@ public static class AttackZone
         return shape switch
         {
             TelegraphShape.DashLine => forward >= 0 && forward <= length && Math.Abs(lateral) <= radius,
+            TelegraphShape.TidalWedge => forward >= 0 && forward <= length && length > 0 &&
+                Math.Abs(lateral) <= TideBase + (radius - TideBase) * forward / length,
+            TelegraphShape.TwinLanes => forward >= 0 && forward <= length && Math.Abs(Math.Abs(lateral) - FlankOffset) <= radius,
+            TelegraphShape.Crosscut => Math.Abs(forward) <= radius && Math.Abs(lateral) <= length,
+            TelegraphShape.Petals => InPetal(forward, lateral, radius, length),
             TelegraphShape.CrossBeam => (Math.Abs(forward) <= length && Math.Abs(lateral) <= radius) ||
                                         (Math.Abs(lateral) <= length && Math.Abs(forward) <= radius),
             TelegraphShape.AreaRing or TelegraphShape.GroundSeal => distanceSquared <= radius * radius,
             TelegraphShape.Annulus => distanceSquared >= RingSafeRadius * RingSafeRadius && distanceSquared <= radius * radius,
             _ => false
         };
+    }
+
+    private static bool InPetal(double x, double y, double radius, double reach)
+    {
+        for (int i = 0; i < PetalCount; i++)
+        {
+            var (sin, cos) = Math.SinCos(i * Math.Tau / PetalCount);
+            double dx = x - cos * reach, dy = y - sin * reach;
+            if (dx * dx + dy * dy <= radius * radius) return true;
+        }
+        return false;
     }
 }
 

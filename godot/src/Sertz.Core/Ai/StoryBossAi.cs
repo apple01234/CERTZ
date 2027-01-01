@@ -24,6 +24,16 @@ public enum StoryBossPattern
     Refraction,
     BloodSeal,
     FrostRing,
+    TidalRush,
+    ShadowLunge,
+    TwinBlades,
+    Crosscut,
+    GuardRing,
+    Corruption,
+    OuterRing,
+    RoseCore,
+    TargetCross,
+    SparringJab,
 }
 
 public readonly record struct StoryBossDecision(
@@ -53,31 +63,59 @@ public sealed class StoryBossAi
     public static float Length(StoryBossPattern pattern) => pattern switch
     {
         StoryBossPattern.Refraction => BeamLength,
+        StoryBossPattern.Crosscut => 230,
+        StoryBossPattern.TargetCross or StoryBossPattern.SparringJab => 190,
+        StoryBossPattern.RoseCore => 150,
         StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => 480,
         _ => ChargeLength,
     };
 
     public static TelegraphShape Shape(StoryBossPattern pattern) => pattern switch
     {
-        StoryBossPattern.Charge => TelegraphShape.DashLine,
+        StoryBossPattern.Charge or StoryBossPattern.ShadowLunge or StoryBossPattern.SparringJab => TelegraphShape.DashLine,
+        StoryBossPattern.TidalRush => TelegraphShape.TidalWedge,
+        StoryBossPattern.TwinBlades => TelegraphShape.TwinLanes,
+        StoryBossPattern.Crosscut => TelegraphShape.Crosscut,
+        StoryBossPattern.RoseCore => TelegraphShape.Petals,
         StoryBossPattern.ProjectileBarrage or StoryBossPattern.Wall => TelegraphShape.ProjectileFan,
-        StoryBossPattern.Ring or StoryBossPattern.FrostRing => TelegraphShape.Annulus,
-        StoryBossPattern.Refraction => TelegraphShape.CrossBeam,
+        StoryBossPattern.Ring or StoryBossPattern.FrostRing or StoryBossPattern.GuardRing or StoryBossPattern.OuterRing => TelegraphShape.Annulus,
+        StoryBossPattern.Refraction or StoryBossPattern.TargetCross => TelegraphShape.CrossBeam,
         StoryBossPattern.BloodSeal => TelegraphShape.GroundSeal,
-        StoryBossPattern.Nova => TelegraphShape.AreaRing,
+        StoryBossPattern.Nova or StoryBossPattern.Corruption => TelegraphShape.AreaRing,
         _ => TelegraphShape.None
     };
+
+    public static bool AtTarget(StoryBossPattern pattern) =>
+        pattern is StoryBossPattern.Crosscut or StoryBossPattern.TargetCross or StoryBossPattern.BloodSeal;
+
+    private bool Lunges => ActivePattern is StoryBossPattern.Charge or StoryBossPattern.TidalRush or StoryBossPattern.SparringJab;
 
     private double Radius => RadiusFor(ActivePattern);
 
     private static double RadiusFor(StoryBossPattern pattern) => pattern switch
     {
         StoryBossPattern.Nova => 165,
-        StoryBossPattern.Ring or StoryBossPattern.FrostRing => 210,
-        StoryBossPattern.Refraction => 32,
+        StoryBossPattern.Ring or StoryBossPattern.FrostRing or StoryBossPattern.GuardRing => 210,
+        StoryBossPattern.Refraction or StoryBossPattern.TargetCross or StoryBossPattern.SparringJab => 32,
         StoryBossPattern.BloodSeal => 96,
         StoryBossPattern.Charge => 48,
+        StoryBossPattern.TidalRush => 156,
+        StoryBossPattern.ShadowLunge => 42,
+        StoryBossPattern.TwinBlades => 36,
+        StoryBossPattern.Crosscut => 40,
+        StoryBossPattern.Corruption => 185,
+        StoryBossPattern.OuterRing => 260,
+        StoryBossPattern.RoseCore => 60,
         _ => 115
+    };
+
+    private static double Reach(StoryBossPattern pattern) => Shape(pattern) switch
+    {
+        _ when AtTarget(pattern) => 320,
+        TelegraphShape.AreaRing or TelegraphShape.Annulus => RadiusFor(pattern),
+        TelegraphShape.Petals => Length(pattern) + RadiusFor(pattern),
+        TelegraphShape.None => 480,
+        _ => Length(pattern),
     };
 
     public BossDefinition Definition { get; }
@@ -90,12 +128,11 @@ public sealed class StoryBossAi
     public double LockedDirY { get; private set; }
     public int SummonedAlive { get; set; }
     public bool SecondBeat { get; private set; }
-    public bool HasSecondBeat => !SecondBeat && Phase >= 2 &&
-        (ActivePattern == StoryBossPattern.FrostRing ||
-         ActivePattern == StoryBossPattern.Refraction && Definition.Key == "jade");
+    public bool HasSecondBeat => _followup != StoryBossPattern.None;
 
     private int _patternCursor;
     private StoryBossPattern _nextPattern;
+    private StoryBossPattern _followup;
 
     public StoryBossAi(BossDefinition definition)
     {
@@ -104,19 +141,29 @@ public sealed class StoryBossAi
 
     public int MaxSummonCap => Definition.Key == "dio" ? 2 : 3;
 
+    // Guard reacts to direct hits, not bleed ticks. The reprisal gets its own full warning.
+    public void OnStruck()
+    {
+        if (State == StoryBossState.Telegraph && ActivePattern == StoryBossPattern.GuardRing)
+            _followup = StoryBossPattern.Nova;
+    }
+
     // A perfect dodge breaks the sequence instead of granting a buff while
     // the boss dashes out of reach or prepares a second hit.
     public void OnPlayerPerfectDodged()
     {
-        if (State is StoryBossState.Execute or StoryBossState.Recover) Recover(.45);
+        if (State is StoryBossState.Execute or StoryBossState.Recover) Recover(HasSecondBeat ? .70 : .45);
     }
 
     private void Recover(double bonusSeconds = 0)
     {
         State = StoryBossState.Recover;
+        _followup = StoryBossPattern.None;
         double duration = Definition.Key == "dio"
             ? (Phase == 1 ? 2.0 : 1.35)
             : Math.Max(0.9, 1.55 - (Phase - 1) * 0.25);
+        if (SecondBeat || ActivePattern == StoryBossPattern.TidalRush) duration += .35;
+        else if (ActivePattern == StoryBossPattern.Crosscut) duration -= .20;
         StateTimer = PatternDuration = duration + bonusSeconds;
     }
 
@@ -125,11 +172,12 @@ public sealed class StoryBossAi
         double hpRatio,
         double dxToPlayer,
         double dyToPlayer,
-        bool isStunned)
+        bool isStunned,
+        bool volleyInFlight = false)
     {
         if (isStunned)
         {
-            State = StoryBossState.Recover;
+            if (State != StoryBossState.Recover) Recover();
             return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, 0, 0);
         }
 
@@ -140,7 +188,7 @@ public sealed class StoryBossAi
             State = StoryBossState.PhaseTransition;
             StateTimer = 0.75;
             PatternDuration = 0.75;
-            ActivePattern = _nextPattern = StoryBossPattern.None;
+            ActivePattern = _nextPattern = _followup = StoryBossPattern.None;
             SecondBeat = false;
             return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, true, 0, 0);
         }
@@ -167,14 +215,7 @@ public sealed class StoryBossAi
                     if (_nextPattern == StoryBossPattern.None) _nextPattern = PeekPattern();
                     var pattern = _nextPattern == StoryBossPattern.Summon && SummonedAlive >= MaxSummonCap
                         ? StoryBossPattern.Charge : _nextPattern;
-                    double reach = pattern switch
-                    {
-                        StoryBossPattern.Charge or StoryBossPattern.Refraction => Length(pattern),
-                        StoryBossPattern.Nova or StoryBossPattern.Ring or StoryBossPattern.FrostRing => RadiusFor(pattern),
-                        StoryBossPattern.BloodSeal => 320,
-                        _ => 480
-                    };
-                    if (dist <= reach)
+                    if (dist <= Reach(pattern))
                     {
                         BeginPattern(pattern, nx, ny);
                         return new StoryBossDecision(Phase, State, pattern, 0, 0, false, false, false, 0, Radius);
@@ -187,7 +228,7 @@ public sealed class StoryBossAi
                 if (StateTimer <= 0.0)
                 {
                     State = StoryBossState.Execute;
-                    StateTimer = ActivePattern == StoryBossPattern.Charge ? 0.36 : 0.25;
+                    StateTimer = Lunges ? 0.36 : 0.25;
                     PatternDuration = StateTimer;
                     // Resolve once at the last advertised position, before the dash moves the origin.
                     bool summon = ActivePattern == StoryBossPattern.Summon;
@@ -197,22 +238,29 @@ public sealed class StoryBossAi
                 return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, ratio, Radius);
 
             case StoryBossState.Execute:
-                double mx = ActivePattern == StoryBossPattern.Charge ? LockedDirX * 2.5 : 0;
-                double my = ActivePattern == StoryBossPattern.Charge ? LockedDirY * 2.5 : 0;
-                if (StateTimer <= 0.0)
+                double mx = Lunges ? LockedDirX * 2.5 : 0;
+                double my = Lunges ? LockedDirY * 2.5 : 0;
+                // An airborne ray is still a threat even after the firing animation ends.
+                if (StateTimer <= 0.0 && !volleyInFlight)
                 {
                     if (HasSecondBeat)
                     {
-                        // The second warning is a fresh, fixed footprint, never a re-aim.
+                        // Keep the first aim even if the player has moved behind the boss.
                         SecondBeat = true;
                         State = StoryBossState.Telegraph;
-                        if (ActivePattern == StoryBossPattern.Refraction)
+                        ActivePattern = _followup;
+                        _followup = StoryBossPattern.None;
+                        if (ActivePattern is StoryBossPattern.Refraction or StoryBossPattern.RoseCore)
                         {
-                            double cos = Math.Sqrt(.5);
-                            (LockedDirX, LockedDirY) = ((LockedDirX - LockedDirY) * cos, (LockedDirX + LockedDirY) * cos);
+                            var (sin, cos) = Math.SinCos(ActivePattern == StoryBossPattern.Refraction ? Math.PI / 4 : Math.PI / AttackZone.PetalCount);
+                            (LockedDirX, LockedDirY) = (LockedDirX * cos - LockedDirY * sin, LockedDirX * sin + LockedDirY * cos);
                         }
-                        else ActivePattern = StoryBossPattern.Nova;
-                        StateTimer = PatternDuration = ActivePattern == StoryBossPattern.Nova ? 1.05 : .85;
+                        StateTimer = PatternDuration = ActivePattern switch
+                        {
+                            StoryBossPattern.Nova or StoryBossPattern.OuterRing => 1.05,
+                            StoryBossPattern.TwinBlades => .75,
+                            _ => .85,
+                        };
                     }
                     else Recover();
                     return new StoryBossDecision(Phase, State, ActivePattern, 0, 0, false, false, false, 0, Radius);
@@ -262,6 +310,20 @@ public sealed class StoryBossAi
         _nextPattern = StoryBossPattern.None;
         ActivePattern = pattern;
         SecondBeat = false;
+        _followup = pattern switch
+        {
+            StoryBossPattern.ShadowLunge => StoryBossPattern.TwinBlades,
+            StoryBossPattern.SparringJab => StoryBossPattern.Nova,
+            StoryBossPattern.Corruption => StoryBossPattern.OuterRing,
+            _ when Phase < 2 => StoryBossPattern.None,
+            StoryBossPattern.FrostRing => StoryBossPattern.Nova,
+            StoryBossPattern.Charge when Definition.Key == "rasion" => StoryBossPattern.Nova,
+            StoryBossPattern.Refraction when Definition.Key == "jade" => StoryBossPattern.Refraction,
+            StoryBossPattern.RoseCore => StoryBossPattern.RoseCore,
+            StoryBossPattern.TargetCross => StoryBossPattern.BloodSeal,
+            StoryBossPattern.Nova when Definition.Key == "desknis" => StoryBossPattern.TargetCross,
+            _ => StoryBossPattern.None,
+        };
 
         LockedDirX = nx;
         LockedDirY = ny;
@@ -271,20 +333,36 @@ public sealed class StoryBossAi
         PatternDuration = Definition.Key == "dio" && ActivePattern == StoryBossPattern.Charge
             ? (Phase == 1 ? 1.20 : 0.85)
             : Math.Max(0.55, 0.95 - (Phase - 1) * 0.14);
-        if (pattern is StoryBossPattern.BloodSeal or StoryBossPattern.FrostRing or StoryBossPattern.Refraction)
+        if (pattern == StoryBossPattern.TidalRush) PatternDuration += .20;
+        if (pattern == StoryBossPattern.SparringJab) PatternDuration = .70;
+        if (pattern is StoryBossPattern.Corruption or StoryBossPattern.GuardRing) PatternDuration = 1.05;
+        if (AtTarget(pattern) || pattern is StoryBossPattern.FrostRing or StoryBossPattern.Refraction or StoryBossPattern.RoseCore)
             PatternDuration = Math.Max(.85, PatternDuration);
         StateTimer = PatternDuration;
     }
 
-    private static StoryBossPattern MapPattern(string raw)
+    private StoryBossPattern MapPattern(string raw)
     {
         string key = raw.ToLowerInvariant();
+        if (key == "charge") return Definition.Key switch
+        {
+            "harold" => StoryBossPattern.TidalRush,
+            "feron" => StoryBossPattern.ShadowLunge,
+            "fabian" => StoryBossPattern.SparringJab,
+            _ => StoryBossPattern.Charge,
+        };
+        if (key is "blinkslash" or "tentacleslam") return StoryBossPattern.Crosscut;
+        if (key is "cursefield" or "portalteleport") return StoryBossPattern.TargetCross;
+        if (key == "corruption" && Definition.Key == "scarlet_dark") return StoryBossPattern.Corruption;
+        if (key == "rosecore") return StoryBossPattern.RoseCore;
+        if (key is "counter" or "shieldcast") return StoryBossPattern.GuardRing;
         if (key == "beam") return StoryBossPattern.Refraction;
         if (key == "bloodseal") return StoryBossPattern.BloodSeal;
         if (key == "frostnova") return StoryBossPattern.FrostRing;
-        if (key is "ring" or "ringpush" or "rosecore" or "shieldcast" or "counter") return StoryBossPattern.Ring;
-        if (key is "volley" or "inkflood") return StoryBossPattern.ProjectileBarrage;
-        if (key is "slam" or "tentacleslam" or "quake" or "corruption" or "cursefield") return StoryBossPattern.Nova;
+        if (key is "ring" or "ringpush") return StoryBossPattern.Ring;
+        if (key == "volley") return StoryBossPattern.ProjectileBarrage;
+        if (key == "inkflood") return StoryBossPattern.Wall;
+        if (key is "slam" or "quake" or "corruption") return StoryBossPattern.Nova;
         if (key is "shadowcopies") return StoryBossPattern.Summon;
         if (key.Contains("summon") || key.Contains("spawn") || key.Contains("clone")) return StoryBossPattern.Summon;
         if (key.Contains("wall") || key.Contains("seal") || key.Contains("zone")) return StoryBossPattern.Wall;

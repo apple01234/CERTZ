@@ -95,7 +95,15 @@ public partial class WorldRoute : Node2D
 
     private async Task CheckBoss(StoryWorld map, StageDefinition stage, WorldCatalog catalog, Opening test)
     {
+        // Hit trials freeze the actor at impact. Resolve that stagger before the next trial:
+        // otherwise knockback alone can leave a warning and masquerade as a successful dash.
+        _hero.SetPhysicsProcess(true);
+        for (int frame = 0; frame < 65 && (_hero.Combat.Phase != CombatPhase.Idle || _hero.Combat.DashCooldownTimerMs > 0); frame++)
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        _hero.SetPhysicsProcess(false);
+        Require(_hero.Combat.Phase == CombatPhase.Idle && !_hero.Combat.IsInvulnerable, "Previous trial still active");
         _hero.Position = map.Start;
+        _hero.Velocity = Vector2.Zero;
         _hero.FullRestore();
         CharacterBody2D boss;
         if (stage.BossKey == "dio")
@@ -143,10 +151,14 @@ public partial class WorldRoute : Node2D
             Input.ActionPress(x, Mathf.Abs(escape.X));
             Input.ActionPress(y, Mathf.Abs(escape.Y));
             Input.ActionPress("dash");
+            // Match the two-frame tap used by CombatRoute when physics is re-enabled.
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             Input.ActionRelease("dash");
             Input.ActionRelease(x);
             Input.ActionRelease(y);
+            Require(_hero.Combat.Phase == CombatPhase.Dashing,
+                $"Dodge input left {_hero.Combat.Phase} cooldown={_hero.Combat.DashCooldownTimerMs} hitstop={_hero.Combat.HitstopTimerMs}");
             for (int i = 0; i < 14; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             Require(!warning.Covers(_hero.Position - origin), $"Dodge still in warning at {_hero.Position}");
         }
