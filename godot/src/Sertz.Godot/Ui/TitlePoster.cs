@@ -121,7 +121,7 @@ public partial class TitleScreenController
         float center = Mathf.Max(inset.X + min.X / 2 + 24, Size.X * .26f);
         float available = Size.Y - inset.Y * 2 - min.Y - 80;
         // A single physical pixel per logo dot can exceed the whole window at tiny sizes.
-        float fit = Mathf.Clamp(available / 232, 0, 1.35f);
+        float fit = Mathf.Clamp(available / 232, 0, OathUi.Touch ? 1.35f : 2f);
         float dots = Mathf.Floor(fit * 2 * zoom);
         float logoScale = dots >= 1 ? dots / (2 * zoom) : fit;
         float y = Mathf.Max(inset.Y + 12, (Size.Y - 232 * logoScale - min.Y - 35) * .5f);

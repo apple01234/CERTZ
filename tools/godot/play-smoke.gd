@@ -106,7 +106,7 @@ func check_touch(hud: Node) -> void:
 	assert(meadow.is_visible_in_tree() and meadow.texture and not meadow.material)
 	assert((meadow.texture.get_size() * meadow.scale).is_equal_approx(meadow.get_parent().get("Bounds").size))
 	assert(not button(hud, "가방") and button(hud, "메뉴"))
-	assert(not hud.get_node("BottomCenter").visible and not hud.get_node("TopRight").visible)
+	assert(not hud.has_node("BottomCenter") and not hud.get_node("TopRight").visible)
 	var start: Vector2 = hero.position
 	var stick := Vector2(190, size.y - 155)
 	var attack := size - Vector2(110, 110)

@@ -45,6 +45,17 @@ func action(code: Key, down: bool) -> void:
 	if mobile:
 		var pos := root.get_visible_rect().size
 		touch(0, pos + { KEY_SPACE: Vector2(-278,-82), KEY_Q: Vector2(-326,-210), KEY_E: Vector2(-246,-302) }[code], down)
+	elif arguments.has("--click-skills"):
+		var belt := current_scene.get_node("HudLayer/CombatHud/BottomCenter")
+		var slot: Button = belt.get_node({ KEY_SPACE: "dash", KEY_Q: "skill_1", KEY_E: "skill_2" }[code])
+		var ev := InputEventMouseButton.new()
+		ev.position = root.get_screen_transform() * slot.get_global_rect().get_center()
+		ev.global_position = ev.position
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		# Deliver the movement key and click together, as in one OS input batch.
+		Input.parse_input_event(ev)
 	else: key(code, down)
 
 func enter(stage: String) -> void:
@@ -133,6 +144,7 @@ func trial(row: Array, mode: String) -> bool:
 	var delta := (hero.position - pos).round()
 	if perfect: snapshot(id + "-counter")
 	var dealt := await counter(boss, KEY_E if charged else KEY_Q) if perfect else 0
+	if perfect and dealt > 0 and id == "dio": snapshot("skill-hit")
 	var ok := hud_matches and opening >= 0 and (lost > 0 if mode == "stand" else lost == 0) and (second >= 0) == (row.size() > 6 and not perfect)
 	ok = ok and (dodges - began == 1 and dealt > 0 if perfect else dodges == began)
 	if perfect: ok = ok and opening == impact

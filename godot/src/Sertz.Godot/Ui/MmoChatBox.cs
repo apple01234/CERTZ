@@ -25,7 +25,7 @@ public partial class MmoChatBox : Control
         SetAnchorsPreset(LayoutPreset.BottomLeft);
         var inset = OathUi.Inset(this);
         OffsetLeft = 16 + inset.X;
-        OffsetRight = OffsetLeft + (OathUi.Touch ? 500 : 420);
+        OffsetRight = OffsetLeft + (OathUi.Touch ? 500 : 380);
         OffsetTop = (OathUi.Touch ? -522 : -324) - inset.Y;
         OffsetBottom = OffsetTop + 206;
 

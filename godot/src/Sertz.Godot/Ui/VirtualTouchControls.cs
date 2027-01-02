@@ -16,7 +16,6 @@ public partial class VirtualTouchControls : Control
 
     private readonly record struct TouchActionButton(
         string ActionName,
-        string Label,
         Vector2 OffsetFromBottomRight,
         float Radius,
         Color AccentColor
@@ -24,13 +23,13 @@ public partial class VirtualTouchControls : Control
 
     private static readonly TouchActionButton[] ActionButtons =
     [
-        new("attack", "공격", new(-136, -117), 68, new Color("ff737c")),
-        new("dash", "회피", new(-278, -82), 54, new Color("59d3fa")),
-        new("skill_1", "열상", new(-326, -210), 46, new Color("fa5865")),
-        new("skill_2", "낙인", new(-246, -302), 46, new Color("5ad2ff")),
-        new("skill_3", "기폭", new(-132, -326), 46, new Color("b67bff")),
-        new("skill_4", "일섬", new(-62, -230), 46, new Color("ffd166")),
-        new("awaken", "각성", new(-408, -78), 47, new Color("ff9b65")),
+        new("attack", new(-136, -117), 68, new Color("ff737c")),
+        new("dash", new(-278, -82), 54, new Color("59d3fa")),
+        new("skill_1", new(-326, -210), 46, new Color("fa5865")),
+        new("skill_2", new(-246, -302), 46, new Color("5ad2ff")),
+        new("skill_3", new(-132, -326), 46, new Color("b67bff")),
+        new("skill_4", new(-62, -230), 46, new Color("ffd166")),
+        new("awaken", new(-408, -78), 47, new Color("ff9b65")),
     ];
 
     private int _stickTouchIndex = -1;
@@ -38,25 +37,16 @@ public partial class VirtualTouchControls : Control
     private Vector2 _stickCurrent = new(135f, 585f);
     private const float StickMaxRadius = 82f;
     private Vector2 _bottomRight;
-    private readonly Texture2D?[] _art = [ItemArt.Icon("weapon"), ItemArt.Icon("resonant_mirror_step"),
-        null, null, null, null, ItemArt.Icon("resonant_berserker_heart")];
     private const float StickDeadzone = 14f;
-
     private readonly Dictionary<int, string> _activeButtonTouches = new();
-    private readonly Dictionary<string, (string Hint, bool Ready, string? Label)> _states = new();
-
-    public void SetSkillArt(int slot, Texture2D art)
+    private readonly Dictionary<string, SkillFace> _faces = new()
     {
-        _art[slot + 2] = art;
-        QueueRedraw();
-    }
+        ["attack"] = new(ItemArt.Skill("common", 2), "공격", "", "", true),
+    };
 
-    // The pad displays the same resource checks as the desktop hotbar. Don't
-    // disable the touch target: a cooldown can end inside the input buffer.
-    public void SetActionHint(string action, string hint, bool ready, string? label = null)
+    internal void SetFace(string action, SkillFace face)
     {
-        if (_states.TryGetValue(action, out var old) && old == (hint, ready, label)) return;
-        _states[action] = (hint, ready, label);
+        _faces[action] = face;
         QueueRedraw();
     }
 
@@ -136,27 +126,23 @@ public partial class VirtualTouchControls : Control
             var btn = ActionButtons[i];
             Vector2 center = _bottomRight + btn.OffsetFromBottomRight;
             bool pressed = _activeButtonTouches.ContainsValue(btn.ActionName);
-            bool hasHint = _states.TryGetValue(btn.ActionName, out var state) && state.Hint.Length > 0;
-            bool ready = !hasHint || state.Ready;
-            var accent = ready ? new Color(btn.AccentColor.Lightened(.25f), 1f) : new Color("8487a3");
-            World.PixelDraw.Disc(this, center, btn.Radius, new Color("101429e6").Lerp(accent, pressed ? .6f : .17f));
-            World.PixelDraw.Ring(this, center, btn.Radius, 9, new Color("141222"));
-            World.PixelDraw.Ring(this, center, btn.Radius, 3, pressed ? Colors.White : accent);
+            if (!_faces.TryGetValue(btn.ActionName, out var face)) continue;
+            var accent = pressed ? Colors.White : face.Ready ? btn.AccentColor.Lightened(.25f) : new Color("948aae");
+            World.PixelDraw.Disc(this, center, btn.Radius, new Color("101429ed"));
+            World.PixelDraw.Ring(this, center, btn.Radius, 3, accent);
+            float side = i == 0 ? 88 : 64;
+            if (pressed) center.Y += 3;
+            face.Paint(this, new Rect2(center - Vector2.One * (side / 2), Vector2.One * side), accent,
+                face.Overlay == "대상 없음" ? 16 : 25);
+            Badge(face.Label, side / 2, i < 2 ? 22 : 19, Colors.White);
+            if (face.Value.Length > 0) Badge(face.Value, -side / 2 - 3, 18, face.Tint);
 
-            float side = i < 2 ? 48 : 32;
-            if (_art[i] is { } art) DrawTextureRect(art, new Rect2(center - new Vector2(side / 2, side / 2 + 11), Vector2.One * side), false,
-                ready ? Colors.White : new Color("aaaabe"));
-            if (font is not null)
+            void Badge(string text, float y, int size, Color color)
             {
-                DrawString(font, center + new Vector2(-btn.Radius, i < 2 ? 33 : 25), state.Label ?? btn.Label,
-                    HorizontalAlignment.Center, btn.Radius * 2, i < 2 ? 23 : 19, Colors.White);
-                if (hasHint)
-                {
-                    var at = center - new Vector2(44, btn.Radius + 23);
-                    DrawRect(new Rect2(at, new Vector2(88, 25)), new Color("13132af2"));
-                    DrawString(font, at + new Vector2(0, 19), state.Hint,
-                        HorizontalAlignment.Center, 88, 17, ready ? accent : new Color("ffd7af"));
-                }
+                float width = Mathf.Max(52, font.GetStringSize(text, fontSize: size).X + 16);
+                var at = center + new Vector2(-width / 2, y);
+                DrawStyleBox(PixelBox.Shared(OathUi.Ink, accent), new Rect2(at - Vector2.Down * 14, new(width, 28)));
+                DrawString(font, at + Vector2.Down * 7, text, HorizontalAlignment.Center, width, size, color);
             }
         }
     }

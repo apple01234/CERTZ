@@ -21,6 +21,7 @@ public partial class WorldCameraRig : Node
     private Node2D? _playerCam;
     private Node2D? _bossCam;
     private Node2D? _dialogueCam;
+    private float _fieldScale;
 
     public bool IsActive => _host is not null && _playerCam is not null;
 
@@ -34,7 +35,9 @@ public partial class WorldCameraRig : Node
         var tweenScript = ResourceLoader.Load<GDScript>(TweenResourcePath);
         if (hostScript is null || pcamScript is null) return;
 
-        // Before the first resize the plugin reads the physical design size, not the scaled playfield.
+        // Keep the field framing independent of the desktop HUD's native pixel grid.
+        _fieldScale = 1.5f / camera.GetWindow().ContentScaleFactor;
+        camera.Zoom *= _fieldScale;
         camera.GetNodeOrNull<Node>("/root/PhantomCameraManager")?.Set("screen_size", (Vector2I)camera.GetViewportRect().Size);
 
         // PhantomCameraHost drives Camera2D.GlobalPosition smoothly; disable built-in smoothing to avoid double lag.
@@ -52,8 +55,8 @@ public partial class WorldCameraRig : Node
 
         _bossCam = CreatePcam(pcamScript, tweenScript, "BossCam", priority: 0, followMode: 3, zoom: new Vector2(1.02f, 1.02f), damping: 0.18f, tweenDuration: 0.55f, tweenOnLoad: false);
         _bossCam.Call("set_auto_zoom", true);
-        _bossCam.Call("set_auto_zoom_min", 0.86f);
-        _bossCam.Call("set_auto_zoom_max", 1.12f);
+        _bossCam.Call("set_auto_zoom_min", 0.86f * _fieldScale);
+        _bossCam.Call("set_auto_zoom_max", 1.12f * _fieldScale);
         _bossCam.Call("set_auto_zoom_margin", new Vector4(130f, 105f, 130f, 105f));
 
         _dialogueCam = CreatePcam(pcamScript, tweenScript, "DialogueCam", priority: 0, followMode: 2, zoom: new Vector2(1.28f, 1.28f), damping: 0.12f, tweenDuration: 0.35f, tweenOnLoad: false);
@@ -74,7 +77,7 @@ public partial class WorldCameraRig : Node
         var pcam = (Node2D)pcamScript.New().AsGodotObject()!;
         pcam.Name = name;
         pcam.Set("follow_mode", followMode);
-        pcam.Set("zoom", zoom);
+        pcam.Set("zoom", zoom * _fieldScale);
         pcam.Set("follow_damping", true);
         pcam.Set("follow_damping_value", new Vector2(damping, damping));
         pcam.Set("snap_to_pixel", true);

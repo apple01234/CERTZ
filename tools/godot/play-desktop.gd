@@ -111,6 +111,8 @@ func heading(fragment: String) -> void:
 
 func title_options() -> void:
 	await create_timer(1.7).timeout
+	if root.content_scale_size != Vector2i(1920, 1080) or root.content_scale_factor != 1.0:
+		return stop("PC design must use a native 1920x1080 canvas")
 	fits(current_scene.get_node("Menu"))
 	await capture("title")
 	var picker := current_scene.get_node("BattleLooks")
@@ -275,6 +277,10 @@ func menus() -> void:
 		if paused: return stop("Could not dismiss " + page[2])
 	await tap(KEY_K)
 	await click_button(overlay, "마법사")
+	var preview := overlay.find_child("Inspection", true, false).find_child("SkillLine", true, false) as Control
+	if not preview or not fits(preview) or not preview.find_children("*", "Label", true, false).any(func(l): return l.text == "빙탄"):
+		return stop("Mage skill preview unavailable")
+	await capture("skill-preview")
 	if root.gui_get_focus_owner().name != "Apply": return stop("Class comparison did not focus the action")
 	await tap(KEY_ESCAPE)
 	if not paused or root.gui_get_focus_owner().name == "Apply": return stop("Esc skipped class list")
@@ -300,6 +306,26 @@ func menus() -> void:
 
 func mouse_combat() -> void:
 	var before := swings
+	var belt = hud.get_node("BottomCenter")
+	for action in ["dash", "skill_1", "skill_2", "skill_3", "skill_4", "awaken"]:
+		var slot := belt.get_node(action) as Button
+		if not fits(slot) or slot.accessibility_name.is_empty(): return stop("Missing combat action: " + action)
+	var first := belt.get_node("skill_1") as Button
+	await click(first.get_global_rect().get_center())
+	for i in 6: await physics_frame
+	if not "대상 없음" in first.accessibility_name or swings != before: return stop("Skill click missed UI or leaked to attack")
+	await capture("skill-miss")
+	for i in 62: await physics_frame
+	if "대상 없음" in first.accessibility_name: return stop("Stale target hint")
+	await tap(KEY_Q)
+	if not "대상 없음" in first.accessibility_name: return stop("Q and click do not agree")
+	var start := hero.position
+	await click(belt.get_node("dash").get_global_rect().get_center())
+	for i in 6: await physics_frame
+	if hero.position.distance_to(start) < 30 or swings != before: return stop("Clicking dash failed")
+	await capture("skill-dash")
+	for i in 55: await physics_frame
+	print("DESKTOP_SKILLS six slots, click, Q, hint expiry and dodge passed")
 	var aim := root.get_visible_rect().size * Vector2(.58, .53)
 	await click(aim)
 	for i in 4: await physics_frame

@@ -175,7 +175,7 @@ public partial class MemoryJournalOverlay : Control
         {
             Text = VirtualTouchControls.Enabled
                 ? "기술 위의 +는 얻는 검기, −는 쓰는 검기예요. 전직 메뉴에서 직업별 연계를 확인하세요."
-                : "WASD 이동 · J 공격 · Space 회피 · T 교감 · G 상호작용\nTab 미니맵 · M 지도 · K 전직 · B 가방 · C 물약 · H 마을",
+                : "WASD 이동 · J 공격 · Space 회피 · T 교감 · G 상호작용\nQ E R F 기술 · V 각성 · 아이콘 클릭도 가능 · +는 검기 회복, −는 소모\nTab 미니맵 · M 지도 · K 전직 · B 가방 · C 물약 · H 마을",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         controls.AddThemeFontSizeOverride("font_size", 14);

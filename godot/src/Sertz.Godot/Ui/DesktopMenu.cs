@@ -380,7 +380,7 @@ public partial class DesktopMenu : Control
             Bind("W A S D  /  방향키", "이동");
             Bind("J  /  왼쪽 클릭", "연속 공격");
             Bind("Space  /  오른쪽 클릭", "회피");
-            Bind("Q E R F  /  1 2 3 4", "직업 기술 · K에서 연계 확인");
+            Bind("Q E R F  /  1 2 3 4", "기술 사용 · 아래 아이콘 클릭도 가능");
             Bind("V     C     T", "각성 · HP 물약 · 교감");
             Bind("G", "대화 · 조사 · 이동");
             keys.AddChild(new HSeparator());

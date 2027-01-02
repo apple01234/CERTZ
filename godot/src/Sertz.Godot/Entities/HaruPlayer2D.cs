@@ -301,12 +301,22 @@ public partial class HaruPlayer2D : CharacterBody2D
     }
 
     private bool _mouseHeld, _mouseAttack, _mouseDodge;
+    private string? _hotkey;
     public bool IsTyping { get; set; }
+
+    // Consume a GUI click on the next physics tick, without aiming at the hotbar.
+    public void RequestHotkey(string action)
+    {
+        if (!IsTyping && CanProcess() && !GetTree().Paused) _hotkey = action;
+    }
 
     public override void _Notification(int what)
     {
         if (what == NotificationPaused || what == NotificationApplicationFocusOut)
+        {
             _mouseHeld = _mouseAttack = _mouseDodge = false;
+            _hotkey = null;
+        }
     }
 
     // Only clicks that have passed GUI dispatch reach the combat buffer.
@@ -322,6 +332,8 @@ public partial class HaruPlayer2D : CharacterBody2D
 
     private void PollInputs()
     {
+        string? click = _hotkey;
+        _hotkey = null;
         if (IsTyping)
         {
             _mouseHeld = _mouseAttack = _mouseDodge = false;
@@ -335,14 +347,14 @@ public partial class HaruPlayer2D : CharacterBody2D
             if (aim.LengthSquared() > 144f) Facing = aim.Normalized();
         }
         if (swing || Input.IsActionPressed("attack")) Combat.QueueInput(CombatActionType.Attack);
-        if (_mouseDodge || Input.IsActionJustPressed("dash")) Combat.QueueInput(CombatActionType.Dash);
+        if (_mouseDodge || click == "dash" || Input.IsActionJustPressed("dash")) Combat.QueueInput(CombatActionType.Dash);
         _mouseAttack = _mouseDodge = false;
-        if (Input.IsActionJustPressed("skill_1")) QueueSkill(CombatActionType.Skill1);
-        if (Input.IsActionJustPressed("skill_2")) QueueSkill(CombatActionType.Skill2);
-        if (Input.IsActionJustPressed("skill_3")) QueueSkill(CombatActionType.Skill3);
-        if (Input.IsActionJustPressed("skill_4")) QueueSkill(CombatActionType.Skill4);
+        if (click == "skill_1" || Input.IsActionJustPressed("skill_1")) QueueSkill(CombatActionType.Skill1);
+        if (click == "skill_2" || Input.IsActionJustPressed("skill_2")) QueueSkill(CombatActionType.Skill2);
+        if (click == "skill_3" || Input.IsActionJustPressed("skill_3")) QueueSkill(CombatActionType.Skill3);
+        if (click == "skill_4" || Input.IsActionJustPressed("skill_4")) QueueSkill(CombatActionType.Skill4);
 
-        if (Input.IsActionJustPressed("awaken") && Swordsmanship.TryAwakenBerserker())
+        if ((click == "awaken" || Input.IsActionJustPressed("awaken")) && Swordsmanship.TryAwakenBerserker())
         {
             TriggerOriginAwakeningShockwave();
         }

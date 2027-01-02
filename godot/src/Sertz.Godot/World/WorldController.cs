@@ -152,6 +152,7 @@ public partial class WorldController : Node2D
         _player.PlayerDefeated += OnPlayerDefeated;
         _player.HitLanded += (_, isCrit) => _hud.RegisterComboHit(isCrit);
         _player.NoSkillTarget += _hud.ShowNoSkillTarget;
+        _hud.HotkeyPressed += _player.RequestHotkey;
 
         _relicDraft.RelicChosen += OnRelicChosen;
 

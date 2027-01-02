@@ -6,6 +6,7 @@
 | 기존 주인공·적·보스 스프라이트 | `sprites/haru.png`, `thought.png`, `dokkaebi.png`, `deckhand.png`, `dio.png` (+ `.json`) | 프로젝트 자체 제작 |
 | 지형 타일 | `tiles/ground_slate.png`, `ground_forest.png`, `ground_violet.png` | DCSS (CC0 1.0) |
 | UI 아이콘 | `ui/heart_full.png`, `heart_half.png`, `heart_empty.png` | ArMM1998 (CC0 1.0) |
+| 기술 도트 | `ui/arts.png`, `ui/crossguard.png` | 기존 웹 `public/assets/skillicon`의 23개 아이콘을 32px로 재편집, 검 모양 장식은 프로젝트 자체 제작 |
 | 한글 UI 폰트 | `fonts/Galmuri11.woff2` | quiple / Lee Minseo (SIL OFL 1.1) |
 | 캐릭터·보스 14종 동작 시트, 에필로그 배경과 초상화 | `cast/*.png`, `portraits/*.png`, `sprites/*-portrait.png` | 프로젝트 자체 제작 (`tools/godot/draw-oath-cast.py`) |
 | 라일락·벨리카·루시·스칼렛·하루의 상반신, 눈 깜박임과 얼굴 | `illustrations/*.webp` | 프로젝트 자체 제작 (`tools/godot/paint-oath.mjs`) |

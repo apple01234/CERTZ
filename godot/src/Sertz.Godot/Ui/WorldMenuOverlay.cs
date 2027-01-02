@@ -228,7 +228,7 @@ public partial class WorldMenuOverlay : Control
     }
 
     // The book keeps the grid beside its comparison on both PC and touch.
-    private void Inspectable(Button item, string title, string category, string description, string verb, bool blocked, Action apply)
+    private void Inspectable(Button item, string title, string category, string description, string verb, bool blocked, Action apply, ClassDefinition? preview = null)
     {
         void Select(bool focus)
         {
@@ -259,11 +259,12 @@ public partial class WorldMenuOverlay : Control
                 heading.AddChild(names);
                 stack.AddChild(heading);
                 stack.AddChild(new HSeparator());
+                if (preview != null) stack.AddChild(SkillLine(preview, compact: !OathUi.Touch));
                 var reader = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
                 var info = Caption(description, Book ? "482b26" : "eceaff", OathUi.Touch ? 23 : 18);
                 info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
                 info.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                info.AddThemeConstantOverride("line_spacing", 6);
+                info.AddThemeConstantOverride("line_spacing", preview == null || OathUi.Touch ? 6 : 4);
                 reader.AddChild(info);
                 stack.AddChild(reader);
                 var confirm = new Button { Name = "Apply", Text = verb, Disabled = blocked, CustomMinimumSize = new(0, OathUi.Touch ? 70 : 54) };
@@ -667,20 +668,55 @@ public partial class WorldMenuOverlay : Control
         }
     }
 
+    private static HBoxContainer SkillLine(ClassDefinition job, bool compact = false)
+    {
+        var style = FamilyStyle.For(job.Family);
+        var line = new HBoxContainer { Name = "SkillLine" };
+        line.AddThemeConstantOverride("separation", compact ? 3 : 8);
+        for (int i = 0; i < 4; i++)
+        {
+            var spec = style.Skill((HaruSkillId)i);
+            string key = OathUi.Touch ? "" : "QERF"[i] + "  ";
+            var image = ItemArt.Picture(ItemArt.Skill(style.Family, i), compact ? 42 : 64);
+            var stack = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            if (compact)
+            {
+                image.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                stack.AddChild(image);
+                var label = Caption(spec.Label, "ffebbd", 16);
+                label.HorizontalAlignment = HorizontalAlignment.Center;
+                stack.AddChild(label);
+                line.AddChild(stack);
+                continue;
+            }
+            var tile = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            tile.AddThemeStyleboxOverride("panel", PixelBox.Shared(new("201e41"), new("79719d"), 2, 10, 9));
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 10);
+            row.AddChild(image);
+            row.AddChild(stack);
+            stack.AddChild(Caption(key + spec.Name, "ffe4a7", 17));
+            stack.AddChild(Caption(spec.RoleTag, "dfd6ff", 15));
+            string aura = SkillFace.Aura(spec, (int)spec.SwordAuraCost);
+            stack.AddChild(Caption($"{aura}  ·  {spec.CooldownMs * job.CdMult / 1000:0.##}초", spec.SwordAuraCost == 0 ? "85f9db" : "ffbe9f", 16));
+            tile.AddChild(row);
+            line.AddChild(tile);
+        }
+        return line;
+    }
+
     private void RenderClassTab(WorldCatalog catalog, CharacterProgression prog)
     {
         var cur = catalog.FindClass(prog.ClassKey);
         if (cur is not null)
         {
             var style = FamilyStyle.For(cur.Family);
-            var info = new Label
-            {
-                Text = $"{cur.Name} [{cur.Title}] ({cur.Tier}차)   ·   {style.Route}\n{style.Hint}\n기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%",
-                AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            };
-            OathUi.Text(info, OathUi.Touch ? 20 : 17, new Color("c9dafc"));
-            info.AddThemeConstantOverride("line_spacing", 4);
-            _contentBox.AddChild(info);
+            _contentBox.AddChild(Caption($"{cur.Name} [{cur.Title}] {cur.Tier}차     {style.Route}", "ffda87", 20));
+            _contentBox.AddChild(SkillLine(cur));
+            var hint = Caption(style.Hint.Replace(". ", ".\n"), "d4e3ff", 17);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _contentBox.AddChild(hint);
+            _contentBox.AddChild(Caption($"검기 +회복 / −소모     기술 피해 ×{cur.SkillMult:0.##} · 재사용 시간 ×{cur.CdMult:0.##} · 보스 피해 +{cur.TotalBossDmgPct}%", "c6b5f2", 16));
         }
 
         if (cur is null || cur.Tier == 1)
@@ -734,7 +770,7 @@ public partial class WorldMenuOverlay : Control
                         ProgressionChanged?.Invoke();
                         Refresh($"{def.Name} 계열로 전환했어요.");
                     }
-                });
+                }, def);
                 row.AddChild(btn);
             }
         }
@@ -769,7 +805,7 @@ public partial class WorldMenuOverlay : Control
                     AudioManager.Instance?.PlaySaveStarChime();
                     Refresh($"{opt.Name}({opt.Title}) 전직 완료!");
                 }
-            });
+            }, opt);
             _contentBox.AddChild(btn);
         }
     }

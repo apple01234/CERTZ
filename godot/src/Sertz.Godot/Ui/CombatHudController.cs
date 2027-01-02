@@ -38,12 +38,6 @@ public partial class CombatHudController : Control
     private Label _waveLabel = null!;
     private Label _relicSummaryLabel = null!;
 
-    private Label _skill1Label = null!;
-    private Label _skill2Label = null!;
-    private Label _skill3Label = null!;
-    private Label _skill4Label = null!;
-    private readonly List<(TextureRect IconRect, PanelContainer Card, string ActionPath, TextureRect Art)> _skillSlots = [];
-    private FamilyStyle? _shownStyle;
     private VirtualTouchControls? _pad;
 
     private PanelContainer _bossPanel = null!;
@@ -90,11 +84,6 @@ public partial class CombatHudController : Control
         _waveLabel = GetNode<Label>("TopCenter/WaveLabel");
         _relicSummaryLabel = GetNode<Label>("TopRight/VBox/RelicSummaryLabel");
 
-        _skill1Label = GetNode<Label>("BottomCenter/Skills/Skill1");
-        _skill2Label = GetNode<Label>("BottomCenter/Skills/Skill2");
-        _skill3Label = GetNode<Label>("BottomCenter/Skills/Skill3");
-        _skill4Label = GetNode<Label>("BottomCenter/Skills/Skill4");
-
         _bossPanel = GetNode<PanelContainer>("TopCenter/BossPanel");
         _bossNameLabel = GetNode<Label>("TopCenter/BossPanel/VBox/BossName");
         _bossHpBar = GetNode<ProgressBar>("TopCenter/BossPanel/VBox/BossHpBar");
@@ -126,7 +115,7 @@ public partial class CombatHudController : Control
         var ci = ControllerIconHelper.GetAutoload(this);
         if (ci is not null)
         {
-            _inputTypeChangedCallable = Callable.From<int, int>((_, _) => RefreshControllerIcons());
+            _inputTypeChangedCallable = Callable.From<int, int>((device, _) => RefreshControllerIcons(device == 1));
             if (!ci.IsConnected("input_type_changed", _inputTypeChangedCallable))
                 ci.Connect("input_type_changed", _inputTypeChangedCallable);
         }
@@ -266,79 +255,7 @@ public partial class CombatHudController : Control
         _beat.Draw += DrawBossTiming;
         _bossPatternLabel.GetParent().AddChild(_beat);
 
-        // PC hotbar, with an input-device badge on each skill.
-        var bottomCenter = GetNode<PanelContainer>("BottomCenter");
-        bottomCenter.Visible = !VirtualTouchControls.Enabled;
-        bottomCenter.OffsetLeft = -338;
-        bottomCenter.OffsetTop = -100;
-        bottomCenter.OffsetRight = 338;
-        bottomCenter.OffsetBottom = -16;
-        bottomCenter.AddThemeStyleboxOverride("panel", OathUi.Frame(10));
-
-        var skillsRow = GetNode<HBoxContainer>("BottomCenter/Skills");
-        skillsRow.AddThemeConstantOverride("separation", 8);
-
-        (Label Label, string Action, Color Accent)[] defs =
-        [
-            (_skill1Label, "skill_1", new Color("ff6b4a")),
-            (_skill2Label, "skill_2", new Color("5ad2ff")),
-            (_skill3Label, "skill_3", new Color("c77dff")),
-            (_skill4Label, "skill_4", new Color("ffd166")),
-        ];
-
-        foreach (var (lbl, action, accent) in defs)
-        {
-            skillsRow.RemoveChild(lbl);
-            var card = new PanelContainer
-            {
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(130, 52),
-            };
-            card.AddThemeStyleboxOverride("panel", MakeRpgPanel(new Color(0.07f, 0.08f, 0.15f, 0.95f), accent, 2, 4));
-
-            var hbox = new HBoxContainer();
-            hbox.AddThemeConstantOverride("separation", 6);
-            card.AddChild(hbox);
-
-            var artSlot = new Control
-            {
-                CustomMinimumSize = new Vector2(48, 48),
-                SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            };
-            var artRect = new TextureRect
-            {
-                TextureFilter = TextureFilterEnum.Nearest,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            artRect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            artSlot.AddChild(artRect);
-
-            var iconRect = new TextureRect
-            {
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            iconRect.SetAnchorsPreset(LayoutPreset.BottomRight);
-            iconRect.OffsetLeft = -30;
-            iconRect.OffsetTop = -27;
-            iconRect.OffsetRight = 6;
-            iconRect.OffsetBottom = 9;
-            artSlot.AddChild(iconRect);
-
-            hbox.AddChild(artSlot);
-
-            lbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            lbl.HorizontalAlignment = HorizontalAlignment.Left;
-            lbl.AddThemeFontSizeOverride("font_size", 17);
-            lbl.AddThemeColorOverride("font_color", new Color("f4f6ff"));
-            hbox.AddChild(lbl);
-
-            skillsRow.AddChild(card);
-            _skillSlots.Add((iconRect, card, action, artRect));
-        }
+        if (!OathUi.Touch) BuildHotbar();
     }
 
     private void BuildCampaignBar()
@@ -396,16 +313,6 @@ public partial class CombatHudController : Control
         _synergySubLabel.AutowrapMode = _synergyTitleLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         BuildMenu();
-    }
-
-    private void RefreshControllerIcons()
-    {
-        bool touchVisible = VirtualTouchControls.Enabled;
-        foreach (var (iconRect, _, actionPath, _) in _skillSlots)
-        {
-            iconRect.Texture = touchVisible ? null : ControllerIconHelper.ResolveIcon(this, actionPath);
-        }
-        if (!touchVisible) ControllerIconHelper.ApplyToButton(_portalButton, "key/g", 34);
     }
 
     public override void _Process(double delta)
@@ -575,71 +482,10 @@ public partial class CombatHudController : Control
             TriggerBattlePortraitReaction(Live2DProfileCatalog.SelectCombatReaction(_comboCount, false, false, tookDamage, newlyAwakened));
         }
         _awakened = berserker;
-        _pad?.SetActionHint("awaken", berserker ? "사용 중" : resonance >= HaruSwordsmanship.MaxResonance
-            ? "준비" : $"{(int)resonance}%", !berserker && resonance >= HaruSwordsmanship.MaxResonance);
 
         _levelBadgeLabel.Text = $"Lv.{lv}";
         _jobLabel.Text = berserker ? $"{actor}   ·   각성 폭주!" : resonance >= HaruSwordsmanship.MaxResonance
             ? $"{actor}   ·   {(OathUi.Touch ? "" : "[V] ")}각성 가능" : $"{actor} [{clsName}] · {gold:N0}G";
-    }
-
-    private readonly (int Tenths, int Cost, bool Ready, string Hint, string Title)?[] _skillDisplay = new (int, int, bool, string, string)?[4];
-    private HaruSkillId _missedSkill;
-    private double _missTimer;
-    private int _dashTenths;
-
-    public void ShowNoSkillTarget(HaruSkillId skill)
-    {
-        _missedSkill = skill;
-        _missTimer = .95;
-    }
-
-    public void UpdateSkillCooldowns(HaruSwordsmanship sword, int dashCooldownMs)
-    {
-        if (_shownStyle != sword.Style)
-        {
-            _shownStyle = sword.Style;
-            _missTimer = 0;
-            for (int slot = 0; slot < _skillSlots.Count; slot++)
-            {
-                var art = ItemArt.Skill(_shownStyle.Family, slot);
-                _skillSlots[slot].Art.Texture = art;
-                _pad?.SetSkillArt(slot, art);
-            }
-        }
-        int dash = (dashCooldownMs + 99) / 100;
-        if (_pad is not null && _dashTenths != dash)
-        {
-            _dashTenths = dash;
-            _pad.SetActionHint("dash", dash > 0 ? $"{dash / 10.0:0.0}초" : "", dash == 0);
-        }
-        UpdateSlot(0, _skill1Label, HaruSkillId.CrimsonSlash);
-        UpdateSlot(1, _skill2Label, HaruSkillId.StarlightBrand);
-        UpdateSlot(2, _skill3Label, HaruSkillId.ResonanceDetonate);
-        UpdateSlot(3, _skill4Label, HaruSkillId.Issen);
-
-        void UpdateSlot(int index, Label label, HaruSkillId id)
-        {
-            var skill = sword.Style.Skill(id);
-            int tenths = (sword.GetCooldownMs(id) + 99) / 100;
-            int cost = sword.AuraCost(id);
-            bool ready = tenths == 0 && sword.SwordAura >= cost;
-            bool missed = ready && _missTimer > 0 && _missedSkill == id;
-            string info = missed ? "대상 없음" : skill.RoleTag;
-            if (_skillDisplay[index] == (tenths, cost, ready, info, skill.Label)) return;
-            _skillDisplay[index] = (tenths, cost, ready, info, skill.Label);
-            string resource = cost == 0 ? $"+{skill.SwordAuraGain}" : $"−{cost}";
-            string hint = tenths > 0 ? $"{tenths / 10.0:0.0}초" : ready ? info : "검기 부족";
-            if (_pad is not null)
-            {
-                _pad.SetActionHint(_skillSlots[index].ActionPath,
-                    tenths > 0 || missed ? hint : ready ? resource : $"{cost} 필요", ready && !missed, skill.Label);
-                return;
-            }
-            label.Text = $"{skill.Label} {resource}\n{hint}";
-            _skillSlots[index].Card.Modulate = tenths > 0 ? new Color("9299af") :
-                ready ? Colors.White : new Color("ffb79a");
-        }
     }
 
     public void UpdateCampaignHud(string questSummary, PortalPreview portalPreview, bool showCampaignControls)

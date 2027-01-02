@@ -52,7 +52,7 @@ window/size/mode=0
 window/size/mode.mobile=3
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/stretch/scale=1.5
+window/stretch/scale=1.0
 window/size/resizable=true
 
 [dotnet]

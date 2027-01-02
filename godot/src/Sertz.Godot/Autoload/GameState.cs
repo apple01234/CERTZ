@@ -81,6 +81,7 @@ public partial class GameState : Node
 
     public override void _Ready()
     {
+        if (Ui.VirtualTouchControls.Enabled) GetWindow().ContentScaleFactor = 1.5f;
         InventoryPlugin.Initialize(Catalog);
         SyncFromSave();
     }
