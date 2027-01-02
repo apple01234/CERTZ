@@ -1,18 +1,6 @@
 [gd_scene format=3 uid="uid://b0h4a6q7vf2ao"]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/TitleScreenController.cs" id="1_title"]
-[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/PixelBox.cs" id="pixel_box"]
-
-[sub_resource type="StyleBox" id="MenuBackground"]
-script = ExtResource("pixel_box")
-BgColor = Color(0.078, 0.044, 0.157, 0.88)
-BorderColor = Color(0.89, 0.73, 0.41, 0.78)
-Border = 2
-ShadowColor = Color(0.04, 0.02, 0.09, 0.42)
-content_margin_left = 14.0
-content_margin_top = 14.0
-content_margin_right = 14.0
-content_margin_bottom = 14.0
 
 [node name="TitleScreen" type="Control" unique_id=35342758]
 layout_mode = 3
@@ -28,7 +16,6 @@ script = ExtResource("1_title")
 [node name="Menu" type="PanelContainer" parent="." unique_id=437170655]
 custom_minimum_size = Vector2(390, 0)
 layout_mode = 0
-theme_override_styles/panel = SubResource("MenuBackground")
 
 [node name="Options" type="VBoxContainer" parent="Menu" unique_id=782645251]
 layout_mode = 2

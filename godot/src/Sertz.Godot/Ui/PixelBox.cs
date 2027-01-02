@@ -15,6 +15,24 @@ public partial class PixelBox : StyleBox
     [Export] public int ExpandMargin { get; set; }
     public bool Inlay { get; set; }
 
+    // The game's fixed palette is shared for the process lifetime. Releasing thousands of
+    // managed StyleBoxes as menus leave the tree can race Godot 4.8's RefCounted finalizer.
+    private readonly record struct Swatch(Color Fill, Color Edge, int Width, int X, int Y, Color Shadow, int Expand, bool Inlay);
+    private static readonly Dictionary<Swatch, PixelBox> Palette = new();
+
+    // Main-thread only. Callers must not modify a shared style after attaching it.
+    internal static PixelBox Shared(Color fill, Color edge, int width = 2, int x = -1, int y = -1,
+        Color shadow = default, int expand = 0, bool inlay = false)
+    {
+        var key = new Swatch(fill, edge, width, x, y, shadow, expand, inlay);
+        if (Palette.TryGetValue(key, out var box)) return box;
+        return Palette[key] = new PixelBox
+        {
+            BgColor = fill, BorderColor = edge, Border = width, ShadowColor = shadow, ExpandMargin = expand, Inlay = inlay,
+            ContentMarginLeft = x, ContentMarginRight = x, ContentMarginTop = y, ContentMarginBottom = y,
+        };
+    }
+
     public override Rect2 _GetDrawRect(Rect2 rect) => rect.Grow(ExpandMargin + Border);
 
     public override void _Draw(Rid canvas, Rect2 rect)

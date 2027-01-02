@@ -31,6 +31,33 @@ public partial class QuitRoute : Node
             AddChild(world);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Require(!GetTree().AutoAcceptQuit, "Window close still auto-quits");
+            foreach (bool paused in new[] { false, true })
+            {
+                GetTree().Paused = paused;
+                var checkpoint = File.ReadAllText(file);
+                gs.Progression.RecordChoice("resume", paused.ToString());
+                Directory.CreateDirectory(file + ".tmp");
+                world.Notification((int)NotificationApplicationPaused);
+                Require(saves.LastWriteFailed && !world.HasNode("RetrySave"), "Background opened a dialog");
+                if (!paused) Directory.Delete(file + ".tmp");
+                world.Notification((int)NotificationApplicationResumed);
+                if (paused)
+                {
+                    var retry = world.GetNode<ConfirmationDialog>("RetrySave");
+                    retry.GetCancelButton().EmitSignal(BaseButton.SignalName.Pressed);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    Require(retry.Visible && GetTree().Paused && !retry.GetCancelButton().Visible, "Resume bypassed failed save");
+                    retry.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+                    Require(retry.Visible && File.ReadAllText(file) == checkpoint, "Resume retry lost checkpoint");
+                    Directory.Delete(file + ".tmp");
+                    retry.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+                }
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Require(!saves.LastWriteFailed && !world.HasNode("RetrySave") && GetTree().Paused == paused &&
+                    SertzSaveStore.DeserializeAndVerify(File.ReadAllText(file)).Payload?.StoryChoices["resume"] == paused.ToString(),
+                    "Resume did not restore the pending save or pause state");
+            }
+            GD.Print("SERTZ_RESUME_OK");
             var previous = File.ReadAllText(file);
             gs.Progression.RecordChoice("quitTest", "unsaved");
             Directory.CreateDirectory(file + ".tmp");

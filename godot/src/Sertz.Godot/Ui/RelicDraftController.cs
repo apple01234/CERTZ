@@ -126,13 +126,8 @@ public partial class RelicDraftController : Control
             RelicRarity.Resonant => "c39afc",
             _ => "77c5d8",
         });
-        CombatHudController.StyleRpgButton(btn, new Color("1b1c39"), border);
-        btn.AddThemeStyleboxOverride("pressed", CombatHudController.MakeRpgPanel(new Color("402f62"), OathUi.Gold, 3, 6));
-        foreach (var state in new[] { "normal", "hover", "pressed", "focus" })
-        {
-            var panel = btn.GetThemeStylebox(state);
-            panel.ContentMarginLeft = panel.ContentMarginRight = 18;
-        }
+        CombatHudController.StyleRpgButton(btn, new Color("1b1c39"), border, 18);
+        btn.AddThemeStyleboxOverride("pressed", CombatHudController.MakeRpgPanel(new Color("402f62"), OathUi.Gold, 3, 6, 18));
         btn.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 18);
         btn.AddThemeConstantOverride("line_spacing", 4);
 

@@ -54,6 +54,16 @@ func touch_button(container: Node, text: String) -> void:
 	await process_frame
 	await process_frame
 
+func menu_key(code: Key) -> void:
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.physical_keycode = code
+		key.pressed = down
+		root.push_input(key, true)
+		await process_frame
+	await process_frame
+
 func check_wardrobe(hud: Node, overlay: Node) -> void:
 	var sprite: Sprite2D = current_scene.get_node("Entities/Player/Sprite2D")
 	var sheet := sprite.texture
@@ -138,8 +148,20 @@ func check_touch(hud: Node) -> void:
 				assert(root.get_visible_rect().grow(1).encloses(panel.get_global_rect()), "Clipped: " + page[0])
 				break
 		await capture(page[2])
+		if page[0] == "설정": await touch_button(overlay, "성능 표시 켜기")
 		await touch_button(overlay, page[1])
 		assert(not paused and pad.is_visible_in_tree())
+		if page[0] == "설정":
+			var meter := current_scene.find_child("PerformanceReadout", true, false) as Label
+			await capture("performance")
+			assert(meter.visible and "FPS" in meter.text and "전체 텍스처" in meter.text)
+			assert(root.get_visible_rect().encloses(meter.get_global_rect()))
+			assert(absf(meter.get_global_rect().get_center().x - root.get_visible_rect().get_center().x) < 2)
+			await touch_button(hud, "메뉴")
+			await touch_button(hud, "설정")
+			await touch_button(overlay, "성능 표시 끄기")
+			await touch_button(overlay, "계속하기")
+			assert(not meter.visible and not paused)
 	for pair in [["dash",278,82],["skill_1",326,210],["skill_2",246,302],["skill_3",132,326],["skill_4",62,230],["awaken",408,78]]:
 		var point := size - Vector2(pair[1], pair[2])
 		touch(1, point, true)
@@ -198,6 +220,75 @@ func check_story_retry() -> void:
 	assert(not paused and get_nodes_in_group("enemies").is_empty() and after.currentStageId == "village")
 	assert(after.defeatedBossKeys == before.defeatedBossKeys and after.equippedRelicIds == before.equippedRelicIds)
 	assert(after.challenges == before.challenges)
+
+# Run with a fresh profile, --disable-render-loop and -- --meadow-bench.
+# Wall-clock scene setup and a forced draw are separate from the gate fade and gameplay FPS.
+func measure_meadows() -> void:
+	assert(DisplayServer.get_name() != "headless")
+	var folder := "res://assets/story/may/"
+	var stages: Array[String] = []
+	for file in ResourceLoader.list_directory(folder):
+		if file.ends_with(".png") and FileAccess.file_exists("res://assets/story/" + file.get_basename() + ".json"):
+			stages.append(file.get_basename())
+	stages.sort()
+	assert(stages.size() == 24)
+	var setup: Array[int] = []
+	var totals: Array[int] = []
+	var bytes := 0
+	var peak := 0
+	var dialogue := current_scene.get_node("OverlayLayer/DialogueOverlay")
+	print("MEADOW_DEVICE ", RenderingServer.get_video_adapter_name(), " ", root.size)
+	for stage in stages:
+		var start := Time.get_ticks_usec()
+		current_scene.call("LoadCampaignStage", stage, false, false, false)
+		setup.append(Time.get_ticks_usec() - start)
+		await process_frame
+		RenderingServer.force_draw(false)
+		RenderingServer.force_sync()
+		totals.append(Time.get_ticks_usec() - start)
+		var ground := current_scene.get_node("Entities/StoryWorld/Meadow") as Sprite2D
+		assert(ground.texture.resource_path == folder + stage + ".png")
+		var image := ground.texture.get_image()
+		var size := image.get_data_size()
+		peak = maxi(peak, size)
+		bytes += size
+		print("MEADOW_SAMPLE ", stage, " ", image.get_size(), " fmt=", image.get_format(), " bytes=", size,
+			" all_textures=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED),
+			" setup_us=", setup[-1], " draw_total_us=", totals[-1])
+		for i in 100:
+			if not dialogue.visible: break
+			await press(dialogue, "")
+		if stage in ["lilacworld1x1", "village", "lilacworld6x1"]:
+			# Same frame, camera and actors. Only the original grass grade changes.
+			RenderingServer.force_draw(false)
+			root.get_texture().get_image().save_png(OS.get_environment("XDG_DATA_HOME") + "/" + stage + "-plain.png")
+			var grade := ShaderMaterial.new()
+			grade.shader = load("res://assets/story/Meadow.gdshader")
+			ground.material = grade
+			RenderingServer.force_draw(false)
+			root.get_texture().get_image().save_png(OS.get_environment("XDG_DATA_HOME") + "/" + stage + "-graded.png")
+			ground.material = null
+	setup.sort()
+	totals.sort()
+	# Probe one extra uncached copy at a time after timing. Include the renderer's actual
+	# allocation delta, not the PNG size or the entire scene's texture count.
+	var allocated := 0
+	var released := 0
+	for stage in stages:
+		RenderingServer.force_sync()
+		var before := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
+		var copy := ResourceLoader.load(folder + stage + ".png", "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+		assert(copy and copy.get_rid().is_valid())
+		RenderingServer.force_sync()
+		var loaded := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
+		copy = null
+		RenderingServer.force_sync()
+		var after := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
+		allocated += loaded - before
+		released += loaded - after
+		print("MEADOW_TEXTURE ", stage, " allocated=", loaded - before, " released=", loaded - after)
+	print("MEADOW_TEXTURE_TOTAL allocated=", allocated, " released=", released)
+	print("SERTZ_MEADOWS_OK bytes=", bytes, " peak=", peak, " setup_us=", setup, " draw_total_us=", totals)
 
 func measure_field() -> void:
 	for i in 60: await process_frame
@@ -465,6 +556,10 @@ func play() -> void:
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var overlay = current_scene.get_node("OverlayLayer")
 	await capture("world")
+	if OS.get_cmdline_user_args().has("--meadow-bench"):
+		await measure_meadows()
+		await finish_play()
+		return
 	if simulated:
 		assert(current_scene.get_node("Entities/Player/Sprite2D").texture.resource_path.ends_with("/vellica.png"))
 		assert(hud.find_child("BattlePortrait", true, false).texture.resource_path.ends_with("vellica-face.webp"))
@@ -608,13 +703,26 @@ func play() -> void:
 	await capture("inventory")
 	var inspection := overlay.find_child("Inspection", true, false) as Control
 	assert(not inspection.visible)
-	if simulated: await touch_button(overlay, "왕국 기사검")
-	else: await press(overlay, "왕국 기사검")
+	var sword := button(overlay, "왕국 기사검")
+	assert("왕국 기사검" in sword.text and "희귀" in sword.text and "장착 중" in sword.text)
+	var slots := sword.get_parent() as GridContainer
+	print("SERTZ_SLOTS cols=",slots.columns," size=",sword.size," screen=",root.size)
+	if simulated:
+		await touch_button(overlay, "왕국 기사검")
+	else:
+		assert(root.gui_get_focus_owner() == slots.get_child(0))
+		await menu_key(KEY_RIGHT)
+		assert(root.gui_get_focus_owner() == slots.get_child(1))
+		await menu_key(KEY_RIGHT)
+		assert(root.gui_get_focus_owner() == sword and not inspection.visible)
+		await menu_key(KEY_ENTER)
 	assert(inspection.is_visible_in_tree() and inspection.find_children("*", "Label", true, false).any(func(l): return l.text == "왕국 기사검"))
 	assert(inspection.find_child("Apply", true, false).disabled and button(overlay, "검기 물약 사용"))
 	await capture("inventory-compare")
 	if simulated: await touch_button(overlay, "뒤로")
-	else: await press(overlay, "뒤로")
+	else:
+		await menu_key(KEY_ESCAPE)
+		assert(root.gui_get_focus_owner() == sword)
 	assert(not inspection.visible and button(overlay, "전투 외형 변경") and save_data().equippedWeaponKey == "sfw_kingdom")
 	pots = save_data().mpPotions
 	if simulated: await touch_button(overlay, "검기 물약 사용")
@@ -632,6 +740,27 @@ func play() -> void:
 	assert(save_data().challenges.rushIndex == 1 and save_data().equippedRelicIds == progress.equippedRelicIds)
 	assert(save_data().currentStageId == "village")
 	assert(save_data().equippedArmorKey == "sfa_forest" and save_data().mpPotions == pots - 1)
+	if OS.get_cmdline_user_args().has("--menu-stress"):
+		# Reproduce 4.8's intermittent RefCounted finalizer crash between the village and ending.
+		var orphans := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		for i in 20:
+			hud = current_scene.get_node("HudLayer/CombatHud")
+			overlay = current_scene.get_node("OverlayLayer")
+			await press(hud, "가방")
+			for n in 5:
+				await press(overlay, "상점 가기")
+				await press(overlay, "내 가방 보기")
+				await press(overlay, "왕국 기사검")
+				await press(overlay, "뒤로")
+			await press(overlay, "도전")
+			button(overlay, "시작 화면").pressed.emit()
+			await scene_changed
+			current_scene.get_node("Menu/Options/ContinueButton").pressed.emit()
+			await scene_changed
+			await process_frame
+			assert(save_data().currentStageId == "village")
+		assert(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) <= orphans)
+		print("SERTZ_MENU_STRESS_OK reloads=20 comparisons=100")
 	await check_epilogue()
 	await check_landmarks()
 	await finish_play()

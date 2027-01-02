@@ -11,11 +11,7 @@ internal static class BattleLookRow
         row.AddThemeConstantOverride("separation", 12);
         static PixelBox Frame(string edge, int width)
         {
-            var box = new PixelBox { BgColor = new Color("231d42ed"), BorderColor = new Color(edge),
-                ShadowColor = new Color("19163677") };
-            box.Border = width;
-            box.SetContentMarginAll(6);
-            return box;
+            return PixelBox.Shared(new Color("231d42ed"), new Color(edge), width, 6, 6, new Color("19163677"));
         }
         void ShowLook(BattleLook chosen, bool interactive)
         {
@@ -31,9 +27,7 @@ internal static class BattleLookRow
         var normal = Frame("c0c8eb", 2);
         var chosen = Frame("ffdb88", 4);
         var hover = Frame("fffdef", 3);
-        var focus = Frame("b3faff", 2);
-        focus.BgColor = Colors.Transparent;
-        focus.ExpandMargin = 4;
+        var focus = PixelBox.Shared(Colors.Transparent, new Color("b3faff"), 2, 6, 6, new Color("19163677"), 4);
         foreach (var look in BattleLook.Choices)
         {
             var item = new Button { Name = look.Id, CustomMinimumSize = Vector2.One * (OathUi.Touch ? 98 : 84),

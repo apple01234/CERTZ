@@ -160,13 +160,16 @@ public partial class WorldController
         _dialogue.PlaySequence(PrologueLoader.ToDialogueLines(Step(id).Lines), () =>
         {
             if (!p.MarkCutsceneSeen("lesson:" + id)) return;
-            if (id == "ending")
+            if (id != "ending") { SaveRoom(); return; }
+            // Grant once. A retry writes the same lesson marker and rewards, not the dialogue callback.
+            p.GrantRewards(gs.Catalog!, 40, 48);
+            void OfferRelic()
             {
-                p.GrantRewards(gs.Catalog!, 40, 48);
                 _hud.ShowSynergyBanner("수련 보고", "48 G · EXP 40");
+                OpenRelicDraft(starter: true);
             }
-            SaveRoom();
-            if (id == "ending") OpenRelicDraft(starter: true);
+            if (SaveRoom()) OfferRelic();
+            else RetrySave(gs.SaveCampaignProgress, "수련 보상 48 G와 경험치 40을 저장하지 못했어요.", OfferRelic);
         });
     }
 

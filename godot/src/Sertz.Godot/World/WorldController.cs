@@ -61,7 +61,8 @@ public partial class WorldController : Node2D
     private StoryBoss2D? _activeStoryBoss;
 
     private bool _previousAutoQuit;
-    private ConfirmationDialog? _quitRetry;
+    private ConfirmationDialog? _saveRetry;
+    private bool _retryOnResume;
 
     public override void _Ready()
     {
@@ -110,6 +111,7 @@ public partial class WorldController : Node2D
             if (OathUi.Touch) _hud.Visible = !typing && !_transitioning;
         };
         _desktop = new DesktopMenu { Name = "DesktopMenu" };
+        _desktop.PerformanceRequested += TogglePerfOverlay;
         GetNode<CanvasLayer>("OverlayLayer").AddChild(_desktop);
         _hud.PauseRequested += _desktop.Open;
         GetNode<CanvasLayer>("HudLayer").AddChild(_mmoChat);
@@ -205,14 +207,30 @@ public partial class WorldController : Node2D
     public override void _Notification(int what)
     {
         if (!IsNodeReady()) return;
+        if (_saveRetry is { } retry)
+        {
+            // Never bypass a pending result with a second OS close, or stack dialogs on resume.
+            if (what == NotificationWMCloseRequest && retry.Name == "RetryQuit")
+                retry.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+            return;
+        }
         if (what == NotificationWMCloseRequest)
         {
             RequestQuit();
             return;
         }
-        if (what == NotificationApplicationPaused)
-            GameState.Instance?.SaveCampaignProgress();
-        if (what != NotificationWMGoBackRequest || _quitRetry is not null || _transitioning || !OathUi.Touch) return;
+        if (GameState.Instance is { RunMode: GameRunMode.StoryCampaign } gs)
+        {
+            if (what == NotificationApplicationPaused)
+                _retryOnResume = !gs.SaveCampaignProgress();
+            if (what == NotificationApplicationResumed && _retryOnResume)
+            {
+                _retryOnResume = false;
+                if (SaveManager.Instance?.LastWriteFailed == true && !gs.SaveCampaignProgress())
+                    RetrySave(gs.SaveCampaignProgress, "앱을 나갈 때 진행 상황을 저장하지 못했어요.");
+            }
+        }
+        if (what != NotificationWMGoBackRequest || _transitioning || !OathUi.Touch) return;
         if (_desktop.Visible) _desktop.Close();
         else if (_worldMenu.Visible) _worldMenu.Back();
         else if (_journal.Visible) _journal.Back();
@@ -229,19 +247,21 @@ public partial class WorldController : Node2D
             return;
         }
 
-        // A second close request retries the same save without nesting windows or losing pause ownership.
-        if (_quitRetry is not null)
-        {
-            _quitRetry.DialogText = "다시 저장하지 못했습니다.\n저장 공간과 쓰기 권한을 확인하세요.";
-            return;
-        }
+        RetrySave(gs.SaveCampaignProgress, "진행 상황을 저장하지 못했어요.", quit: true);
+    }
+
+    private void RetrySave(Func<bool> write, string reason, Action? resume = null, bool quit = false)
+    {
+        if (_saveRetry != null) return;
         bool wasPaused = GetTree().Paused;
+        var focus = GetViewport().GuiGetFocusOwner();
         GetTree().Paused = true;
-        var prompt = _quitRetry = new ConfirmationDialog
+        var prompt = _saveRetry = new ConfirmationDialog
         {
-            Name = "RetryQuit", Title = "저장 실패", Exclusive = true, Borderless = true, DialogHideOnOk = false,
-            DialogText = "진행 상황을 저장하지 못했습니다.\n저장 공간을 확인한 뒤 다시 시도하세요.",
-            OkButtonText = "다시 저장하고 종료", CancelButtonText = "게임으로 돌아가기",
+            Name = quit ? "RetryQuit" : "RetrySave", Title = "저장 실패", Exclusive = true, Borderless = true, DialogHideOnOk = false,
+            DialogText = reason + "\n저장 공간을 확인한 뒤 다시 시도해 주세요.",
+            OkButtonText = quit ? "다시 저장하고 종료" : "다시 저장",
+            CancelButtonText = "게임으로 돌아가기",
             ProcessMode = ProcessModeEnum.Always,
         };
         AddChild(prompt);
@@ -251,15 +271,37 @@ public partial class WorldController : Node2D
         prompt.GetOkButton().CustomMinimumSize = prompt.GetCancelButton().CustomMinimumSize = new(202, 48);
         OathUi.Button(prompt.GetOkButton(), true);
         OathUi.Button(prompt.GetCancelButton());
-        prompt.Confirmed += RequestQuit;
-        prompt.Canceled += () =>
+        void Finish(bool saved)
         {
-            _quitRetry = null;
+            if (_saveRetry != prompt) return;
+            _saveRetry = null;
+            prompt.Hide();
             prompt.QueueFree();
             GetTree().Paused = wasPaused;
+            if (quit && saved) { GetTree().Quit(); return; }
+            if (IsInstanceValid(focus) && focus!.IsVisibleInTree()) focus.GrabFocus();
+            resume?.Invoke();
+        }
+        prompt.Confirmed += () =>
+        {
+            if (_saveRetry != prompt) return;
+            if (write()) Finish(true);
+            else prompt.DialogText = reason + "\n저장 공간과 쓰기 권한을 확인해 주세요.";
         };
-        prompt.PopupCentered(new Vector2I(520, 202));
-        prompt.GetOkButton().GrabFocus();
+        void ShowRetry()
+        {
+            if (_saveRetry != prompt || !prompt.IsInsideTree()) return;
+            prompt.PopupCentered(new Vector2I(560, 202));
+            prompt.GetOkButton().GrabFocus();
+        }
+        // Only a quit request can be withdrawn. Esc schedules a deferred hide in AcceptDialog.
+        prompt.GetCancelButton().Visible = quit;
+        prompt.Canceled += () =>
+        {
+            if (quit) Finish(false);
+            else Callable.From(ShowRetry).CallDeferred();
+        };
+        ShowRetry();
     }
 
     public override void _ExitTree()
@@ -297,7 +339,10 @@ public partial class WorldController : Node2D
             double ms = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
             int nodes = (int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
             int relics = GameState.Instance?.BuildProfile?.Equipped.Count ?? 0;
-            _perfOverlay.Text = $"FPS {fps:F0} ({ms:F1}ms) | Nodes {nodes} | 티어:[{_endgame.CurrentTier.Name}] | 탑:{_endgame.TowerFloor}층(최고{_endgame.TowerBestFloor}) | 유물:{relics} | [F6]탑 [F7]보스러시 [F8]티어 [F9]숨김";
+            var textures = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed);
+            string memory = textures > 0 ? $"{textures / 1048576.0:F1} MiB" : "측정 불가";
+            _perfOverlay.Text = OathUi.Touch ? $"{fps:F0} FPS  ·  전체 텍스처 {memory}" :
+                $"FPS {fps:F0} ({ms:F1}ms) | 전체 텍스처 {memory} | Nodes {nodes} | 티어:[{_endgame.CurrentTier.Name}] | 탑:{_endgame.TowerFloor}층(최고{_endgame.TowerBestFloor}) | 유물:{relics} | [F6]탑 [F7]보스러시 [F8]티어 [F9]숨김";
         }
         _hud.UpdateSkillCooldowns(_player.Swordsmanship, _player.Combat.DashCooldownTimerMs);
         if (_room != null && !_transitioning) Guide((float)delta);
@@ -1029,15 +1074,20 @@ public partial class WorldController : Node2D
 
     private void OnArenaBossDefeated()
     {
-        _runEnded = true;
         _hud.HideBossBar();
+        EndArena(true);
+    }
 
-        GameState.Instance?.SaveArenaResult(completed: true);
-
-        _dialogue.PlaySequence(CanonLore.VictoryCutscene, () =>
-        {
-            GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn");
-        });
+    private void EndArena(bool won)
+    {
+        if (_runEnded) return;
+        _runEnded = true;
+        bool Save() => GameState.Instance!.SaveArenaResult(won);
+        void Finish() => _dialogue.PlaySequence(won ? CanonLore.VictoryCutscene :
+            [new DialogueLine("하루", "haru", "지금은 쓰러졌지만… 검을 놓을 수 없어. 다시 일어서자.")],
+            () => GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn"));
+        if (Save()) Finish();
+        else RetrySave(Save, "전투 수련 결과를 저장하지 못했어요.", Finish);
     }
 
     // ------------------------------------------------------------------
@@ -1146,23 +1196,26 @@ public partial class WorldController : Node2D
 
     private void OnRelicChosen(string relicId)
     {
+        var gs = GameState.Instance!;
         var relic = RelicCatalog.FindById(relicId);
-        if (relic is not null)
+        if (relic is not null) gs.ClaimRelic(relic, _relicDraft.EquipOnClaim);
+        void FinishChoice()
         {
-            GameState.Instance?.ClaimRelic(relic, _relicDraft.EquipOnClaim);
-            AudioManager.Instance?.PlaySaveStarChime();
-            _hud.ShowSynergyBanner(relic.Name, _relicDraft.EquipOnClaim ? relic.RuleSummary : "보관 완료 · 가방에서 유물을 교체할 수 있어요.");
+            if (relic is not null)
+            {
+                AudioManager.Instance?.PlaySaveStarChime();
+                _hud.ShowSynergyBanner(relic.Name, _relicDraft.EquipOnClaim ? relic.RuleSummary : "보관 완료 · 가방에서 유물을 교체할 수 있어요.");
+            }
+            if (gs.RunMode == GameRunMode.StoryCampaign)
+            {
+                RefreshCampaignHud();
+                if (_worldMenu.InChallenge) _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
+            }
+            else StartArenaWave(gs.CurrentWave + 1);
         }
-
-        if (GameState.Instance?.RunMode == GameRunMode.StoryCampaign)
-        {
-            RefreshCampaignHud();
-            if (_worldMenu.InChallenge) _worldMenu.Open(WorldMenuOverlay.MenuTab.Challenge);
-            return;
-        }
-
-        int nextWave = (GameState.Instance?.CurrentWave ?? 1) + 1;
-        StartArenaWave(nextWave);
+        if (gs.RunMode == GameRunMode.StoryCampaign && SaveManager.Instance?.LastWriteFailed == true)
+            RetrySave(gs.SaveCampaignProgress, "선택한 유물을 저장하지 못했어요.", FinishChoice);
+        else FinishChoice();
     }
 
     private void OnPlayerDefeated()
@@ -1219,13 +1272,7 @@ public partial class WorldController : Node2D
             return;
         }
 
-        _runEnded = true;
-        GameState.Instance?.SaveArenaResult(completed: false);
-
-        _dialogue.PlaySequence(
-            [new DialogueLine("하루", "haru", "지금은 쓰러졌지만… 검을 놓을 수 없어. 다시 일어서자.")],
-            () => GetTree().ChangeSceneToFile("res://scenes/TitleScreen.tscn")
-        );
+        EndArena(false);
     }
 
     private void OnImpactRequested(int hitstopMs, double cameraTrauma, double flashAlpha)
@@ -1356,18 +1403,26 @@ public partial class WorldController : Node2D
             var layer = new CanvasLayer { Layer = 40 };
             _perfOverlay = new Label
             {
-                Position = new Vector2(14, 6),
-                Size = new Vector2(1240, 24),
+                Name = "PerformanceReadout",
+                Position = OathUi.Touch ? new Vector2(0, -36) : new Vector2(14, 6),
+                Size = new Vector2(OathUi.Touch ? 0 : 1240, 24),
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
-            _perfOverlay.AddThemeFontSizeOverride("font_size", 13);
+            _perfOverlay.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 20 : 13);
             _perfOverlay.AddThemeConstantOverride("outline_size", 4);
             _perfOverlay.AddThemeColorOverride("font_color", new Color("7dff9c"));
             layer.AddChild(_perfOverlay);
             AddChild(layer);
-            return;
+            if (OathUi.Touch)
+            {
+                _perfOverlay.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
+                _perfOverlay.OffsetTop = -38 - OathUi.Inset(_hud).Y;
+                _perfOverlay.OffsetBottom = -OathUi.Inset(_hud).Y;
+                _perfOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+            }
         }
-        _perfOverlay.Visible = !_perfOverlay.Visible;
+        else _perfOverlay.Visible = !_perfOverlay.Visible;
+        _desktop.ShowPerformanceState(_perfOverlay.Visible);
     }
 
     private void CycleTier()

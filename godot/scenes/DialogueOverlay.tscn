@@ -1,14 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://src/Sertz.Godot/Ui/DialogueOverlayController.cs" id="1_dlg"]
-[ext_resource type="Script" path="res://src/Sertz.Godot/Ui/PixelBox.cs" id="pixel_box"]
-
-[sub_resource type="StyleBox" id="Dialogue"]
-script = ExtResource("pixel_box")
-BgColor = Color(0.045, 0.05, 0.11, 0.96)
-BorderColor = Color(0.86, 0.69, 0.42, 0.95)
-Border = 3
-ShadowColor = Color(0, 0, 0, 0.7)
 
 [node name="DialogueOverlay" type="Control"]
 process_mode = 3
@@ -29,7 +21,6 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 72.0
 offset_top = -236.0
-theme_override_styles/panel = SubResource("Dialogue")
 offset_right = -72.0
 offset_bottom = -22.0
 grow_horizontal = 2

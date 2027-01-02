@@ -8,6 +8,12 @@ namespace Sertz.Godot.Ui;
 public partial class DesktopMenu : Control
 {
     public bool IsTitle { get; init; }
+    public event Action? PerformanceRequested;
+    private Button? _performance;
+    internal void ShowPerformanceState(bool enabled)
+    {
+        if (_performance != null) _performance.Text = enabled ? "성능 표시 끄기" : "성능 표시 켜기";
+    }
 
     private const string ConfigPath = "user://desktop.cfg";
     private readonly PlatformUiProfile _platform = PlatformUiProfile.For(VirtualTouchControls.Enabled);
@@ -216,8 +222,7 @@ public partial class DesktopMenu : Control
     {
         var button = new Button { Name = name, Text = text, CustomMinimumSize = new(0, 36) };
         OathUi.Button(button, primary, 17);
-        var focus = new PixelBox { BgColor = Colors.Transparent, BorderColor = new Color("ffe29c") };
-        focus.Border = 2;
+        var focus = PixelBox.Shared(Colors.Transparent, new Color("ffe29c"));
         button.AddThemeStyleboxOverride("focus", focus);
         button.Pressed += onPress;
         _focusRing.Add(button);
@@ -396,6 +401,12 @@ public partial class DesktopMenu : Control
             Bind("오른쪽 위 메뉴", "가방 · 전직 · 지도 · 교감");
             Bind("인물 터치", "표정과 반응 보기");
             Bind("대화창 터치", "대사 넘기기 · 선택지");
+            if (!IsTitle)
+            {
+                _performance = ActionButton("Performance", "성능 표시 켜기", () => PerformanceRequested?.Invoke());
+                _performance.CustomMinimumSize = new(0, 52);
+                keys.AddChild(_performance);
+            }
         }
 
         var footer = new HBoxContainer();

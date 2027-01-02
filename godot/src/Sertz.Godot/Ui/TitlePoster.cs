@@ -70,7 +70,7 @@ public partial class TitleScreenController
             };
         }
         _costume.VerticalAlignment = VerticalAlignment.Center;
-        _costume.AddThemeStyleboxOverride("normal", new PixelBox { BgColor = new Color("201b3cf0"), BorderColor = new Color("8d7bb8") });
+        _costume.AddThemeStyleboxOverride("normal", PixelBox.Shared(new Color("201b3cf0"), new Color("8d7bb8")));
         _costume.AddThemeColorOverride("font_color", new Color("ffefc7"));
         _costume.AddThemeColorOverride("font_outline_color", new Color("211837"));
         _costume.AddThemeConstantOverride("outline_size", 3);

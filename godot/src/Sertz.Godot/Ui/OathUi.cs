@@ -34,10 +34,7 @@ internal static class OathUi
 
     internal static PixelBox Frame(int margin = 0)
     {
-        var box = new PixelBox { BgColor = Ink, BorderColor = new Color("8781be"), Border = 2,
-            ShadowColor = new Color("07081bbf"), Inlay = true };
-        box.SetContentMarginAll(margin);
-        return box;
+        return PixelBox.Shared(Ink, new Color("8781be"), 2, margin, margin, new Color("07081bbf"), inlay: true);
     }
 
     internal static void Button(Button button, bool active = false, int size = 18)

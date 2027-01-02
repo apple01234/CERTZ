@@ -2,6 +2,7 @@
 using Godot;
 using Sertz.Core.Save;
 using Sertz.Godot.Autoload;
+using Sertz.Godot.World;
 using System.IO;
 using File = System.IO.File;
 
@@ -40,6 +41,28 @@ public partial class SaveRoute : Node
             gs.ContinueCampaign();
             gs.RunMode = GameRunMode.TrainingArena;
             Require(gs.SaveArenaResult(false) && manager.CurrentSave.Level == 45, "Training replaced campaign progress");
+            foreach (bool won in new[] { true, false })
+            {
+                var world = GD.Load<PackedScene>("res://scenes/World.tscn").Instantiate<WorldController>();
+                AddChild(world);
+                var before = manager.CurrentSave;
+                Directory.CreateDirectory(primary + ".tmp");
+                world.Call("EndArena", won);
+                var prompt = world.GetNode<ConfirmationDialog>("RetrySave");
+                world.Notification((int)NotificationWMCloseRequest);
+                prompt.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+                Require(prompt.Visible && manager.LastWriteFailed && manager.CurrentSave == before, "Lost pending arena result");
+                Directory.Delete(primary + ".tmp");
+                prompt.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+                world.Call("EndArena", won);
+                var after = manager.LoadOrCreate();
+                Require(after.RunsCompleted == before.RunsCompleted + (won ? 1 : 0) && after.Level == 45 &&
+                    !prompt.Visible && after.BestWaveReached == 4, "Repeated or lost arena result");
+                world.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                GetTree().Paused = false;
+            }
+            GD.Print("SERTZ_ARENA_RETRY_OK");
             gs.ContinueCampaign();
 
             string good = File.ReadAllText(primary);
@@ -50,7 +73,7 @@ public partial class SaveRoute : Node
             Require(gs.StartNewCampaign() && !manager.LastWriteFailed, "Retry failed");
             Require(manager.CurrentSave.Level == 1 && !manager.CurrentSave.BossDioDefeated
                 && manager.CurrentSave.StoryChoices.Count == 0 && gs.UnlockedRelicIds.Count == 0
-                && manager.CurrentSave.RunsCompleted == 1, "New game leaked old campaign or lost training records");
+                && manager.CurrentSave.RunsCompleted == 2, "New game leaked old campaign or lost training records");
 
             File.WriteAllText(primary, "damaged");
             manager.LoadOrCreate();

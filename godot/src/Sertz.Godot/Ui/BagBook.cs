@@ -64,9 +64,7 @@ internal static class BagBook
 
     internal static PixelBox Tile(string bg, string edge, int padding = 6)
     {
-        var box = CombatHudController.MakeRpgPanel(new Color(bg), new Color(edge), 2, padding);
-        box.ShadowColor = new Color("96744488");
-        return box;
+        return PixelBox.Shared(new Color(bg), new Color(edge), 2, padding, Math.Max(4, padding - 2), new Color("96744488"));
     }
 
     internal static void Button(Button button, bool active = false)
@@ -75,11 +73,41 @@ internal static class BagBook
         button.AddThemeStyleboxOverride("hover", Tile("fff1ba", "a65a2a"));
         button.AddThemeStyleboxOverride("pressed", Tile("ae5130", "542622"));
         button.AddThemeStyleboxOverride("disabled", Tile("decba2", "af936d"));
-        button.AddThemeStyleboxOverride("focus", new PixelBox { BorderColor = new Color("1f7064"), Border = 3, ExpandMargin = 2 });
+        button.AddThemeStyleboxOverride("focus", PixelBox.Shared(Colors.Transparent, new Color("1f7064"), 3, expand: 2));
         button.AddThemeColorOverride("font_color", active ? new Color("fff2cb") : Ink);
         button.AddThemeColorOverride("font_disabled_color", new Color("65523d"));
         button.AddThemeColorOverride("font_hover_color", Ink);
         button.AddThemeColorOverride("font_focus_color", active ? new Color("fff2cb") : Ink);
+    }
+
+    internal static void Slots(ScrollContainer list, GridContainer grid)
+    {
+        int count = grid.GetChildCount();
+        grid.Name = "BagSlots";
+        // Two rows on a short page; keep the last row aligned even when filtering or resizing.
+        for (int i = 0; i < Math.Max(3, 8 - count); i++)
+        {
+            var slot = new Panel { CustomMinimumSize = new(0, 120), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+            slot.AddThemeStyleboxOverride("panel", Tile("d8c396", "b29563"));
+            grid.AddChild(slot);
+        }
+        void Fit()
+        {
+            // Account for canvas stretch: a phone and a tablet can have identical logical viewports.
+            float width = list.Size.X - list.GetVScrollBar().GetCombinedMinimumSize().X;
+            float physical = width * list.GetViewport().GetScreenTransform().Scale.X;
+            int columns = Math.Clamp((int)((width + 10) / (OathUi.Touch ? 166 : 156)), 2, 4);
+            if (OathUi.Touch) columns = Math.Min(columns, Math.Max(2, (int)(physical / 142)));
+            grid.Columns = columns;
+            int total = Math.Max(2, (count + columns - 1) / columns) * columns;
+            for (int i = count; i < grid.GetChildCount(); i++) grid.GetChild<Control>(i).Visible = i < total;
+        }
+        list.Resized += Fit;
+        var viewport = list.GetViewport();
+        viewport.SizeChanged += Fit;
+        list.TreeExiting += () => viewport.SizeChanged -= Fit;
+        Fit();
     }
 
     internal static void Portrait(VBoxContainer side, BattleLook look, EffectiveCombatStats stats, int hp)
@@ -112,7 +140,7 @@ internal static class BagBook
             ("보스 피해", $"{stats.BossDamageMultiplier*100:0.#}%") })
         {
             var bg = new PanelContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-            bg.AddThemeStyleboxOverride("panel", new PixelBox { BgColor = new Color(index++%2==0 ? "e6ce9e" : "f1dfb5"), Border = 0 });
+            bg.AddThemeStyleboxOverride("panel", PixelBox.Shared(new Color(index++%2==0 ? "e6ce9e" : "f1dfb5"), Colors.Transparent, 0));
             values.AddChild(bg);
             var bar = new HBoxContainer();
             bg.AddChild(bar);

@@ -194,7 +194,7 @@ public partial class WorldMenuOverlay : Control
         Visible = true;
         GetTree().Paused = true;
         Refresh();
-        if (_tabs.TryGetValue(tab, out var button)) button.GrabFocus();
+        if ((!Book || OathUi.Touch) && _tabs.TryGetValue(tab, out var button)) button.GrabFocus();
     }
 
     public void Close()
@@ -288,7 +288,7 @@ public partial class WorldMenuOverlay : Control
         _gearFilter = "";
         _activeTab = tab;
         Refresh(feedback);
-        if (_tabs.TryGetValue(tab, out var button)) button.GrabFocus();
+        if ((!Book || OathUi.Touch) && _tabs.TryGetValue(tab, out var button)) button.GrabFocus();
     }
 
     private void ClearContent()
@@ -315,6 +315,8 @@ public partial class WorldMenuOverlay : Control
     {
         if (feedback.Length == 0) ((ScrollContainer)_contentBox.GetParent()).ScrollVertical = 0;
         ClearContent();
+        // The book's equipment list scrolls independently; only it should track the focused slot.
+        _scroll.FollowFocus = !Book;
         _contentBox.SizeFlagsVertical = Book ? SizeFlags.ExpandFill : SizeFlags.Fill;
         _backdrop.Color = new Color(.03f, .04f, .08f, Book ? .43f : .80f);
         _window.AddThemeStyleboxOverride("panel", Book ? BagBook.Tile("40262af5", "c58a4e", 0) : OathUi.Frame());
@@ -569,12 +571,7 @@ public partial class WorldMenuOverlay : Control
         {
             CustomMinimumSize = OathUi.Touch ? new(0, 370) : new(760, 0),
         };
-        var frameStyle = new PixelBox
-        {
-            BgColor = new Color(0.03f, 0.05f, 0.11f, 1f),
-            BorderColor = new Color("d8b26a"),
-        };
-        frameStyle.Border = 2;
+        var frameStyle = PixelBox.Shared(new Color(0.03f, 0.05f, 0.11f, 1f), new Color("d8b26a"));
         mapFrame.AddThemeStyleboxOverride("panel", frameStyle);
         if (OathUi.Touch) _contentBox.AddChild(mapFrame);
         else
@@ -651,15 +648,12 @@ public partial class WorldMenuOverlay : Control
             pinBtn.OffsetBottom = -pinBtn.OffsetTop;
             pinBtn.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 19 : 16);
 
-            var pinStyle = new PixelBox
-            {
-                BgColor = isCurrent ? new Color(0.18f, 0.12f, 0.04f, 0.94f) : new Color(0.05f, 0.07f, 0.15f, 0.88f),
-                BorderColor = isCurrent ? new Color("ffe48a") : (unlocked ? new Color(hex) : new Color("5a6070")),
-            };
-            pinStyle.Border = 2;
+            var pinStyle = PixelBox.Shared(
+                isCurrent ? new Color(0.18f, 0.12f, 0.04f, 0.94f) : new Color(0.05f, 0.07f, 0.15f, 0.88f),
+                isCurrent ? new Color("ffe48a") : (unlocked ? new Color(hex) : new Color("5a6070")));
             pinBtn.AddThemeStyleboxOverride("normal", pinStyle);
             pinBtn.AddThemeStyleboxOverride("hover", CombatHudController.MakeRpgPanel(OathUi.Lilac, OathUi.Gold, 2, 2));
-            pinBtn.AddThemeStyleboxOverride("focus", new PixelBox { BorderColor = OathUi.Gold, ExpandMargin = 2 });
+            pinBtn.AddThemeStyleboxOverride("focus", PixelBox.Shared(Colors.Transparent, OathUi.Gold, expand: 2));
             pinBtn.AddThemeStyleboxOverride("disabled", pinStyle);
             pinBtn.AddThemeColorOverride("font_color", isCurrent ? new Color("ffe48a") : Colors.White);
 
@@ -965,12 +959,12 @@ public partial class WorldMenuOverlay : Control
             _ => prog.EquippedAccessoryKey,
         };
         (string Id, string Label)[] slots = [("weapon", "무기"), ("armor", "방어구"), ("accessory", "장신구")];
-        var worn = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        if (!shop) side.AddChild(worn);
+        var worn = shop ? null : new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        if (worn != null) side.AddChild(worn);
         foreach (var (id, label) in slots)
         {
             var item = catalog.FindEquipment(EquippedKey(id));
-            if (!shop)
+            if (worn != null)
             {
                 var border = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 border.AddThemeStyleboxOverride("panel", BagBook.Tile("ecdaae", "b79564"));
@@ -1060,7 +1054,7 @@ public partial class WorldMenuOverlay : Control
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
         right.AddChild(list);
-        var grid = new GridContainer { Columns = shop ? (OathUi.Touch ? 2 : 1) : 5, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var grid = new GridContainer { Columns = OathUi.Touch ? 2 : 1, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         if (!shop) grid.SizeFlagsVertical = SizeFlags.ExpandFill;
         grid.AddThemeConstantOverride("h_separation", 10);
         grid.AddThemeConstantOverride("v_separation", 10);
@@ -1087,20 +1081,23 @@ public partial class WorldMenuOverlay : Control
             };
             string line = CompareStats(item, equipped);
             var button = ItemButton(item.Key, $"{item.Name}\n{rank}    {action}", active ? "eac375" : accent, false);
-            button.AccessibilityName = $"{item.Name} {line} {action}";
+            button.AccessibilityName = $"{item.Name} {rank} {line} {action}";
             button.TooltipText = $"{item.Name}   Lv.{item.ReqLevel}\n{line}\n{(shop ? $"가격 {item.Price:N0} G" : action)}";
             if (!shop)
             {
                 BagBook.Button(button);
+                button.Name = item.Key;
                 button.AddThemeStyleboxOverride("normal", BagBook.Tile(active ? "ffe19c" : "dfc692", active ? "a05123" : "977047"));
                 button.IconAlignment = HorizontalAlignment.Center;
                 button.VerticalIconAlignment = VerticalAlignment.Top;
                 button.Alignment = HorizontalAlignment.Center;
-                button.Text = active ? "장착 중" : rank;
-                button.CustomMinimumSize = new(0, 78);
+                button.Text = $"{item.Name}\n{rank}" + (active ? " · 장착 중" : locked ? $" · Lv.{item.ReqLevel}" : "");
+                button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                button.CustomMinimumSize = new(0, 120);
                 button.SizeFlagsVertical = SizeFlags.ExpandFill;
-                button.AddThemeConstantOverride("icon_max_width", 44);
-                button.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 18 : 15);
+                button.AddThemeConstantOverride("icon_max_width", 40);
+                button.AddThemeConstantOverride("v_separation", 4);
+                button.AddThemeFontSizeOverride("font_size", OathUi.Touch ? 18 : 17);
             }
             grid.AddChild(button);
             string detail = $"현재 장비   ·   {equipped?.Name ?? "미장착"}\n{(equipped == null ? "" : CompareStats(equipped, null) + "\n")}\n선택한 장비\n{line}\n\n" +
@@ -1116,12 +1113,17 @@ public partial class WorldMenuOverlay : Control
         if (!shop)
         {
             int occupied = grid.GetChildCount();
-            for (int i = occupied; i < Math.Max(15, (occupied+4)/5*5); i++)
+            BagBook.Slots(list, grid);
+            if (!OathUi.Touch)
             {
-                var emptySlot = new Panel { CustomMinimumSize = new(0, 78), SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
-                emptySlot.AddThemeStyleboxOverride("panel", BagBook.Tile("d8c396", "b29563"));
-                grid.AddChild(emptySlot);
+                var first = occupied > 0 ? grid.GetChild<Button>(0) : filters.GetChild<Button>(0);
+                var equipped = _flashKey.Length == 0 ? null : grid.GetNodeOrNull<Button>(_flashKey);
+                void FocusSlot()
+                {
+                    grid.SortChildren -= FocusSlot;
+                    if (grid.IsVisibleInTree()) (equipped ?? first).GrabFocus();
+                }
+                grid.SortChildren += FocusSlot;
             }
             if (occupied == 0) _statusLabel.Text = feedback.Length > 0 ? feedback :
                 "여기에 표시할 장비가 없어요. 상점에서 장비를 구할 수 있어요. 물약은 누르면 바로 사용해요.";

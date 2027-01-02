@@ -176,8 +176,8 @@ public partial class CombatHudController : Control
         _jobLabel.ClipText = _hpLabel.ClipText = true;
         foreach (var (bar, color) in new[] { (_hpBar, "f56680"), (_auraBar, "54d4ec"), (_resonanceBar, "bc8cff"), (_bossHpBar, "ff5467") })
         {
-            bar.AddThemeStyleboxOverride("background", new PixelBox { BgColor = new Color("32334e"), BorderColor = new Color("080920"), Border = 1 });
-            bar.AddThemeStyleboxOverride("fill", new PixelBox { BgColor = new Color(color), BorderColor = new Color(color).Lightened(.22f), Border = 1 });
+            bar.AddThemeStyleboxOverride("background", PixelBox.Shared(new Color("32334e"), new Color("080920"), 1));
+            bar.AddThemeStyleboxOverride("fill", PixelBox.Shared(new Color(color), new Color(color).Lightened(.22f), 1));
         }
 
         var oldVBox = GetNode<VBoxContainer>("TopLeft/VBox");
@@ -782,27 +782,18 @@ public partial class CombatHudController : Control
         _potionButton.Disabled = hpPots <= 0;
     }
 
-    internal static PixelBox MakeRpgPanel(Color bg, Color border, int borderW, int margin = 8)
-    {
-        var sb = new PixelBox { BgColor = bg, BorderColor = border };
-        sb.Border = borderW;
-        sb.ContentMarginLeft = margin;
-        sb.ContentMarginRight = margin;
-        sb.ContentMarginTop = Math.Max(4, margin - 2);
-        sb.ContentMarginBottom = Math.Max(4, margin - 2);
-        sb.ShadowColor = new Color(0, 0, 0, 0.55f);
-        return sb;
-    }
+    internal static PixelBox MakeRpgPanel(Color bg, Color border, int borderW, int margin = 8, int? horizontal = null) =>
+        PixelBox.Shared(bg, border, borderW, horizontal ?? margin, Math.Max(4, margin - 2), new Color(0, 0, 0, 0.55f));
 
-    internal static void StyleRpgButton(Button btn, Color bg, Color border)
+    internal static void StyleRpgButton(Button btn, Color bg, Color border, int horizontal = 6)
     {
-        var normal = MakeRpgPanel(bg, border, 2, 6);
-        var hover = MakeRpgPanel(bg.Lerp(OathUi.Lilac, .54f), OathUi.Light, 2, 6);
-        var pressed = MakeRpgPanel(bg.Darkened(0.12f), new Color("ffe48a"), 2, 6);
+        var normal = MakeRpgPanel(bg, border, 2, 6, horizontal);
+        var hover = MakeRpgPanel(bg.Lerp(OathUi.Lilac, .54f), OathUi.Light, 2, 6, horizontal);
+        var pressed = MakeRpgPanel(bg.Darkened(0.12f), new Color("ffe48a"), 2, 6, horizontal);
         btn.AddThemeStyleboxOverride("normal", normal);
         btn.AddThemeStyleboxOverride("hover", hover);
         btn.AddThemeStyleboxOverride("pressed", pressed);
-        btn.AddThemeStyleboxOverride("focus", new PixelBox { BorderColor = OathUi.Gold, Border = 2, ExpandMargin = 2 });
+        btn.AddThemeStyleboxOverride("focus", PixelBox.Shared(Colors.Transparent, OathUi.Gold, expand: 2));
         btn.AddThemeStyleboxOverride("disabled", MakeRpgPanel(new Color("181c33"), new Color("393e5c"), 2, 6));
         btn.AddThemeColorOverride("font_disabled_color", new Color("9da3c2"));
         btn.AddThemeColorOverride("font_color", new Color("f4f6ff"));
