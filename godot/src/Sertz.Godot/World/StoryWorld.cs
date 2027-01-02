@@ -98,11 +98,40 @@ public partial class StoryWorld : Node2D
         var light = new Color(string.IsNullOrEmpty(data.AmbientLight) ? "fff9ee" : data.AmbientLight);
         var stone = data.Trail.HasValue || string.Equals(data.Theme, "stone", StringComparison.OrdinalIgnoreCase);
         if (data.Trail.HasValue) light = Colors.White;
+        var meadow = Art + "may/" + id + ".png";
+        bool painted = !stone && ResourceLoader.Exists(meadow);
+        RenderingServer.SetDefaultClearColor(stone ? new Color("100f1b") : new Color(data.Background).Darkened(.75f));
+        if (painted)
+        {
+            var texture = GD.Load<Texture2D>(meadow);
+            AddChild(new Sprite2D { Name = "Meadow", Texture = texture, ZIndex = -9, Centered = false,
+                Scale = Bounds.Size / texture.GetSize(), SelfModulate = light.Lerp(Colors.White, .45f) });
+        }
+        // The coast still needs the animated sea and the cliff face above the grass.
+        if (!painted || data.WaterAnim) DrawTiles(data, stone, light, painted);
+
+        var solids = new StaticBody2D { Name = "Walls", CollisionLayer = 1, CollisionMask = 0 };
+        AddChild(solids);
+        BuildPaths(data, solids);
+        PlaceScenery(id, data, light);
+        Vector2 Center(int cell) => new Vector2(cell % data.Cols + .5f, cell / data.Cols + .5f) * _cell;
+        Entrance = Center(data.Entry);
+        Start = SafePoint(Entrance + Vector2.Right * 115);
+        Exit = Center(data.Exit);
+        Focus = Center(data.Focus);
+        Npc = Focus;
+        Gate = Portal(Exit, next);
+        if (previous.Length > 0) Portal(Entrance, previous);
+
+        PlaceActors(id, data, data.Flower is int cell ? Center(cell) : null);
+    }
+
+    private void DrawTiles(Room data, bool stone, Color light, bool painted)
+    {
         // Android GLES can lose all three lit receivers together. Keep the atlas and tint,
         // but let native canvas tiles draw independently of the light buffers on mobile.
         bool plainTiles = VirtualTouchControls.MobileRendering;
         var grade = stone || plainTiles ? null : new ShaderMaterial { Shader = GD.Load<Shader>(Art + "Meadow.gdshader") };
-        RenderingServer.SetDefaultClearColor(stone ? new Color("100f1b") : new Color(data.Background).Darkened(.75f));
 
         var atlas = new TileSetAtlasSource
         {
@@ -166,22 +195,12 @@ public partial class StoryWorld : Node2D
             }
         }
         Layer("Border", data.Border, -10);
-        Layer("Ground", data.Ground, -9);
+        if (!painted) Layer("Ground", data.Ground, -9);
         Layer("Detail", data.Detail, -8);
+    }
 
-        var solids = new StaticBody2D { Name = "Walls", CollisionLayer = 1, CollisionMask = 0 };
-        AddChild(solids);
-        BuildPaths(data, solids);
-        foreach (var prop in data.Props) Place(prop, light, data.Trail);
-        Vector2 Center(int cell) => new Vector2(cell % data.Cols + .5f, cell / data.Cols + .5f) * _cell;
-        Entrance = Center(data.Entry);
-        Start = SafePoint(Entrance + Vector2.Right * 115);
-        Exit = Center(data.Exit);
-        Focus = Center(data.Focus);
-        Npc = Focus;
-        Gate = Portal(Exit, next);
-        if (previous.Length > 0) Portal(Entrance, previous);
-
+    private void PlaceActors(string id, Room data, Vector2? flower)
+    {
         if (data.Npcs is { Length: > 0 })
         {
             foreach (var spec in data.Npcs)
@@ -224,7 +243,7 @@ public partial class StoryWorld : Node2D
         }
         SaveStarPos = null;
         MemoryFlowerPos = null;
-        PlaceStoryLandmarks(id, data, data.Flower is int cell ? Center(cell) : null);
+        PlaceStoryLandmarks(id, data, flower);
 
         Marker = Icon("quest_mark", 30);
         Marker.ZIndex = 5;
@@ -345,6 +364,29 @@ public partial class StoryWorld : Node2D
         ["banner"] = new(80, 432, 16, 32), ["rocks"] = new(144, 181, 32, 26)
     };
 
+    private void PlaceScenery(string id, Room data, Color light)
+    {
+        // Footprints stay on the blocked banks. Reserve breathing room for the shop fronts.
+        Prop[] fronts = id switch
+        {
+            "village" => [new("red", 202, 212, 166), new("violet", 367, 212, 160),
+                new("house", 1204, 212, 260), new("green", 346, 694, 193), new("house", 1160, 720, 246)],
+            "lilacworld1x2" => [new("violet", 1010, 554, 197), new("red", 1210, 554, 197)],
+            "lilacworld3v" => [new("keep", 1210, 213, 350), new("red", 318, 664, 193)],
+            "lilacworld4v" or "lilacworld9v" => [new("keep", 280, 211, 348),
+                new("green", 1145, 213, 170), new("violet", 1316, 213, 170), new("house", 1205, 716, 244)],
+            "lilacworld1x3" => [new("keep", 2034, 401, 454)],
+            _ => []
+        };
+        foreach (var prop in data.Props)
+        {
+            if (Array.Exists(fronts, f => Math.Abs(f.X - prop.X) < (f.Width + prop.Width) * .48f &&
+                prop.Y > f.Y - f.Width * .55f && prop.Y < f.Y + prop.Width * .82f)) continue;
+            Place(prop, light, data.Trail);
+        }
+        foreach (var front in fronts) Place(front, light, data.Trail);
+    }
+
     private void Place(Prop prop, Color tint, int? trail)
     {
         var point = new Vector2(prop.X, prop.Y);
@@ -404,7 +446,7 @@ public partial class StoryWorld : Node2D
                 Offset = Vector2.Up * region.Size.Y / 2, Position = point, Scale = Vector2.One * prop.Width / region.Size.X
             };
         }
-        if (prop.Key is "house" or "tree" or "oak" or "tower")
+        if (prop.Key is "house" or "tree" or "oak" or "tower" or "red" or "green" or "violet" or "stall" or "keep")
         {
             AddChild(new Sprite2D
             {
@@ -465,31 +507,21 @@ public partial class StoryWorld : Node2D
             "house" => [
                 "res://Props/Houses/Sprites/house_01.png",
                 "res://Props/Houses/Sprites/house_02.png",
-                "res://assets/phaser_objects/town/obj_town_shop_black.png",
+                "res://Props/Houses/Sprites/house_09.png",
                 "res://Props/Houses/Sprites/house_03.png",
             ],
-            "stall" => [
-                "res://assets/phaser_objects/town/obj_town_stall_stripe.png",
-                "res://assets/phaser_objects/town/obj_town_shop_black.png",
-            ],
-            "tree" => [
-                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
-                "res://assets/phaser_objects/forest/obj_forest_tree_pink.png",
-                "res://Props/Trees/Sprites/tree_01.png",
-                "res://Props/Trees/Sprites/tree_02.png",
-            ],
-            "oak" => [
-                "res://assets/phaser_objects/forest/obj_forest_tree_orange.png",
-                "res://assets/phaser_objects/forest/obj_forest_bush_tall.png",
-                "res://Props/Trees/Sprites/tree_04.png",
-            ],
+            "stall" or "red" => [Art + "may/stall0.png"],
+            "violet" => [Art + "may/stall1.png"],
+            "green" => [Art + "may/stall2.png"],
+            "keep" => [Art + "may/keep.png"],
+            "tree" or "oak" => [Art + "may/lime0.png", Art + "may/lime1.png", Art + "may/lime2.png", Art + "may/lime3.png"],
             "crate" => [
                 "res://assets/phaser_objects/dungeon/obj_dungeon_chest.png",
                 "res://Props/Crates/Sprites/crate_01.png",
                 "res://Props/Crates/Sprites/crate_02.png",
             ],
             "barrel" => [
-                "res://assets/phaser_objects/town/obj_town_barrel.png",
+                "res://Props/Barrels/Sprites/barrel_02.png",
                 "res://assets/phaser_objects/dungeon/obj_dungeon_barrel.png",
                 "res://Props/Barrels/Sprites/barrel_01.png",
             ],
@@ -499,13 +531,12 @@ public partial class StoryWorld : Node2D
                 "res://Props/Rocks/Sprites/rock_01.png",
             ],
             "planter" => [
-                "res://assets/phaser_objects/town/obj_town_planter.png",
-                "res://assets/phaser_objects/town/obj_town_bench.png",
+                Art + "may/bloom.png",
                 "res://Props/Potted plants/Sprites/potted_plant_01.png",
             ],
             "produce" => [
                 "res://assets/phaser_objects/dungeon/obj_dungeon_jar.png",
-                "res://assets/phaser_objects/town/obj_town_barrel.png",
+                "res://Props/Crates/Sprites/crate_02.png",
                 "res://Props/Pots/Sprites/pot_01.png",
             ],
             "statue" => [

@@ -92,8 +92,9 @@ func check_touch(hud: Node) -> void:
 	var sprite: Sprite2D = hero.get_node("Sprite2D")
 	var pad: Control = hud.get_node("VirtualTouchControls")
 	assert(pad.is_visible_in_tree() and pad.size.is_equal_approx(size))
-	var ground := current_scene.find_child("Ground", true, false) as TileMapLayer
-	assert(ground and ground.get_used_cells().size() > 0 and not ground.material)
+	var meadow := current_scene.get_node("Entities/StoryWorld/Meadow") as Sprite2D
+	assert(meadow.is_visible_in_tree() and meadow.texture and not meadow.material)
+	assert((meadow.texture.get_size() * meadow.scale).is_equal_approx(meadow.get_parent().get("Bounds").size))
 	assert(not button(hud, "가방") and button(hud, "메뉴"))
 	assert(not hud.get_node("BottomCenter").visible and not hud.get_node("TopRight").visible)
 	var start: Vector2 = hero.position
@@ -174,7 +175,7 @@ func check_story_retry() -> void:
 	var dialogue = current_scene.get_node("OverlayLayer/DialogueOverlay")
 	var hud = current_scene.get_node("HudLayer/CombatHud")
 	var before = save_data()
-	hud.call("ShowSynergyBanner", "메아리 꽃", "이전 구역")
+	hud.call("ShowSynergyBanner", "메아리 꽃", "이전 구역", 2.4)
 	current_scene.call("LoadCampaignStage", "lilacworld2x3", false, false, false)
 	for i in 20:
 		if not dialogue.visible: break
@@ -605,8 +606,19 @@ func play() -> void:
 	assert(save_data().equippedWeaponKey == "sfw_kingdom" and save_data().equippedAccessoryKey == "sfr_forest")
 	assert(button(overlay, "검기 물약 사용").icon != null)
 	await capture("inventory")
+	var inspection := overlay.find_child("Inspection", true, false) as Control
+	assert(not inspection.visible)
+	if simulated: await touch_button(overlay, "왕국 기사검")
+	else: await press(overlay, "왕국 기사검")
+	assert(inspection.is_visible_in_tree() and inspection.find_children("*", "Label", true, false).any(func(l): return l.text == "왕국 기사검"))
+	assert(inspection.find_child("Apply", true, false).disabled and button(overlay, "검기 물약 사용"))
+	await capture("inventory-compare")
+	if simulated: await touch_button(overlay, "뒤로")
+	else: await press(overlay, "뒤로")
+	assert(not inspection.visible and button(overlay, "전투 외형 변경") and save_data().equippedWeaponKey == "sfw_kingdom")
 	pots = save_data().mpPotions
-	await press(overlay, "검기 물약 사용")
+	if simulated: await touch_button(overlay, "검기 물약 사용")
+	else: await press(overlay, "검기 물약 사용")
 	assert(save_data().mpPotions == pots - 1)
 	await press(overlay, "닫기")
 	await check_story_retry()
